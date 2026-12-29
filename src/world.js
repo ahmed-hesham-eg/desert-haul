@@ -694,7 +694,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     {
       const pos = vg.attributes.position;
       const col = new Float32Array(pos.count * 3);
-      const cIn = new THREE.Color(0xbba98a), cMid = new THREE.Color(0xd2c1a0), cOut = new THREE.Color(0xe6d7b6), cTmp = new THREE.Color();
+      const cIn = new THREE.Color(0x9a8768), cMid = new THREE.Color(0xc0ad8c), cOut = new THREE.Color(0xdccaa6), cTmp = new THREE.Color();
       for (let i = 0; i < pos.count; i++) {
         const zz = pos.getZ(i);
         const d = Math.abs(pos.getX(i));
