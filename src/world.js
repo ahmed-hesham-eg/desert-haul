@@ -117,7 +117,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   }
   scene.environment = pmrem.fromEquirectangular(assets.sky).texture;
   scene.environmentIntensity = 1.0;
-  scene.fog = new THREE.FogExp2(horizon.getHex(), 0.00105);
+  scene.fog = new THREE.FogExp2(horizon.getHex(), 0.0013);
 
   // Softened sky for the dome: the photo is blurred so its clouds read as haze
   // instead of hard blobs, while the sharp copy stays as the environment map.
@@ -245,6 +245,40 @@ export async function buildWorld(scene, renderer, onProgress) {
     sh.position.set(s * (ROAD_W / 2 + SHOULDER / 2), 0.012, ROAD_LEN / 2 - 40);
     sh.receiveShadow = true;
     group.add(sh);
+  }
+
+  // ---- scrub and rocks along the verge ----
+  {
+    const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+    const bushGeo = new THREE.IcosahedronGeometry(0.62, 0);
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0x6a6638, roughness: 1, metalness: 0, flatShading: true });
+    const rockGeo = new THREE.DodecahedronGeometry(0.52, 0);
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x8a7a63, roughness: 1, metalness: 0, flatShading: true });
+    const N = 260;
+    const bushes = new THREE.InstancedMesh(bushGeo, bushMat, N);
+    const rocks = new THREE.InstancedMesh(rockGeo, rockMat, N);
+    bushes.castShadow = false; rocks.castShadow = false;
+    bushes.receiveShadow = true; rocks.receiveShadow = true;
+    const mtx = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const scl = new THREE.Vector3();
+    for (let i = 0; i < N; i++) {
+      for (const [mesh, salt, base] of [[bushes, 1.7, 0.85], [rocks, 9.3, 0.45]]) {
+        const side = hash(i * 2.3 + salt) > 0.5 ? 1 : -1;
+        const along = hash(i * 3.7 + salt);
+        const out = hash(i * 5.9 + salt);
+        pos.set(side * (ROAD_W / 2 + SHOULDER + 1.5 + out * 30), 0, -30 + along * (ROAD_LEN + 60));
+        const s = base * (0.45 + hash(i * 7.1 + salt) * 1.5);
+        scl.set(s, s * (0.6 + hash(i * 11.3 + salt) * 0.7), s);
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), hash(i * 13.7 + salt) * Math.PI * 2);
+        mtx.compose(pos, q, scl);
+        mesh.setMatrixAt(i, mtx);
+      }
+    }
+    bushes.instanceMatrix.needsUpdate = true;
+    rocks.instanceMatrix.needsUpdate = true;
+    group.add(bushes, rocks);
   }
 
   // lane markings painted onto one long strip: worn edges, uneven coverage,
