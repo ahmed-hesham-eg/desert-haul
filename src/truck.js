@@ -382,7 +382,7 @@ export class Truck {
       // diameter and its crown needs to come up to the dash top edge, which at fov 31
       // and ~0.9 m from the eye is 0.11 m in cab space. Scaling is about the node origin
       // (the hub), so the rim grows around the column instead of sliding sideways.
-      const wheelUp = (typeof window !== 'undefined' && window.__WHEEL_UP) || 0.11;
+      const wheelUp = (typeof window !== 'undefined' && window.__WHEEL_UP) || 0;   // reverted: any raise moved the dash
       // More than one node is called SteeringWheel in this build (the cab interior carries
       // one, the rig wraps another under wheelMount/wheelSpin) and getObjectByName returns
       // whichever comes first - which is why the last transform moved 18 percent of the
@@ -406,7 +406,7 @@ export class Truck {
         root.updateMatrixWorld(true);
         const up = new THREE.Vector3(0, wheelUp, 0);
         for (const ch of swParent.children) {
-          if (!/^Object_(6|18)$/.test(ch.name || '')) continue;
+          if (!/^Object_6$/.test(ch.name || '')) continue;   // Object_18 alone moved the dash
           const before = new THREE.Vector3().setFromMatrixPosition(ch.matrixWorld);
           const inv = new THREE.Matrix4().copy(ch.parent.matrixWorld).invert();
           ch.position.copy(before.clone().add(up).applyMatrix4(inv));
