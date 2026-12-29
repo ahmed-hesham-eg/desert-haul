@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d0b09">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Desert Haul — Phase 0</title>
+<style>
+  :root{
+    --ink:#f4ede2;
+    --dim:rgba(244,237,226,.55);
+    --line:rgba(244,237,226,.16);
+    --panel:rgba(14,12,10,.42);
+    --amber:#ffb04a;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0d0b09;color:var(--ink);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-user-select:none;user-select:none;touch-action:none;overscroll-behavior:none}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;background:#0d0b09}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+
+  /* ---------- loading ---------- */
+  #loading{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:22px;background:radial-gradient(120% 90% at 50% 40%,#1d1712 0%,#0b0908 70%);z-index:50;transition:opacity .5s ease}
+  #loading.hide{opacity:0;pointer-events:none}
+  .brand{font-size:13px;letter-spacing:.42em;text-transform:uppercase;color:var(--dim)}
+  .title{font-size:clamp(26px,7vw,44px);font-weight:650;letter-spacing:-.02em;margin:-8px 0 0}
+  .bar{width:min(240px,52vw);height:2px;background:rgba(244,237,226,.14);overflow:hidden;border-radius:2px}
+  .bar i{display:block;height:100%;width:0%;background:var(--amber);transition:width .25s ease}
+  .pct{font-size:11px;letter-spacing:.18em;color:var(--dim)}
+  .err{max-width:min(520px,86vw);font-size:12.5px;line-height:1.5;color:#ff9c8a;text-align:center;white-space:pre-wrap}
+
+  /* ---------- start ---------- */
+  #start{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
+    gap:16px;z-index:40;background:linear-gradient(180deg,rgba(8,7,6,.55),rgba(8,7,6,.72))}
+  #start.on{display:flex}
+  #start .sub{font-size:13px;color:var(--dim);letter-spacing:.04em;text-align:center;max-width:80vw;line-height:1.5}
+  #go{margin-top:6px;padding:16px 34px;border:1px solid rgba(255,176,74,.6);border-radius:999px;
+    background:rgba(255,176,74,.12);color:var(--ink);font-size:15px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;
+    cursor:pointer;transition:background .2s ease,transform .1s ease}
+  #go:active{transform:scale(.97);background:rgba(255,176,74,.22)}
+  .keys{font-size:11.5px;color:rgba(244,237,226,.42);letter-spacing:.03em;text-align:center;line-height:1.7;max-width:86vw}
+
+  /* ---------- hud ---------- */
+  #hud{position:fixed;inset:0;z-index:20;pointer-events:none;opacity:0;transition:opacity .6s ease}
+  #hud.on{opacity:1}
+
+  #speed{position:absolute;left:calc(14px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top));
+    display:flex;align-items:flex-end;gap:8px}
+  #spd{font-size:clamp(30px,7.4vh,44px);font-weight:650;line-height:.86;letter-spacing:-.03em;text-shadow:0 2px 12px rgba(0,0,0,.5)}
+  #speed .unit{font-size:11px;letter-spacing:.16em;color:var(--dim);padding-bottom:5px}
+  #gear{position:absolute;left:calc(15px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top) + 44px);
+    font-size:11px;letter-spacing:.18em;color:var(--dim)}
+  #gear b{color:var(--amber);font-weight:600}
+
+  #rpm{position:absolute;left:calc(15px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top) + 62px);
+    width:96px;height:3px;background:rgba(244,237,226,.16);border-radius:2px;overflow:hidden}
+  #rpm i{display:block;height:100%;width:0%;background:var(--amber);transition:width .08s linear}
+
+  #meta{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));
+    text-align:right;font-size:10.5px;letter-spacing:.14em;color:rgba(244,237,226,.4);line-height:1.6}
+  #fps b{color:rgba(244,237,226,.72);font-weight:600}
+
+  #track{position:absolute;left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top));
+    width:min(260px,36vw);height:2px;background:rgba(244,237,226,.14)}
+  #track i{display:block;height:100%;width:0%;background:rgba(255,176,74,.85)}
+  #track span{position:absolute;left:50%;top:8px;transform:translateX(-50%);font-size:9.5px;letter-spacing:.2em;color:rgba(244,237,226,.34);white-space:nowrap}
+
+  /* ---------- controls ---------- */
+  #ctl{position:fixed;inset:0;z-index:30;pointer-events:none;opacity:0;transition:opacity .4s ease}
+  #ctl.on{opacity:1}
+  .pad{position:absolute;pointer-events:auto;display:flex;align-items:center;justify-content:center;
+    border:1px solid rgba(244,237,226,.22);background:rgba(18,15,12,.34);
+    color:rgba(244,237,226,.82);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+    transition:background .08s ease,border-color .08s ease,transform .06s ease}
+  .pad.hit{background:rgba(255,176,74,.28);border-color:rgba(255,176,74,.7)}
+  .pad svg{width:46%;height:46%;display:block;fill:currentColor}
+
+  #left{left:calc(16px + env(safe-area-inset-left));bottom:calc(20px + env(safe-area-inset-bottom));
+    width:clamp(62px,15vh,84px);height:clamp(62px,15vh,84px);border-radius:18px}
+  #right{left:calc(16px + env(safe-area-inset-left) + clamp(62px,15vh,84px) + 10px);bottom:calc(20px + env(safe-area-inset-bottom));
+    width:clamp(62px,15vh,84px);height:clamp(62px,15vh,84px);border-radius:18px}
+
+  #gas{right:calc(16px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));
+    width:clamp(78px,19vh,104px);height:clamp(78px,19vh,104px);border-radius:50%;
+    border-color:rgba(255,176,74,.5);background:rgba(255,176,74,.13)}
+  #gas.hit{background:rgba(255,176,74,.42)}
+  #brake{right:calc(16px + env(safe-area-inset-right) + clamp(78px,19vh,104px) + 12px);bottom:calc(20px + env(safe-area-inset-bottom));
+    width:clamp(62px,15vh,84px);height:clamp(62px,15vh,84px);border-radius:50%}
+  .pad .lbl{position:absolute;font-size:9px;letter-spacing:.18em;color:rgba(244,237,226,.45)}
+
+  #mute{position:fixed;right:calc(14px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));
+    z-index:31;pointer-events:auto;width:34px;height:34px;border-radius:50%;border:1px solid rgba(244,237,226,.18);
+    background:rgba(18,15,12,.3);color:rgba(244,237,226,.6);display:none;align-items:center;justify-content:center;font-size:13px}
+  #mute.on{display:flex}
+
+  /* ---------- rotate hint ---------- */
+  #rotate{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;align-items:center;justify-content:center;
+    gap:14px;background:#0b0908;text-align:center;padding:24px}
+  #rotate.on{display:flex}
+  #rotate .ph{width:44px;height:74px;border:1.5px solid rgba(244,237,226,.5);border-radius:9px;
+    animation:turn 2.4s ease-in-out infinite}
+  @keyframes turn{0%,35%{transform:rotate(0)}55%,100%{transform:rotate(-90deg)}}
+  #rotate p{font-size:13px;color:var(--dim);letter-spacing:.05em;margin:0}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="loading">
+  <div class="brand">Phase 0 Prototype</div>
+  <div class="title">Desert Haul</div>
+  <div class="bar"><i id="bar"></i></div>
+  <div class="pct mono" id="pct">0%</div>
+  <div class="err" id="err"></div>
+</div>
+
+<div id="start">
+  <div class="brand">Phase 0 Prototype</div>
+  <div class="title" style="margin-top:-6px">Desert Haul</div>
+  <div class="sub">One truck. Two kilometres of desert road.<br>Drive it and see how it feels.</div>
+  <button id="go">Tap to drive</button>
+  <div class="keys">Phone: steer left, gas right, brake next to it.<br>Desktop: arrows or WASD, space to stop, R to reset.</div>
+</div>
+
+<div id="hud">
+  <div id="speed"><div id="spd" class="mono">0</div><div class="unit">KM/H</div></div>
+  <div id="gear" class="mono">GEAR <b>1</b></div>
+  <div id="rpm"><i></i></div>
+  <div id="meta" class="mono">
+    <div id="fps"><b>--</b> FPS</div>
+    <div id="scale">--x</div>
+  </div>
+  <div id="track"><i></i><span id="tracklbl">0 / 2000 M</span></div>
+</div>
+
+<div id="ctl">
+  <div class="pad" id="left" aria-label="steer left">
+    <svg viewBox="0 0 24 24"><path d="M15.5 3.5 7 12l8.5 8.5 1.9-1.9L10.8 12l6.6-6.6z"/></svg>
+  </div>
+  <div class="pad" id="right" aria-label="steer right">
+    <svg viewBox="0 0 24 24"><path d="M8.5 3.5 17 12l-8.5 8.5-1.9-1.9L13.2 12 6.6 5.4z"/></svg>
+  </div>
+  <div class="pad" id="brake" aria-label="brake">
+    <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+  </div>
+  <div class="pad" id="gas" aria-label="throttle">
+    <svg viewBox="0 0 24 24"><path d="M12 5.5 18.5 13H14v5.5h-4V13H5.5z"/></svg>
+  </div>
+</div>
+<div id="mute" title="sound">♪</div>
+
+<div id="rotate"><div class="ph"></div><p>Turn your phone sideways to drive.</p></div>
+
+<script src="./bundle.js"></script>
+</body>
+</html>
