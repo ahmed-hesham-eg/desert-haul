@@ -133,9 +133,12 @@ function updateCamera(dt) {
     camera.lookAt(tmpB);
     if (truck.scaniaBody) truck.scaniaBody.visible = false;
     // 62 degrees HORIZONTAL; at this viewport's 2.16 aspect that is 31 degrees vertical
+    // Snap, do not lerp. The lerp left the cockpit lens at 48.6 deg vertical in a captured
+    // frame while the eye geometry assumed 30.85, which shrank the wheel and the dials by
+    // 1.57x and is what made the framing look wrong when the eye was in fact correct.
     const fovC = (typeof window !== 'undefined' && window.__CAB_FOV) || 31;
-    if (Math.abs(camera.fov - fovC) > 0.05) {
-      camera.fov += (fovC - camera.fov) * Math.min(1, dt * 3);
+    if (Math.abs(camera.fov - fovC) > 0.01) {
+      camera.fov = fovC;
       camera.updateProjectionMatrix();
     }
     return;
@@ -323,6 +326,17 @@ function frame(now) {
     roadDeg: truck ? +(truck.steer * 57.2958).toFixed(2) : 0, ctrlMode: input.ctrl ? input.ctrl.mode : 'wheel', steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
   };
 }
+// visible without opening settings: he has to be able to say what he is running
+try {
+  const tag = document.createElement('div');
+  tag.id = 'stampTag';
+  tag.className = 'mono';
+  tag.textContent = (typeof BUILD_STAMP !== 'undefined' ? BUILD_STAMP : '').slice(11, 19) + 'Z';
+  tag.style.cssText = 'position:fixed;left:calc(10px + env(safe-area-inset-left));bottom:calc(6px + env(safe-area-inset-bottom));font-size:9px;letter-spacing:.08em;opacity:.42;color:#fff;pointer-events:none;z-index:6;text-shadow:0 1px 2px rgba(0,0,0,.9)';
+  document.body.appendChild(tag);
+} catch (_) {}
+// ask the browser to re-check the worker on every load instead of waiting a day
+try { navigator.serviceWorker?.getRegistration().then((r) => r && r.update()); } catch (_) {}
 // the build stamp goes into the settings panel so he can always say what he is running
 {
   const el = $('ver');

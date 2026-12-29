@@ -539,7 +539,10 @@ export class Truck {
     // driver eye: 0.78 m behind the wheel hub measured in world space (hub lands at
     // z 12.933 with this fit), 0.45 m above it, 9 deg down. The hub distance is the one
     // number that decides whether the wheel reads as a wheel or sits on the lens.
-    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: 2.47, z: 6.15, tx: 0.486, ty: 2.47 - 20 * Math.sin(9 * Math.PI / 180), tz: 6.15 + 20 * Math.cos(9 * Math.PI / 180) };
+    // hub is at world (0.486, 2.022, 12.933): eye 0.969 m behind it and 0.229 m above it,
+    // which is the cockpit lane's own relationship (their 2.099/1.870/2.610 vs 1.668).
+    const EY = 2.251, EZ = 5.964;
+    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: EY, z: EZ, tx: 0.486, ty: EY - 20 * Math.sin(9 * Math.PI / 180), tz: EZ + 20 * Math.cos(9 * Math.PI / 180) };
     this.eye = new THREE.Object3D();
     this.eye.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
     cabPivot.add(this.eye);
@@ -588,8 +591,8 @@ export class Truck {
       const kmh = this.speed * 3.6;
       // rest pose is baked into the v4 file (0 on zero), so NO base offset: the wiring is
       // rotateZ(-(value/max) * 3pi/2) because the scale sweeps 270 deg clockwise from zero.
-      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = -(this.rpm / 2100) * 4.712;
-      if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = -(kmh / 120) * 4.712;
+      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = (this.rpm / 2100) * 4.712;
+      if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = (kmh / 120) * 4.712;
     }
     for (const w of this.wheels) {
       if (w.steer) w.node.rotation.y = -this.steer;
