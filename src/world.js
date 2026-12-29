@@ -182,6 +182,8 @@ function terrainH(x, z) {
   let h = 1.6 * smoothstep(ax, VERGE + 1, VERGE + 26);
   h += apron * (2.4 + 2.6 * n1 + 0.7 * n3);
   h += mid * (5.5 * n2 + 3.4 * Math.sin(x * 0.017 - z * 0.009 + 0.6));
+  const near = smoothstep(ax, 26, 95);
+  h += near * 2.6 * Math.max(0, Math.sin(z * 0.042 + x * 0.017 + 1.3));
   h += far * (16.0 * n2 + 34.0 * ridge);
   return h;
 }
@@ -310,6 +312,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const loader = new THREE.TextureLoader();
   const group = new THREE.Group();
+  const killPropShadows = (g) => g.traverse((o) => { if (o.isInstancedMesh) o.castShadow = false; });
   scene.add(group);
   const step = () => { if (onProgress) onProgress(); };
 
@@ -365,7 +368,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   scene.environment = pmrem.fromEquirectangular(envTex).texture;
   scene.environmentIntensity = 0.85;
 
-  const el = 0.30, targetTheta = -0.62;
+  const el = 0.46, targetTheta = -0.62;
   const sunDir = new THREE.Vector3(Math.cos(el) * Math.cos(targetTheta), Math.sin(el), Math.cos(el) * Math.sin(targetTheta)).normalize();
 
   scene.fog = new THREE.FogExp2(HAZE_HEX, 0.00045);
@@ -418,9 +421,10 @@ export async function buildWorld(scene, renderer, onProgress) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
-  sc.left = -90; sc.right = 90; sc.top = 90; sc.bottom = -90; sc.near = 10; sc.far = 520;
-  sun.shadow.bias = -0.0006;
-  sun.shadow.normalBias = 0.35;
+  sc.left = -95; sc.right = 95; sc.top = 95; sc.bottom = -95; sc.near = 10; sc.far = 520;
+  sun.shadow.bias = -0.0009;
+  sun.shadow.normalBias = 1.4;
+  sun.shadow.radius = 2;
   scene.add(sun);
   scene.add(sun.target);
 
@@ -438,15 +442,16 @@ export async function buildWorld(scene, renderer, onProgress) {
     fill(70, 130, 8);
     fill(130, 260, 16);
     fill(260, 600, 40);
-    fill(600, 1300, 90);
-    fill(1300, 2600, 160);
+    fill(600, 1300, 140);
+    fill(1300, 2600, 240);
     const cols = [];
     for (let i = xs.length - 1; i >= 1; i--) cols.push(-xs[i]);
     for (let i = 0; i < xs.length; i++) cols.push(xs[i]);
 
     const zs = [];
-    for (let z = -320; z < 2000; z += 10) zs.push(z);
-    for (let z = 2000; z <= 3000; z += 25) zs.push(z);
+    for (let z = -320; z < 620; z += 10) zs.push(z);
+    for (let z = 620; z < 1400; z += 25) zs.push(z);
+    for (let z = 1400; z <= 3000; z += 60) zs.push(z);
 
     const NC = cols.length, NR = zs.length;
     const pos = new Float32Array(NC * NR * 3);
@@ -501,20 +506,41 @@ export async function buildWorld(scene, renderer, onProgress) {
       const idx = [];
       const cTop = new THREE.Color(tint);
       const cBot = new THREE.Color(tint).lerp(new THREE.Color(HAZE_HEX), 0.55);
+      const vnoise = (t, sd) => {
+        const i0 = Math.floor(t), f = t - i0;
+        const a0 = hash2(i0, sd), b0 = hash2(i0 + 1, sd);
+        const u = f * f * (3 - 2 * f);
+        return a0 + (b0 - a0) * u;
+      };
+      const fbm = (t, sd) => 0.58 * vnoise(t, sd) + 0.28 * vnoise(t * 2.17, sd + 1.7) + 0.14 * vnoise(t * 4.41, sd + 3.1);
+      const hArr = new Float32Array(N);
       for (let i = 0; i < N; i++) {
         const a = (i / N) * Math.PI * 2;
         const x = Math.cos(a) * radius;
         const z = Math.sin(a) * radius + ROAD_LEN * 0.5;
-        const n = 0.55 + 0.45 * Math.sin(a * 3.1 + seed) * Math.cos(a * 1.7 - seed * 0.6);
-        const jag = 0.72 + 0.28 * hash2(i, seed);
-        const h = baseY + amp * Math.max(0.12, n * jag);
+        // three scales of noise, with long flat stretches between the peaks
+        const big = fbm(a * 1.35 + seed, seed);
+        const med = fbm(a * 3.9 + seed * 2.3, seed + 5.9);
+        const fine = fbm(a * 9.7 + seed * 4.1, seed + 11.3);
+        let prof = Math.max(0, big - 0.34) * 1.9 + med * 0.22 + fine * 0.04;
+        if (big < 0.30) prof *= 0.12;                       // flat sections
+        prof *= 0.85 + 0.3 * hash2(i * 7, seed);
+        hArr[i] = baseY + amp * Math.max(0.05, Math.min(1.1, prof));
         pos[i * 6 + 0] = x; pos[i * 6 + 1] = -60; pos[i * 6 + 2] = z;
-        pos[i * 6 + 3] = x; pos[i * 6 + 4] = h; pos[i * 6 + 5] = z;
+        pos[i * 6 + 3] = x; pos[i * 6 + 4] = hArr[i]; pos[i * 6 + 5] = z;
         col[i * 6 + 0] = cBot.r; col[i * 6 + 1] = cBot.g; col[i * 6 + 2] = cBot.b;
         col[i * 6 + 3] = cTop.r; col[i * 6 + 4] = cTop.g; col[i * 6 + 5] = cTop.b;
         const j = (i + 1) % N;
         idx.push(i * 2, i * 2 + 1, j * 2, j * 2, i * 2 + 1, j * 2 + 1);
       }
+      for (let pass = 0; pass < 3; pass++) {
+        const cp = hArr.slice();
+        for (let i = 0; i < N; i++) {
+          const a0 = cp[(i - 1 + N) % N], b0 = cp[i], c0 = cp[(i + 1) % N];
+          hArr[i] = (a0 + 2 * b0 + c0) * 0.25;
+        }
+      }
+      for (let i = 0; i < N; i++) pos[i * 6 + 4] = hArr[i];
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -606,7 +632,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     const bushGeo = new THREE.IcosahedronGeometry(0.62, 0);
     bushGeo.scale(1, 0.62, 1);
     const bushMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, flatShading: true, vertexColors: false });
-    const N = 420;
+    const N = 220;
     const bushes = new THREE.InstancedMesh(bushGeo, bushMat, N);
     bushes.receiveShadow = true;
     const tint = new THREE.Color();
@@ -632,9 +658,9 @@ export async function buildWorld(scene, renderer, onProgress) {
     // dry grass tufts on crossed cards, close to the road where they read
     const tuftTex = makeTuftTexture();
     const cards = [];
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < 2; k++) {
       const g = new THREE.PlaneGeometry(1, 1);
-      const mm = new THREE.Matrix4().makeRotationY((k / 3) * Math.PI);
+      const mm = new THREE.Matrix4().makeRotationY((k / 2) * Math.PI);
       mm.setPosition(0, 0.5, 0);
       cards.push({ geo: g, matrix: mm });
     }
@@ -643,14 +669,14 @@ export async function buildWorld(scene, renderer, onProgress) {
       map: tuftTex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide,
       roughness: 1, metalness: 0, depthWrite: true,
     });
-    const N = 900;
+    const N = 320;
     const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, N);
     const tint = new THREE.Color();
     for (let i = 0; i < N; i++) {
       const c = i % 70;                                  // 70 clumps, ~13 tufts each
       const side = hash(c * 1.7 + 3.1) > 0.5 ? 1 : -1;
       const cx = side * (ROAD_W / 2 + SHOULDER_W + 0.8 + Math.pow(hash(c * 4.9), 1.25) * 40);
-      const cz = -40 + hash(c * 6.1) * (ROAD_LEN + 120);
+      const cz = -40 + Math.pow(hash(c * 6.1), 1.6) * 700;
       const x = cx + (hash(i * 3.7) - 0.5) * 7.5;
       const z = cz + (hash(i * 5.9) - 0.5) * 7.5;
       const s = 0.35 + Math.pow(hash(i * 8.3), 1.5) * 1.1;
@@ -671,13 +697,13 @@ export async function buildWorld(scene, renderer, onProgress) {
     // small stones along the verge
     const pebbleGeo = new THREE.IcosahedronGeometry(0.34, 0);
     const pebbleMat = new THREE.MeshStandardMaterial({ color: 0x7d6d52, roughness: 1, metalness: 0, flatShading: true });
-    const N = 620;
+    const N = 180;
     const pebbles = new THREE.InstancedMesh(pebbleGeo, pebbleMat, N);
     const tint = new THREE.Color();
     for (let i = 0; i < N; i++) {
       const side = hash(i * 2.9) > 0.5 ? 1 : -1;
       const x = side * (ROAD_W / 2 + 0.15 + Math.pow(hash(i * 5.1), 2.6) * 22);
-      const z = -60 + hash(i * 7.7) * (ROAD_LEN + 140);
+      const z = -60 + Math.pow(hash(i * 7.7), 1.8) * 520;
       const s = 0.22 + Math.pow(hash(i * 9.3), 2.2) * 1.5;
       v3.set(x, terrainH(x, z) + s * 0.10, z);
       q4.setFromEuler(new THREE.Euler(hash(i * 11.1) * 0.7, hash(i * 13.9) * 6.283, hash(i * 15.7) * 0.7));
@@ -696,7 +722,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     // boulder outcrops further out - the rock the desert is made of
     const rockGeo = new THREE.IcosahedronGeometry(1, 0);
     const rockMat = new THREE.MeshStandardMaterial({ color: 0x8a795c, roughness: 0.98, metalness: 0, flatShading: true });
-    const N = 260;
+    const N = 140;
     const rocks = new THREE.InstancedMesh(rockGeo, rockMat, N);
     rocks.castShadow = true;
     rocks.receiveShadow = true;
@@ -835,7 +861,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     const base = corner(0), top = corner(H);
     for (let i = 0; i < 4; i++) parts.push(bar(V(base[i]), V(top[i]), 0.17));
     // bracing
-    const levels = [0, 5, 10, 15, 20, 24, 27, 30];
+    const levels = [0, 10, 18, 24, 30];
     for (let l = 0; l < levels.length - 1; l++) {
       const a = corner(levels[l]), c = corner(levels[l + 1]);
       for (let i = 0; i < 4; i++) {
@@ -855,7 +881,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     }
     const pylonGeo = mergeGeos(parts);
     const pylonMat = new THREE.MeshStandardMaterial({ color: 0x8b8880, roughness: 0.85, metalness: 0.35 });
-    const N = 8;
+    const N = 6;
     const pylons = new THREE.InstancedMesh(pylonGeo, pylonMat, N);
     pylons.castShadow = true;
     const px = -(ROAD_W / 2 + 62);
@@ -991,6 +1017,33 @@ export async function buildWorld(scene, renderer, onProgress) {
   step();
 
   const sunWorld = new THREE.Vector3();
+
+  killPropShadows(group);
+
+  // measurement hook for QA: base-geometry triangles per mesh, shadow casters, world total.
+  // call window.__worldStats() in the page console; __worldGroup is the group itself.
+  if (typeof window !== 'undefined') {
+    window.__worldGroup = group;
+    window.__worldStats = () => {
+      const rows = []; let total = 0, casters = 0;
+      group.traverse((o) => {
+        const g = o.geometry;
+        if (!g || !g.attributes || !g.attributes.position) return;
+        const base = g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+        const n = o.isInstancedMesh ? base * o.count : base;
+        total += n; if (o.castShadow) casters++;
+        rows.push({
+          kind: o.isInstancedMesh ? 'instanced' : 'mesh',
+          instances: o.isInstancedMesh ? o.count : 1,
+          perInstance: Math.round(base),
+          triangles: Math.round(n),
+        });
+      });
+      rows.sort((a, b) => b.triangles - a.triangles);
+      return { worldTriangles: Math.round(total), shadowCasters: casters, meshes: rows };
+    };
+  }
+
 
   return {
     sun, sunDir, horizon: HAZE,
