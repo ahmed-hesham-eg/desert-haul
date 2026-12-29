@@ -50,7 +50,10 @@
 /* ============================ gauges ==================================== */
 .gauge {
   position: absolute;
-  bottom: calc(8px + env(safe-area-inset-bottom));
+  /* centre sits at 93.6% of frame height, as on his phone: the dial is a
+     partly visible arc running off the bottom edge, not a full circle sitting
+     above it. bottom = 6.4vh - radius. */
+  bottom: calc(6.4vh - clamp(84px, 29vh, 128px) / 2 + env(safe-area-inset-bottom));
   width: clamp(84px, 29vh, 128px);
   height: clamp(84px, 29vh, 128px);
   filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .65));
@@ -66,16 +69,17 @@
 .g-tick.maj { stroke: #fff; stroke-width: 2.4; }
 .g-num  { fill: #fff; font-family: var(--dh-font); font-size: 10.6px;
           font-weight: 700; text-anchor: middle; font-style: italic;
-          paint-order: stroke; stroke: rgba(0, 0, 0, .55); stroke-width: 1.4px; stroke-linejoin: round; }
+          paint-order: stroke; stroke: rgba(0, 0, 0, .62); stroke-width: 0.9px; stroke-linejoin: round; }
 .g-needle {
   stroke: #ff4a3d; stroke-width: 2.8; stroke-linecap: round;
   transform-origin: 50px 50px;
   filter: drop-shadow(0 0 3px rgba(255, 74, 61, .75));
-  /* NO individual rotate here. main.js sets the whole angle itself -
-     rotate(225deg + v/max*270) - so a CSS rotate composes on top and lands the
-     needle at 315deg at 0 km/h, one label step out. Measured by the lens tester:
-     rendered 315-326 at zero speed, sitting on the "40" label. */
-  rotate: none;
+  /* main.js spins the needle by 135deg + v/max*270, which parks 0 at the
+     bottom-RIGHT. A gauge needs 225deg + v/max*270 (0 at bottom-left, sweep
+     over the top). The individual `rotate` property composes with the inline
+     transform, so +90deg lands it correctly. If main.js is ever fixed to the
+     225deg origin, delete this line. */
+  rotate: 90deg;
 }
 .g-hub { fill: #fff; opacity: .95; }
 .g-hidden { display: none; }

@@ -382,23 +382,27 @@ export class Truck {
       // diameter and its crown needs to come up to the dash top edge, which at fov 31
       // and ~0.9 m from the eye is 0.11 m in cab space. Scaling is about the node origin
       // (the hub), so the rim grows around the column instead of sliding sideways.
-      const wheelUp = (typeof window !== 'undefined' && window.__WHEEL_UP) || 0.09;
+      const wheelUp = (typeof window !== 'undefined' && window.__WHEEL_UP) || 0.11;
       // More than one node is called SteeringWheel in this build (the cab interior carries
       // one, the rig wraps another under wheelMount/wheelSpin) and getObjectByName returns
       // whichever comes first - which is why the last transform moved 18 percent of the
       // distance it was asked for. Transform every node with that name except the rig's
       // own wrappers.
-      const swAll = [];
-      root.traverse((o2) => { if (o2.name === 'SteeringWheel') swAll.push(o2); });
+      // WARNING, measured: raising this node also lifts the dash top edge (36.0 -> 20.0
+      // percent of frame height at +0.11 m), so the node called SteeringWheel contains
+      // more than the rim. The raise must go on the rim meshes (Object_6 / Object_18),
+      // not on this node, or it drags the dashboard with it.
+      // The SteeringWheel node also carries the dash and the cluster, so raising it dragged
+      // the whole dashboard up (36 -> 20 percent of frame height for +0.11 m). Move the rim
+      // and the column MESHES instead, together, so the rim cannot detach from the shaft.
       let moved = 0;
-      for (const swNode of swAll) {
-        const pn = (swNode.parent && swNode.parent.name) || '';
-        if (/wheelMount|wheelSpin/.test(pn)) continue;
-        swNode.scale.multiplyScalar(1.18);
-        swNode.position.y += wheelUp / 0.0774;
+      for (const nm of ['Object_6', 'Object_18']) {
+        const m2 = root.getObjectByName(nm);
+        if (!m2) continue;
+        m2.position.y += wheelUp / 0.0774;
         moved++;
       }
-      console.log('WHEEL nodes ' + swAll.length + ' found, ' + moved + ' transformed by ' + wheelUp.toFixed(3) + ' m and 1.18');
+      console.log('WHEEL meshes moved ' + moved + ' by ' + wheelUp.toFixed(3) + ' m (Object_6 + Object_18, no scale)');
       this.needleSpeed = root.getObjectByName('Needle_Speedo');
       this.needleTacho = root.getObjectByName('Needle_Tacho');
       // The v7 file BAKES the rest pose into the needle quaternion (q = 0.0620444,
