@@ -1,0 +1,227 @@
+import * as THREE from 'three';
+import { buildWorld, ROAD_LEN } from './world.js';
+import { Truck } from './truck.js';
+import { createInput, createAudio } from './controls.js';
+
+const $ = (id) => document.getElementById(id);
+const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || Math.min(screen.width, screen.height) < 600;
+
+const errors = [];
+function fail(msg) {
+  errors.push(msg);
+  const e = $('err');
+  if (e) e.textContent = msg;
+  $('loading').classList.remove('hide');
+}
+
+const canvas = $('c');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({
+    canvas, antialias: false, powerPreference: 'high-performance',
+    stencil: false, depth: true, alpha: false,
+  });
+} catch (err) {
+  fail('This device could not start 3D rendering.\n' + err.message);
+  throw err;
+}
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.98;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.4, 4000);
+
+let renderScale = isMobile ? 0.9 : 1.0;
+const DPR_MAX = 2.0;
+
+function applySize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+  renderer.setPixelRatio(dpr * renderScale);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+applySize();
+window.addEventListener('resize', () => { applySize(); checkOrientation(); });
+window.addEventListener('orientationchange', () => setTimeout(() => { applySize(); checkOrientation(); }, 250));
+
+function checkOrientation() {
+  const portrait = window.innerHeight > window.innerWidth * 1.05;
+  $('rotate').classList.toggle('on', portrait && started);
+  if (portrait) { input.reset(); }
+}
+
+// ---------------- loading ----------------
+const LOAD_STEPS = 9;
+let loadedSteps = 0;
+function bump(n = 1) {
+  loadedSteps = Math.min(LOAD_STEPS, loadedSteps + n);
+  const pct = Math.round((loadedSteps / LOAD_STEPS) * 100);
+  $('bar').style.width = pct + '%';
+  $('pct').textContent = pct + '%';
+}
+
+const input = createInput(document);
+const audio = createAudio();
+let started = false;
+let world = null;
+let truck = null;
+
+async function boot() {
+  bump(1); // bundle itself
+  world = await buildWorld(scene, renderer, () => bump(1));
+  truck = new Truck();
+  try {
+    await truck.load(renderer, () => {});
+    bump(1);
+  } catch (err) {
+    fail('The truck model failed to load.\n' + err.message);
+    console.error(err);
+    return;
+  }
+  // give the textures a moment to finish decoding before we show the scene
+  const warm = Date.now();
+  scene.add(truck.root);
+  world.update(truck.pos, camera.position);
+  renderer.compile(scene, camera);
+  const wait = Math.max(0, 600 - (Date.now() - warm));
+  setTimeout(() => {
+    bump(2);
+    $('loading').classList.add('hide');
+    $('start').classList.add('on');
+    window.__READY = true;
+  }, wait);
+}
+
+// ---------------- camera ----------------
+const UP = new THREE.Vector3(0, 1, 0);
+const camPos = new THREE.Vector3(21, 9, 26);
+const camLook = new THREE.Vector3(0, 2, 10);
+const tmpA = new THREE.Vector3();
+const tmpB = new THREE.Vector3();
+let orbit = 0.66;
+
+function updateCamera(dt) {
+  if (!truck) return;
+  if (!started) {
+    orbit += dt * 0.09;
+    const r = 34;
+    tmpA.set(Math.sin(orbit) * r, 9.0 + Math.sin(orbit * 0.7) * 1.6, Math.cos(orbit) * r + 4);
+    camPos.lerp(tmpA, 1 - Math.exp(-dt * 2.2));
+    tmpB.set(0, 2.7, 2);
+    camLook.lerp(tmpB, 1 - Math.exp(-dt * 3));
+  } else {
+    const speedN = Math.min(1, truck.speed / 25);
+    const back = 21.0 + speedN * 3.0;
+    const side = truck.steer * 3.0;
+    tmpA.set(-Math.sin(truck.yaw) * back + Math.cos(truck.yaw) * side, 6.4 + speedN * 0.9,
+             -Math.cos(truck.yaw) * back - Math.sin(truck.yaw) * side).add(truck.pos);
+    tmpA.y = Math.max(tmpA.y, 1.6);
+    camPos.lerp(tmpA, 1 - Math.exp(-dt * 6.0));
+    tmpB.set(Math.sin(truck.yaw) * 25, 3.0, Math.cos(truck.yaw) * 25).add(truck.pos);
+    camLook.lerp(tmpB, 1 - Math.exp(-dt * 6));
+  }
+  camera.position.copy(camPos);
+  if (started && truck.speed > 1) {
+    const shake = Math.min(1, truck.speed / 25) * 0.03;
+    camera.position.x += (Math.random() - 0.5) * shake;
+    camera.position.y += (Math.random() - 0.5) * shake * 0.8;
+  }
+  camera.lookAt(camLook);
+  const fov = 58 + Math.min(1, truck.speed / 25) * 7;
+  if (Math.abs(camera.fov - fov) > 0.05) {
+    camera.fov += (fov - camera.fov) * Math.min(1, dt * 2.5);
+    camera.updateProjectionMatrix();
+  }
+}
+
+// ---------------- loop ----------------
+let last = performance.now();
+let fpsEMA = 60;
+let scaleCheckT = 0;
+let slowCount = 0;
+const hud = { spd: $('spd'), gear: $('gear').querySelector('b'), rpm: $('rpm').querySelector('i'),
+  fps: $('fps').querySelector('b'), scale: $('scale'), track: $('track').querySelector('i'), lbl: $('tracklbl') };
+let hudT = 0;
+
+function frame(now) {
+  const raw = now - last;
+  last = now;
+  const dt = Math.min(0.05, Math.max(0.0005, raw / 1000));
+  fpsEMA += (1000 / raw - fpsEMA) * 0.08;
+
+  if (started && truck) {
+    input.update(dt);
+    if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
+    truck.update(dt, input);
+    audio.update(truck.rpm, input.throttle, truck.speed);
+    world.update(truck.pos, camera.position);
+  } else if (truck) {
+    truck.update(dt, { throttle: 0, brake: 0, steer: 0 });
+  }
+  updateCamera(dt);
+
+  // adaptive resolution
+  scaleCheckT += dt;
+  if (scaleCheckT > 0.8 && started) {
+    scaleCheckT = 0;
+    if (fpsEMA < 27 && renderScale > 0.7) { renderScale = Math.max(0.7, renderScale - 0.06); applySize(); slowCount = 0; }
+    else if (fpsEMA > 42) { slowCount++; if (slowCount >= 2 && renderScale < 1.0) { renderScale = Math.min(1.0, renderScale + 0.04); applySize(); slowCount = 0; } }
+    else slowCount = 0;
+  }
+
+  renderer.render(scene, camera);
+
+  hudT += dt;
+  if (hudT > 0.1 && truck) {
+    hudT = 0;
+    hud.spd.textContent = Math.round(truck.speed * 3.6);
+    hud.gear.textContent = truck.gear;
+    hud.rpm.style.width = Math.min(100, ((truck.rpm - 500) / 1600) * 100) + '%';
+    hud.fps.textContent = Math.round(fpsEMA);
+    hud.scale.textContent = renderScale.toFixed(2) + 'x';
+    const d = Math.min(ROAD_LEN, Math.round(truck.distance));
+    hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
+    hud.lbl.textContent = d + ' / ' + ROAD_LEN + ' M';
+  }
+  window.__STATS = {
+    fps: Math.round(fpsEMA), renderScale, speed: truck ? truck.speed : 0,
+    distance: truck ? truck.distance : 0, gear: truck ? truck.gear : 0,
+    calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
+    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer, keys: [...input.keys], pad: { ...input.pad }, started,
+  };
+}
+renderer.setAnimationLoop(frame);
+
+// ---------------- start ----------------
+$('go').addEventListener('click', () => {
+  started = true;
+  $('start').classList.remove('on');
+  $('hud').classList.add('on');
+  $('ctl').classList.add('on');
+  $('mute').classList.add('on');
+  audio.start();
+  checkOrientation();
+  try { document.documentElement.requestFullscreen?.(); } catch (_) {}
+  try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch (_) {}
+});
+
+$('mute').addEventListener('click', () => {
+  const m = audio.toggleMute();
+  $('mute').textContent = m ? '×' : '♪';
+  $('mute').style.opacity = m ? 0.4 : 1;
+});
+
+window.addEventListener('error', (e) => {
+  errors.push(String(e.message));
+  if (!started) fail('Something went wrong while loading:\n' + e.message);
+});
+window.addEventListener('unhandledrejection', (e) => {
+  errors.push(String(e.reason));
+});
+
+boot();
