@@ -175,7 +175,7 @@
   left: 50%;
   transform: translateX(-50%);
   bottom: calc(46px + env(safe-area-inset-bottom));
-  width: clamp(206px, 30vw, 252px);
+  width: clamp(196px, 25vw, 252px);
   display: flex;
   align-items: stretch;
   gap: clamp(5px, 1.2vh, 9px);
@@ -434,3 +434,33 @@ body.cam-cockpit #gR {
   visibility: hidden;
   pointer-events: none;
 }
+
+/* ===== MY ADDENDUM 2026-12-29 =========================================
+   #dhCam and #dhSet shipped with the class .dh-rnd, which had NO rule in
+   this stylesheet: they rendered as bare 12x21 px buttons in the top-left
+   corner on top of the minimap, with a 0x0 svg. Invisible, and 4x under the
+   48 dp touch minimum. Wired correctly, unfindable. Styled here. */
+.dh-top {
+  position: fixed;
+  right: calc(var(--dh-edge, 14px) + env(safe-area-inset-right));
+  top: calc(var(--dh-edge, 14px) + env(safe-area-inset-top));
+  display: flex;
+  gap: 8px;
+  z-index: 34;
+  pointer-events: auto;
+}
+.dh-rnd {
+  width: 48px; height: 48px; min-width: 48px; min-height: 48px;
+  display: grid; place-items: center;
+  padding: 0; margin: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .3);
+  background: rgba(12, 14, 16, .66);
+  color: #fff;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.dh-rnd svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.dh-rnd:active { background: rgba(51, 209, 122, .3); }
+.dh-rnd.on { color: #8ff0b8; border-color: rgba(143, 240, 184, .6); }
+#panel { max-height: calc(100vh - 120px); overflow-y: auto; -webkit-overflow-scrolling: touch; }

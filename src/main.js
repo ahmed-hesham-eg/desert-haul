@@ -380,6 +380,22 @@ $('go').addEventListener('click', () => {
 const panel = $('panel');
 const settingsBtn = $('settingsBtn');
 settingsBtn.addEventListener('click', () => panel.classList.toggle('on'));
+try {
+  const srow = $('soundRow'); const mbtn = $('mute');
+  const sync = () => { if (srow && mbtn) { const off = mbtn.textContent === '\u00d7'; srow.textContent = off ? 'Off' : 'On'; srow.classList.toggle('on', !off); } };
+  srow?.addEventListener('click', () => { mbtn?.click(); sync(); });
+  mbtn?.addEventListener('click', () => setTimeout(sync, 0));
+  sync();
+} catch (_) {}
+try {
+  const qseg = $('qseg');
+  qseg?.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    qseg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    const cap = Number(b.dataset.q) || 2;
+    try { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap)); renderer.setSize(innerWidth, innerHeight, false); } catch (_) {}
+  });
+} catch (_) {}
 // ---- steering: control mode and sensitivity (persisted in localStorage) ----
 {
   const seg = $('ctrlMode');

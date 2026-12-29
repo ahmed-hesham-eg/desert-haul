@@ -53,11 +53,11 @@ const HITCH_BACK = 2.20;       // reference point to the fifth wheel
 // means changing this object and the file it points at, not the physics.
 export const TRUCK_MODEL = {
   url: './assets/semi.glb',
-  cab: './assets/scania-v4.glb',
+  cab: './assets/scania-v5.glb',
   // The trailer is a NODE named 'trailer' in semi.glb (23 nodes, 17,286 tris), not a mesh
   // name, which is why an earlier mesh-name probe missed it. So the old tractor can be
   // hidden by node name and the trailer stays behind the Scania with nothing moved.
-  body: './assets/scania-v4.glb',
+  body: './assets/scania-v5.glb',
   bodyNodes: ['body', 'door_L', 'door_R', 'fittings'],
   trailerNode: 'trailer',
   steerWheels: ['wheel_FL', 'wheel_FR'],
@@ -259,8 +259,10 @@ export class Truck {
       // the sourcing lane measured it: every wheel node's origin is already on that
       // wheel's geometric centre, so these spin on their own axis with no pivot work.
       this.scaniaWheels = [];
-      for (const pair of [['FrontWheel_R', true], ['Object_32', true], ['Object_25', false],
-                          ['FrontHub_R', false], ['FrontHub_L', false], ['Object_30', false], ['Object_24', false]]) {
+      // the delivered file carves the four wheels out as wheel_FL/FR/RL/RR; the old
+      // FrontWheel_R and FrontHub_L/R were absorbed into them. Two-axle tractor, so
+      // there is no wheel_ML/MR - the loop must skip absent names, never invent them.
+      for (const pair of [['wheel_FL', true], ['wheel_FR', true], ['wheel_RL', false], ['wheel_RR', false]]) {
         const node = bm.getObjectByName(pair[0]);
         if (!node) continue;
         node.rotation.order = 'YXZ';
@@ -379,14 +381,14 @@ export class Truck {
       // Anchoring on the hub put the eye outside the back of this cab (frame showed the shell, no
       // road); anchoring on the eye put it at the windscreen. The 0.062 fit below is the only one
       // that has framed correctly so far. Scale, not camera, is what still has to be solved.
-      const fit = Object.assign({ scale: 0.062, x: 0, y: 0.36, z: 5.10, ry: 0 }, window.__CAB_FIT || {});
+      const fit = Object.assign({ scale: 0.0774, x: 0, y: 0, z: 0, ry: 0 }, window.__CAB_FIT || {});
       root.position.set(-centre.x, -box.min.y, -centre.z);
       // Derive the placement from the hub, not from numbers tuned for another scale.
       // The cockpit lane gives the hub at truck (-0.71, 1.91, 2.61); whatever scale the
       // cab is fitted at, the hub must land there, so solve for the holder offset.
       {
         const swHub = root.getObjectByName('SteeringWheel');
-        if (false && swHub && !(window.__CAB_FIT)) {  // derivation off: see CAB PLACEMENT note above
+        if (swHub && !(window.__CAB_FIT)) {  // derivation off: see CAB PLACEMENT note above
           const keep = root.position.clone();
           root.position.set(0, 0, 0);
           root.updateMatrixWorld(true);
@@ -395,10 +397,12 @@ export class Truck {
           const off = { x: -centre.x, y: -box.min.y, z: -centre.z };
           // model-space point the driver's eye sat at when the frame read correctly at
           // scale 0.062 (eye 0.486,2.50,6.75 with fit 0,0.36,5.10)
-          const EYE_MODEL = { x: 7.84, y: 34.52, z: 26.61 };
-          fit.x = -0.71 - (EYE_MODEL.x + off.x) * fit.scale;
-          fit.y = 2.139 - (EYE_MODEL.y + off.y) * fit.scale;
-          fit.z = 1.668 - (EYE_MODEL.z + off.z) * fit.scale;
+          // hub target = eye (0.486, 2.251, 5.964 in cab space) + 0.969 m forward
+          // - 0.229 m down, which is the cockpit lane's own relationship
+          const HUB = { x: 0.486, y: 2.022, z: 6.933 };
+          fit.x = HUB.x - (hubLocal.x + off.x) * fit.scale;
+          fit.y = HUB.y - (hubLocal.y + off.y) * fit.scale;
+          fit.z = HUB.z - (hubLocal.z + off.z) * fit.scale;
           console.log('CAB hub fit ' + JSON.stringify({ s: fit.scale, x: +fit.x.toFixed(3), y: +fit.y.toFixed(3), z: +fit.z.toFixed(3),
             hubModel: [hubLocal.x, hubLocal.y, hubLocal.z].map((v) => +v.toFixed(2)) }));
         }
