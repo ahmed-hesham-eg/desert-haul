@@ -395,14 +395,26 @@ export class Truck {
       // The SteeringWheel node also carries the dash and the cluster, so raising it dragged
       // the whole dashboard up (36 -> 20 percent of frame height for +0.11 m). Move the rim
       // and the column MESHES instead, together, so the rim cannot detach from the shaft.
-      let moved = 0;
-      for (const nm of ['Object_6', 'Object_18']) {
-        const m2 = root.getObjectByName(nm);
-        if (!m2) continue;
-        m2.position.y += wheelUp / 0.0774;
-        moved++;
+      // Sketchfab_model carries 179.8 deg, SteeringColumn 15, SteeringWheel 97.5 and the
+      // mesh 97.5 again - so local +Y on these meshes is nowhere near world up, and a local
+      // translate sends the rim off on an arbitrary axis. Convert a WORLD offset into the
+      // parent's local space instead. The two nodes are picked as children of
+      // SteeringWheel by name, never by mesh name: node Object_6 has mesh "Object_4" and
+      // node Object_8 has mesh "Object_6", so a mesh-name lookup moves body panels.
+      const swParent = root.getObjectByName('SteeringWheel');
+      if (swParent) {
+        root.updateMatrixWorld(true);
+        const up = new THREE.Vector3(0, wheelUp, 0);
+        for (const ch of swParent.children) {
+          if (!/^Object_(6|18)$/.test(ch.name || '')) continue;
+          const before = new THREE.Vector3().setFromMatrixPosition(ch.matrixWorld);
+          const inv = new THREE.Matrix4().copy(ch.parent.matrixWorld).invert();
+          ch.position.copy(before.clone().add(up).applyMatrix4(inv));
+          root.updateMatrixWorld(true);
+          const after = new THREE.Vector3().setFromMatrixPosition(ch.matrixWorld);
+          console.log('WHEELMOVE ' + ch.name + ' ' + before.toArray().map((v) => v.toFixed(3)).join(',') + ' -> ' + after.toArray().map((v) => v.toFixed(3)).join(','));
+        }
       }
-      console.log('WHEEL meshes moved ' + moved + ' by ' + wheelUp.toFixed(3) + ' m (Object_6 + Object_18, no scale)');
       this.needleSpeed = root.getObjectByName('Needle_Speedo');
       this.needleTacho = root.getObjectByName('Needle_Tacho');
       // The v7 file BAKES the rest pose into the needle quaternion (q = 0.0620444,
