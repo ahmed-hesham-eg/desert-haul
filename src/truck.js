@@ -73,8 +73,8 @@ export class Truck {
     this.model = v.root;
 
     const cab = buildCab();
-    cab.group.scale.set(1.0, 0.96, 0.62);
-    cab.group.position.set(0, -0.06, -0.42);
+    cab.group.scale.set(1, 1, 1);
+    cab.group.position.set(0, 0, 0);
     cabPivot.add(cab.group);
     this.cab = cab;
 
@@ -82,10 +82,10 @@ export class Truck {
     this.trailerPivot = trailerPivot;
 
     this.eye = new THREE.Object3D();
-    this.eye.position.set(0.58, 1.42, 0.36);
+    this.eye.position.set(0.52, 1.58, 0.26);
     cabPivot.add(this.eye);
     this.eyeTarget = new THREE.Object3D();
-    this.eyeTarget.position.set(0.34, 1.12, 40);
+    this.eyeTarget.position.set(0.40, 0.73, 4.30);
     cabPivot.add(this.eyeTarget);
 
     this.root.add(this.model);
@@ -116,7 +116,7 @@ export class Truck {
     }
     if (this.trailerPivot) this.trailerPivot.rotation.y = this.trailerYaw - this.yaw;
     if (this.cab) {
-      this.cab.wheel.rotation.z = -this.steer * 4.2;
+      this.cab.wheel.rotation.z = -this.steer * 3.2;
       const kmh = this.speed * 3.6;
       this.cab.rpmNeedle.rotation.z = 1.2 - (this.rpm / 2100) * 2.4;
       this.cab.spdNeedle.rotation.z = 1.2 - (kmh / 120) * 2.4;

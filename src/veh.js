@@ -5,13 +5,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 // Model space: +Z forward, +Y up, +X = the truck's left. Ground at y = 0.
 
 const M = {
-  paint: new THREE.MeshPhysicalMaterial({ color: 0xf0f1f2, metalness: 0.35, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.45 }),
-  accent: new THREE.MeshPhysicalMaterial({ color: 0x1b2a44, metalness: 0.4, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.3 }),
+  paint: new THREE.MeshPhysicalMaterial({ color: 0x1e3c69, metalness: 0.55, roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.7 }),
+  accent: new THREE.MeshPhysicalMaterial({ color: 0xc2c7cf, metalness: 0.85, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.5 }),
   black: new THREE.MeshStandardMaterial({ color: 0x16171b, roughness: 0.68, metalness: 0.15, envMapIntensity: 0.7 }),
   rubber: new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.25 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xdfe2e6, roughness: 0.08, metalness: 1.0, envMapIntensity: 1.8 }),
   alloy: new THREE.MeshStandardMaterial({ color: 0xc3c9cf, roughness: 0.24, metalness: 0.95, envMapIntensity: 1.5 }),
   glass: new THREE.MeshPhysicalMaterial({ color: 0x0b1216, roughness: 0.02, metalness: 0.1, transparent: true, opacity: 0.55, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.6, side: THREE.DoubleSide }),
+  glassClear: new THREE.MeshPhysicalMaterial({ color: 0xdfe8ee, roughness: 0.02, metalness: 0.0, transparent: true, opacity: 0.13, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6, side: THREE.DoubleSide }),
   panel: new THREE.MeshStandardMaterial({ color: 0xe6e8e6, roughness: 0.46, metalness: 0.22, envMapIntensity: 1.1 }),
   panelDark: new THREE.MeshStandardMaterial({ color: 0x3a3d43, roughness: 0.55, metalness: 0.3, envMapIntensity: 1.0 }),
   lampW: new THREE.MeshStandardMaterial({ color: 0xfff8ea, emissive: 0xfff2d8, emissiveIntensity: 2.4, roughness: 0.2 }),
@@ -132,9 +133,9 @@ export function buildVehicle() {
     cb.box('chrome', 0.18, 0.055, 0.055, [s2 * (hw + 0.01), 1.12, 0.72]);
   }
   // windscreen, raked back, with a rubber surround
-  cb.plane('glass', 2.16, yHead - yBelt - 0.04, [0, (yBelt + yHead) / 2, zf + 0.008], [-0.055, 0, 0]);
+  cb.plane('glassClear', 2.16, yHead - yBelt - 0.04, [0, (yBelt + yHead) / 2, zf + 0.008], [-0.055, 0, 0]);
   cb.box('black', 2.20, 0.05, 0.07, [0, yBelt + 0.02, zf + 0.02]);
-  for (const s2 of [-1, 1]) cb.box('black', 0.62, 0.035, 0.035, [s2 * 0.44, yBelt + 0.10, zf + 0.10], [0, 0, s2 * 0.10]);
+  for (const s2 of [-1, 1]) cb.box('black', 0.52, 0.030, 0.030, [s2 * 0.40, yBelt + 0.06, zf + 0.11], [0, 0, s2 * 0.10]);
   // grille: tall dark recess with chrome bars, full face
   cb.box('black', 2.02, 0.72, 0.10, [0, 0.60, zf + 0.03]);
   for (let i = 0; i < 4; i++) cb.box('chrome', 1.88, 0.055, 0.05, [0, 0.36 + i * 0.17, zf + 0.09]);

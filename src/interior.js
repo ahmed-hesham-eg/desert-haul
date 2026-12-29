@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const MATS = {
-  dash: new THREE.MeshStandardMaterial({ color: 0x34373d, roughness: 0.88, metalness: 0.04 }),
-  trim: new THREE.MeshStandardMaterial({ color: 0x4d5058, roughness: 0.62, metalness: 0.16 }),
+  dash: new THREE.MeshStandardMaterial({ color: 0x4b4f58, roughness: 0.86, metalness: 0.05 }),
+  trim: new THREE.MeshStandardMaterial({ color: 0x5d616a, roughness: 0.60, metalness: 0.18 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xd3d6da, roughness: 0.24, metalness: 1.0 }),
-  seat: new THREE.MeshStandardMaterial({ color: 0x24262e, roughness: 0.98, metalness: 0.0 }),
-  rubber: new THREE.MeshStandardMaterial({ color: 0x121316, roughness: 0.95, metalness: 0.0 }),
+  seat: new THREE.MeshStandardMaterial({ color: 0x2b2d35, roughness: 0.97, metalness: 0.0 }),
+  rubber: new THREE.MeshStandardMaterial({ color: 0x2e3036, roughness: 0.80, metalness: 0.05 }),
   amber: new THREE.MeshStandardMaterial({ color: 0xffb24a, emissive: 0xff8a1e, emissiveIntensity: 1.6, roughness: 0.5 }),
   red: new THREE.MeshStandardMaterial({ color: 0xd02a1c, emissive: 0x7a0f06, emissiveIntensity: 1.0, roughness: 0.6 }),
   plate: new THREE.MeshStandardMaterial({ color: 0xe9e4d6, roughness: 0.6 }),
@@ -70,58 +70,70 @@ function gaugeTexture() {
   return tex;
 }
 
-// Cab interior. Local space = model space shifted by the cab pivot (0, 0.95, 5.6).
+// Cabin interior, built in the cab's own local space (see veh.js): the cab
+// floor sits at y = -0.20, the belt line at y = 1.02, the headlining at 2.40,
+// the windscreen at z = 1.25, the back wall at z = -1.05, half width 1.25.
+// The driver's eye is at (0.58, 1.42, 0.36), so the wheel and the dash have to
+// sit forward of that and below the belt line or they block the road.
 export function buildCab() {
   const group = new THREE.Group();
   group.name = 'cabInterior';
   const col = collector();
 
-  // floor and firewall
-  col.box('dash', 2.28, 0.07, 4.7, [0, 0.10, 0.85]);
-  col.box('dash', 2.28, 0.95, 0.10, [0, 0.62, 3.02]);
+  // floor, firewall, transmission tunnel
+  col.box('dash', 2.42, 0.06, 2.24, [0, -0.19, 0.06]);
+  col.box('dash', 2.40, 0.62, 0.14, [0, 0.34, 1.16]);
+  col.box('dash', 0.44, 0.30, 1.90, [0, 0.02, 0.10]);
 
-  // dashboard slab, top pad and lower kick panel
-  col.box('dash', 2.26, 0.42, 0.62, [0, 0.80, 2.72]);
-  col.box('trim', 2.30, 0.11, 0.80, [0, 1.05, 2.62]);
-  col.box('dash', 2.26, 0.34, 0.30, [0, 0.36, 2.55]);
+  // dashboard: lower fascia, main pad, front lip under the screen
+  col.box('dash', 2.38, 0.34, 0.50, [0, 0.58, 0.80]);
+  col.box('trim', 2.38, 0.10, 0.56, [0, 0.81, 0.78]);
+  col.box('dash', 2.38, 0.30, 0.20, [0, 0.98, 1.10]);
+  // centre stack with vents and a switch strip
+  col.box('trim', 0.42, 0.34, 0.12, [-0.24, 0.66, 1.02]);
+  for (let i = 0; i < 3; i++) col.box('rubber', 0.09, 0.05, 0.03, [-0.38 + i * 0.14, 0.72, 1.09]);
+  for (let i = 0; i < 4; i++) col.box('chrome', 0.05, 0.03, 0.03, [-0.34 + i * 0.11, 0.58, 1.09]);
 
-  // instrument binnacle + cluster housing
-  col.box('dash', 0.66, 0.30, 0.34, [0.58, 1.16, 2.36]);
+  // instrument binnacle hood over the cluster
+  col.box('dash', 0.76, 0.46, 0.30, [0.52, 1.06, 1.02]);
+  col.box('trim', 0.78, 0.04, 0.12, [0.52, 1.30, 0.90]);
 
-  // centre console, vents and switch strip
-  col.box('trim', 0.44, 0.26, 0.34, [-0.42, 1.02, 2.70]);
-  for (let i = 0; i < 3; i++) col.box('rubber', 0.10, 0.07, 0.04, [-0.60 + i * 0.18, 1.02, 2.88]);
+  // seats: driver on the left, passenger opposite
+  for (const s of [1, -1]) {
+    const x = s * 0.58;
+    col.box('seat', 0.58, 0.15, 0.56, [x, 0.14, -0.06]);
+    col.box('seat', 0.56, 0.92, 0.18, [x, 0.66, -0.44], [-0.10, 0, 0]);
+    col.box('seat', 0.34, 0.26, 0.16, [x, 1.20, -0.52], [-0.10, 0, 0]);
+    col.box('rubber', 0.50, 0.06, 0.44, [x, 0.21, -0.04]);
+  }
+  // centre console between the seats
+  col.box('trim', 0.36, 0.46, 0.92, [0, 0.18, 0.02]);
+  col.box('rubber', 0.30, 0.05, 0.60, [0, 0.42, -0.10]);
+  col.cyl('chrome', 0.016, 0.016, 0.34, 8, [0, 0.60, 0.24], [0.30, 0, 0]);
+  col.push('rubber', new THREE.SphereGeometry(0.05, 10, 8), [0, 0.76, 0.19]);
 
-  // door cards and armrests
+  // door cards, armrests, grab handles, window sills
   for (const s of [-1, 1]) {
-    col.box('trim', 0.07, 1.05, 2.55, [s * 1.14, 0.62, 1.05]);
-    col.box('trim', 0.13, 0.09, 1.00, [s * 1.07, 0.52, 1.15]);
-    col.box('rubber', 0.05, 0.16, 0.30, [s * 1.10, 0.80, 1.35]);
+    col.box('trim', 0.06, 0.86, 2.00, [s * 1.19, 0.52, 0.10]);
+    col.box('trim', 0.16, 0.09, 0.86, [s * 1.10, 0.80, 0.30]);
+    col.box('rubber', 0.04, 0.14, 0.26, [s * 1.14, 0.90, 0.76]);
+    col.box('dash', 0.07, 0.10, 1.90, [s * 1.19, 0.98, 0.10]);
   }
 
-  // A-pillars, header, rear wall
-  for (const s of [-1, 1]) col.box('trim', 0.085, 1.22, 0.11, [s * 1.04, 1.63, 3.34], [0, 0, s * 0.05]);
-  col.box('trim', 2.16, 0.13, 0.22, [0, 2.14, 3.34]);
-  col.box('dash', 2.32, 0.08, 4.40, [0, 2.25, 0.55]);
-  col.box('dash', 2.26, 1.75, 0.09, [0, 0.95, -1.42]);
-
-  // sun visor + interior mirror
-
-  // seat
-  col.box('seat', 0.60, 0.14, 0.56, [0.58, 0.30, 0.52]);
-  col.box('seat', 0.60, 1.00, 0.16, [0.58, 1.05, 0.12], [-0.10, 0, 0]);
-  col.box('seat', 0.34, 0.22, 0.14, [0.58, 1.62, 0.08]);
-
-  // gear lever on the console
-  col.box('trim', 0.30, 0.34, 0.70, [-0.10, 0.38, 1.55]);
-  col.cyl('chrome', 0.018, 0.018, 0.42, 8, [-0.10, 0.74, 1.30], [0.25, 0, 0]);
-  col.push('rubber', new THREE.SphereGeometry(0.055, 10, 8), [-0.10, 0.95, 1.24]);
+  // A-pillars, header over the screen, headlining, back wall
+  for (const s of [-1, 1]) col.box('rubber', 0.15, 1.38, 0.19, [s * 1.13, 1.64, 1.12], [0, 0, s * 0.03]);
+  col.box('rubber', 2.32, 0.18, 0.22, [0, 2.26, 1.08]);
+  col.box('trim', 2.36, 0.05, 2.18, [0, 2.40, 0.06]);
+  col.box('dash', 2.30, 1.70, 0.06, [0, 1.52, -1.02]);
+  // sun visors and the interior mirror
+  for (const s of [-1, 1]) col.box('trim', 0.92, 0.06, 0.30, [s * 0.56, 2.20, 1.02], [0.30, 0, 0]);
+  col.box('rubber', 0.26, 0.10, 0.05, [0, 2.14, 1.06]);
 
   col.build(group);
 
   // --- instrument cluster ---
   const cluster = new THREE.Group();
-  cluster.position.set(0.58, 1.16, 2.18);
+  cluster.position.set(0.52, 1.20, 0.86);
   cluster.rotation.y = Math.PI;
   const face = new THREE.Mesh(
     new THREE.PlaneGeometry(0.56, 0.24),
@@ -144,41 +156,44 @@ export function buildCab() {
 
   // --- steering wheel ---
   const wheel = new THREE.Group();
-  wheel.position.set(0.58, 1.22, 2.04);
+  wheel.position.set(0.52, 0.95, 0.82);
   wheel.rotation.order = 'YXZ';
   wheel.rotation.y = Math.PI;
-  wheel.rotation.x = 0.36;
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.030, 10, 36), MATS.rubber);
+  wheel.rotation.x = 0.26;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.034, 12, 40), MATS.rubber);
   rim.castShadow = true;
   wheel.add(rim);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.045, 16), MATS.trim);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.05, 18), MATS.trim);
   hub.rotation.x = Math.PI / 2;
   wheel.add(hub);
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2 - Math.PI / 2;
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.235, 0.042, 0.022), MATS.chrome);
-    spoke.position.set(Math.cos(a) * 0.128, Math.sin(a) * 0.128, 0);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.05, 0.024), MATS.trim);
+    spoke.position.set(Math.cos(a) * 0.115, Math.sin(a) * 0.115, -0.012);
     spoke.rotation.z = a;
     wheel.add(spoke);
   }
-  const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.02, 16), MATS.chrome);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.008, 6, 28), MATS.chrome);
+  ring.position.z = -0.016;
+  wheel.add(ring);
+  const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.022, 16), MATS.chrome);
   badge.rotation.x = Math.PI / 2;
-  badge.position.z = 0.03;
+  badge.position.z = 0.032;
   wheel.add(badge);
   group.add(wheel);
 
-  // steering column
-  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.52, 12), MATS.trim);
-  column.rotation.x = Math.PI / 2 - 0.36;
-  column.position.set(0.58, 1.02, 2.26);
+  // steering column, angled down to the dash
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.062, 0.40, 12), MATS.trim);
+  column.rotation.x = Math.PI / 2 - 0.30;
+  column.position.set(0.52, 0.86, 0.96);
   group.add(column);
 
   // cabin light so the interior is readable with the sun outside
-  const light = new THREE.PointLight(0xffe8cc, 0.0, 7, 2);
-  light.position.set(0.45, 1.95, 1.35);
+  const light = new THREE.PointLight(0xffe8cc, 0.9, 6, 2);
+  light.position.set(0.30, 1.95, 0.10);
   group.add(light);
-  const light2 = new THREE.PointLight(0xffd9b0, 0.0, 4, 2);
-  light2.position.set(0.58, 1.25, 2.35);
+  const light2 = new THREE.PointLight(0xffd9b0, 0.5, 4, 2);
+  light2.position.set(0.52, 1.05, 0.95);
   group.add(light2);
 
   return { group, wheel, rpmNeedle, spdNeedle, light, light2 };
