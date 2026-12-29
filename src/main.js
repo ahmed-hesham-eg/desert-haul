@@ -363,8 +363,11 @@ window.__release = () => { window.__FREEZE = false; };
 $('go').addEventListener('click', () => {
   started = true;
   if (truck) {
-    camPos.set(-Math.sin(truck.yaw) * 22 + truck.pos.x, 6.6, -Math.cos(truck.yaw) * 22 + truck.pos.z);
-    camLook.set(Math.sin(truck.yaw) * 20 + truck.pos.x, 3.2, Math.cos(truck.yaw) * 20 + truck.pos.z);
+    // the rig is 13.7 m of trailer: at 22 m back and 6.6 m up the chase camera sat just
+    // behind the tail and the player saw a box, not a truck. Pull back and up so the
+    // tractor, the coupling and the trailer's shoulder are all in frame.
+    camPos.set(-Math.sin(truck.yaw) * 26 + truck.pos.x, 13.5, -Math.cos(truck.yaw) * 26 + truck.pos.z);
+    camLook.set(Math.sin(truck.yaw) * 14 + truck.pos.x, 5.6, Math.cos(truck.yaw) * 14 + truck.pos.z);
   }
   $('start').classList.remove('on');
   $('hud').classList.add('on');

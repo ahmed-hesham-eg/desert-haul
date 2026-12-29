@@ -96,7 +96,9 @@
     const m = $('mute');
     if (!m) return;
     m.click();
-    sndBtn.classList.toggle('on', m.textContent === '\u00d7');
+    const muted = m.textContent === '\u00d7';
+    sndBtn.classList.toggle('on', !muted);
+    sndBtn.setAttribute('aria-label', muted ? 'sound off' : 'sound on');
   });
   $('dhReset')?.addEventListener('click', () => $('resetBtn')?.click());
   $('dhFull')?.addEventListener('click', () => {

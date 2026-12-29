@@ -53,11 +53,11 @@ const HITCH_BACK = 2.20;       // reference point to the fifth wheel
 // means changing this object and the file it points at, not the physics.
 export const TRUCK_MODEL = {
   url: './assets/semi.glb',
-  cab: './assets/scania-v5.glb',
+  cab: './assets/scania-v6.glb',
   // The trailer is a NODE named 'trailer' in semi.glb (23 nodes, 17,286 tris), not a mesh
   // name, which is why an earlier mesh-name probe missed it. So the old tractor can be
   // hidden by node name and the trailer stays behind the Scania with nothing moved.
-  body: './assets/scania-v5.glb',
+  body: './assets/scania-v6.glb',
   bodyNodes: ['body', 'door_L', 'door_R', 'fittings'],
   trailerNode: 'trailer',
   steerWheels: ['wheel_FL', 'wheel_FR'],
@@ -253,7 +253,28 @@ export class Truck {
         nd.traverse((o2) => { if (o2.isMesh) { o2.visible = false; killed++; } });
         killed++;
       }
-      console.log('SCANIA old tractor hidden: ' + killed + ' nodes/meshes; trailer kept');
+      const oldTrailer = model.getObjectByName('trailer');
+      if (oldTrailer) oldTrailer.visible = false;
+      console.log('SCANIA old tractor hidden: ' + killed + ' nodes/meshes; old trailer hidden too');
+      try {
+        const tglb = await new Promise((res, rej) => loader.load('./assets/semi_trailer_v2.glb', res, undefined, rej));
+        const tm = tglb.scene;
+        stripTransmission(tm, 'sourced trailer');
+        // the lane's numbers are in the Scania's own units (12.91 to the metre): trailer
+        // scale 12.91, node position (0, 0.409, -50.06), nose -1.16, tail -177.8. The rig
+        // works in metres, so the wrapper carries the reciprocal and the net scale is 1.
+        const K = 1 / 12.91;
+        tm.scale.setScalar(12.91);
+        tm.position.set(0, 0.409, -50.06);
+        tm.traverse((o2) => { if (o2.isMesh) { o2.castShadow = true; o2.receiveShadow = true; o2.frustumCulled = false; } });
+        const wrap = new THREE.Group();
+        wrap.scale.setScalar(K);
+        wrap.add(tm);
+        cabPivot.add(wrap);
+        this.sourcedTrailer = tm;
+        const bb = new THREE.Box3().setFromObject(tm);
+        console.log('SOURCED trailer box ' + JSON.stringify({ z: [ +bb.min.z.toFixed(2), +bb.max.z.toFixed(2) ], y: [ +bb.min.y.toFixed(2), +bb.max.y.toFixed(2) ] }));
+      } catch (e) { console.warn('sourced trailer failed: ' + (e && e.message)); }
       cabPivot.add(bm);
       this.scaniaBody = bm;
       // the sourcing lane measured it: every wheel node's origin is already on that
@@ -545,7 +566,10 @@ export class Truck {
     // number that decides whether the wheel reads as a wheel or sits on the lens.
     // hub is at world (0.486, 2.022, 12.933): eye 0.969 m behind it and 0.229 m above it,
     // which is the cockpit lane's own relationship (their 2.099/1.870/2.610 vs 1.668).
-    const EY = 2.251, EZ = 5.964;
+    // 0.887 m from the hub, not 0.969: at 0.969 the wheel rendered 38.6 percent of width
+    // against a 42.2 spec, and width goes inversely with distance, so 0.969*38.6/42.2.
+    // Moved along the view axis (9 deg down), so the hub's angle off the axis is unchanged.
+    const EY = 2.251 - 0.082 * Math.sin(9 * Math.PI / 180), EZ = 5.964 + 0.082 * Math.cos(9 * Math.PI / 180);
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: EY, z: EZ, tx: 0.486, ty: EY - 20 * Math.sin(9 * Math.PI / 180), tz: EZ + 20 * Math.cos(9 * Math.PI / 180) };
     this.eye = new THREE.Object3D();
     this.eye.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
@@ -595,8 +619,8 @@ export class Truck {
       const kmh = this.speed * 3.6;
       // rest pose is baked into the v4 file (0 on zero), so NO base offset: the wiring is
       // rotateZ(-(value/max) * 3pi/2) because the scale sweeps 270 deg clockwise from zero.
-      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = (this.rpm / 2100) * 4.712;
-      if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = (kmh / 120) * 4.712;
+      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = (this.rpm / 2100) * 4.712 - 1.5708;
+      if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = (kmh / 120) * 4.712 - 1.5708;
     }
     for (const w of this.wheels) {
       if (w.steer) w.node.rotation.y = -this.steer;
