@@ -224,12 +224,34 @@ document.querySelectorAll('#gearsel button').forEach((b) => {
 });
 let hudT = 0;
 
+// ---- frame pacing instrumentation -------------------------------------------
+// p50/p95/p99 and the share of frames over 33 ms (below 30 fps). The counter on
+// screen is the only instrument that reflects the real device, so this reports
+// from the same loop the picture is drawn in.
+const ftBuf = new Float32Array(600);
+let ftIdx = 0;
+let ftStats = { p50: 0, p95: 0, p99: 0, long: 0, n: 0 };
+function framePercentiles(buf) {
+  const n = Math.min(ftIdx, buf.length);
+  if (n < 10) return { p50: 0, p95: 0, p99: 0, long: 0, n };
+  const a = Array.prototype.slice.call(buf, 0, n).sort((x, y) => x - y);
+  const at = (q) => a[Math.min(a.length - 1, Math.max(0, Math.round(q * (a.length - 1))))];
+  let long = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] > 33.4) long++;
+  return { p50: +at(0.5).toFixed(1), p95: +at(0.95).toFixed(1), p99: +at(0.99).toFixed(1),
+           long: Math.round(100 * long / a.length), n };
+}
+
 function frame(now) {
   const raw = now - last;
   last = now;
   const dtRaw = Math.max(0.0005, raw / 1000);
   const dt = Math.min(0.05, dtRaw);
   fpsEMA += (1000 / raw - fpsEMA) * 0.08;
+  // frame pacing: keep the last 600 frame times and report percentiles, because an
+  // average hides the long frames a player actually feels
+  ftBuf[ftIdx++ % ftBuf.length] = raw;
+  if (ftIdx % 30 === 0) ftStats = framePercentiles(ftBuf);
 
   if (started && truck) {
     input.update(dtRaw, truck.speed);
@@ -281,15 +303,17 @@ function frame(now) {
     const d = Math.min(ROAD_LEN, Math.round(truck.distance));
     hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
     hud.lbl.textContent = d + ' / ' + ROAD_LEN + ' M';
-    const fe = $('fps'), se = $('scale');
+    const fe = $('fps'), se = $('scale'), te = $('ftime');
     if (fe && fe.querySelector('b')) fe.querySelector('b').textContent = Math.round(fpsEMA);
     if (se) se.textContent = renderScale.toFixed(2) + 'x';
+    if (te) te.textContent = ftStats.n ? ('p95 ' + ftStats.p95 + ' ms  p99 ' + ftStats.p99 + '  >33ms ' + ftStats.long + '%') : 'p95 --';
   }
   window.__STATS = {
     fps: Math.round(fpsEMA), renderScale, speed: truck ? truck.speed : 0,
     distance: truck ? truck.distance : 0, gear: truck ? truck.gear : 0,
     camMode, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
     x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
+    ft: ftStats,
     dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer,
     wheelDeg: input.wheelAngle ? +(input.wheelAngle * 57.2958).toFixed(1) : 0,
     roadDeg: truck ? +(truck.steer * 57.2958).toFixed(2) : 0, ctrlMode: input.ctrl ? input.ctrl.mode : 'wheel', steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
