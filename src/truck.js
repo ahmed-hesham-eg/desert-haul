@@ -378,9 +378,17 @@ export class Truck {
       // balance, not undo: the column drop was 0.14 m; lifting the wheel 0.07 m of it
       // back puts the rim and hub boss in frame, and the rest of the cluster clearance
       // comes from a 2 degree camera tilt instead of a wider fov.
-      const wheelUp = (typeof window !== 'undefined' && window.__WHEEL_UP) || 0.07;
+      // measured against his own phone screenshot: the wheel needs 18 percent more
+      // diameter and its crown needs to come up to the dash top edge, which at fov 31
+      // and ~0.9 m from the eye is 0.11 m in cab space. Scaling is about the node origin
+      // (the hub), so the rim grows around the column instead of sliding sideways.
+      const wheelUp = (typeof window !== 'undefined' && window.__WHEEL_UP) || 0.11;
       const swNode = root.getObjectByName('SteeringWheel');
-      if (swNode && wheelUp) swNode.position.y += wheelUp / 0.062;
+      if (swNode) {
+        swNode.scale.multiplyScalar(1.18);
+        swNode.position.y += wheelUp / 0.0774;
+        console.log('WHEEL raised ' + wheelUp.toFixed(3) + ' m, scaled 1.18');
+      }
       this.needleSpeed = root.getObjectByName('Needle_Speedo');
       this.needleTacho = root.getObjectByName('Needle_Tacho');
       if (typeof window !== 'undefined') {
