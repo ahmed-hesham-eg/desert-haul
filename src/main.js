@@ -269,7 +269,7 @@ function frame(now) {
     distance: truck ? truck.distance : 0, gear: truck ? truck.gear : 0,
     camMode, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
     x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
-    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer, keys: [...input.keys], pad: { ...input.pad }, started,
+    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer, steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
   };
 }
 renderer.setAnimationLoop(frame);

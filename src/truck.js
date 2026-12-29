@@ -407,11 +407,22 @@ export class Truck {
       thr: +throttle.toFixed(2), shiftT: +this.shiftT.toFixed(2), rpm: Math.round(this.rpm) };
 
     // --- steering ---
+    // --- steering: deadzone, shaped curve, speed-scaled lock, capped rate ---
     const sp = Math.abs(this.speed);
-    const maxSteer = THREE.MathUtils.lerp(0.62, 0.075, THREE.MathUtils.clamp(sp / 26, 0, 1));
-    const steerTarget = input.steer * maxSteer;
-    const rate = 2.2 - 1.2 * THREE.MathUtils.clamp(sp / 26, 0, 1);
+    const spN = THREE.MathUtils.clamp(sp / 26, 0, 1);
+    // usable lock shrinks with speed: 42 deg of road wheel parked, 6 deg at 94 km/h
+    const lockMax = THREE.MathUtils.lerp(0.733, 0.105, Math.pow(spN, 0.6));
+    // input deadzone 3% of travel, then a gentle-centre curve (45% linear + 55% cubic)
+    const DEAD = 0.03;
+    const raw = THREE.MathUtils.clamp(input.steer || 0, -1, 1);
+    const u = Math.abs(raw) <= DEAD ? 0 : (raw - Math.sign(raw) * DEAD) / (1 - DEAD);
+    const shaped = 0.45 * u + 0.55 * u * u * u;
+    const steerTarget = shaped * lockMax;
+    // wheel travel is rate limited: 28 deg/s of road wheel at rest, 14 deg/s at speed
+    const rate = THREE.MathUtils.lerp(28, 14, spN) * Math.PI / 180;
     this.steer += THREE.MathUtils.clamp(steerTarget - this.steer, -rate * h, rate * h);
+    this.steerLock = lockMax;
+    this.steerTarget = steerTarget;
 
     const yawRate = (this.speed * Math.tan(this.steer)) / WHEELBASE;
     this.yaw -= yawRate * h; // positive steer = to the driver's right on screen
