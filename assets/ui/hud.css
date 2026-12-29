@@ -364,3 +364,24 @@
    and no browser gesture (scroll, zoom, pull-to-refresh) allowed to claim the drag */
 #wheel, #wheel * { touch-action: none; -webkit-user-select: none; user-select: none; }
 #wheelInner, #wheelInner svg { pointer-events: none; }
+
+/* ---- camera + settings round buttons (top right) ----
+   These two carry class dh-rnd but no rule ever styled them, so they rendered as
+   bare 12x21 elements in the page's top-left corner: present in the DOM, invisible
+   on screen, impossible to tap. */
+.dh-top {
+  position: fixed; z-index: 34;
+  right: calc(58px + env(safe-area-inset-right));
+  top: calc(8px + env(safe-area-inset-top));
+  display: flex; gap: 8px;
+}
+.dh-rnd {
+  width: 44px; height: 44px; padding: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid rgba(244, 237, 226, .22);
+  background: rgba(18, 15, 12, .42);
+  color: rgba(244, 237, 226, .88);
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.dh-rnd svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.dh-rnd:active, .dh-rnd.hit { background: rgba(255, 176, 74, .30); border-color: rgba(255, 176, 74, .8); }
