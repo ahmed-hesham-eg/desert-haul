@@ -116,6 +116,7 @@ export class Truck {
     let cab;
     const cabUrl = (typeof window !== 'undefined' && window.__CAB_URL) || './assets/cab-interior.glb';
     if (cabUrl) {
+      try {
       const g = await new Promise((res, rej) => loader.load(cabUrl, res, undefined, rej));
       const root = g.scene;
       root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
@@ -175,13 +176,15 @@ export class Truck {
       cab = { group: holder, wheel: wheelNode, rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
         glb: true, bbox: { size: size.toArray(), centre: centre.toArray() } };
       console.log('CAB glb bbox ' + JSON.stringify(cab.bbox));
+      } catch (e) { console.warn('cab glb failed: ' + (e && e.message)); cab = null; }
       root.traverse((o) => {
         if (!o.isMesh) return;
         const b = new THREE.Box3().setFromObject(o);
         const c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
         console.log('CAB part ' + (o.name || '?') + ' c=' + c.toArray().map(v => v.toFixed(2)).join(',') + ' s=' + sz.toArray().map(v => v.toFixed(2)).join(','));
       });
-    } else {
+    }
+    if (!cab) {
       cab = buildCab();
       cab.group.position.set(0, 1.32, 7.10);
       cab.group.scale.setScalar(0.72);
