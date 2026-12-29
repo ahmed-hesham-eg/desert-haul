@@ -382,15 +382,35 @@ export class Truck {
       // diameter and its crown needs to come up to the dash top edge, which at fov 31
       // and ~0.9 m from the eye is 0.11 m in cab space. Scaling is about the node origin
       // (the hub), so the rim grows around the column instead of sliding sideways.
-      const wheelUp = (typeof window !== 'undefined' && window.__WHEEL_UP) || 0.11;
-      const swNode = root.getObjectByName('SteeringWheel');
-      if (swNode) {
+      const wheelUp = (typeof window !== 'undefined' && window.__WHEEL_UP) || 0.09;
+      // More than one node is called SteeringWheel in this build (the cab interior carries
+      // one, the rig wraps another under wheelMount/wheelSpin) and getObjectByName returns
+      // whichever comes first - which is why the last transform moved 18 percent of the
+      // distance it was asked for. Transform every node with that name except the rig's
+      // own wrappers.
+      const swAll = [];
+      root.traverse((o2) => { if (o2.name === 'SteeringWheel') swAll.push(o2); });
+      let moved = 0;
+      for (const swNode of swAll) {
+        const pn = (swNode.parent && swNode.parent.name) || '';
+        if (/wheelMount|wheelSpin/.test(pn)) continue;
         swNode.scale.multiplyScalar(1.18);
         swNode.position.y += wheelUp / 0.0774;
-        console.log('WHEEL raised ' + wheelUp.toFixed(3) + ' m, scaled 1.18');
+        moved++;
       }
+      console.log('WHEEL nodes ' + swAll.length + ' found, ' + moved + ' transformed by ' + wheelUp.toFixed(3) + ' m and 1.18');
       this.needleSpeed = root.getObjectByName('Needle_Speedo');
       this.needleTacho = root.getObjectByName('Needle_Tacho');
+      // The v7 file BAKES the rest pose into the needle quaternion (q = 0.0620444,
+      // 0.0620444, 0.3247565, 0.9417187, zero at 225 deg). Assigning rotation.z
+      // overwrites that quaternion and throws the rest pose away, which is why the in-cab
+      // needles read 354 and 86 while the HUD read 0 and 700. Capture the baked angle once
+      // and ADD to it: one owner, no constant of our own.
+      for (const nd of [this.needleSpeed, this.needleTacho]) {
+        if (!nd) continue;
+        nd.userData.restZ = nd.rotation.z;
+      }
+      console.log('NEEDLE rest z ' + [this.needleSpeed, this.needleTacho].map((n2) => n2 ? (n2.userData.restZ * 180 / Math.PI).toFixed(1) : 'x').join(' / '));
       if (typeof window !== 'undefined') {
         window.__CAB_ROOT = root;
         window.__NEEDLES = { s: this.needleSpeed, t: this.needleTacho };
@@ -627,8 +647,8 @@ export class Truck {
       const kmh = this.speed * 3.6;
       // rest pose is baked into the v4 file (0 on zero), so NO base offset: the wiring is
       // rotateZ(-(value/max) * 3pi/2) because the scale sweeps 270 deg clockwise from zero.
-      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = (this.rpm / 2100) * 4.712;
-      if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = (kmh / 120) * 4.712;
+      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = (this.cab.rpmNeedle.userData.restZ || 0) + (this.rpm / 2100) * 4.712;
+      if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = (this.cab.spdNeedle.userData.restZ || 0) + (kmh / 120) * 4.712;
     }
     for (const w of this.wheels) {
       if (w.steer) w.node.rotation.y = -this.steer;
