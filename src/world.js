@@ -93,13 +93,13 @@ function makeSkyTexture(env) {
   const horizonY = H * 0.5;
 
   const g = c.createLinearGradient(0, 0, 0, horizonY);
-  g.addColorStop(0.00, '#1d3f6d');
-  g.addColorStop(0.26, '#2d5b8b');
-  g.addColorStop(0.50, '#517ea6');
-  g.addColorStop(0.70, '#82a0b8');
-  g.addColorStop(0.86, '#b3c2c6');
-  g.addColorStop(0.95, '#d6d3c6');
-  g.addColorStop(1.00, '#e6dcc4');
+  g.addColorStop(0.00, '#12325e');
+  g.addColorStop(0.34, '#1d4d80');
+  g.addColorStop(0.62, '#2f6a9e');
+  g.addColorStop(0.80, '#4b82ae');
+  g.addColorStop(0.90, '#7ba0b6');
+  g.addColorStop(0.96, '#b6bfbd');
+  g.addColorStop(1.00, '#ded6c2');
   c.fillStyle = g;
   c.fillRect(0, 0, W, horizonY);
 
@@ -138,12 +138,13 @@ function makeSkyTexture(env) {
     blob(x, y, 90 + hash(i * 5.3) * 210, 18 + hash(i * 11.9) * 36, 0.10 + hash(i * 13.1) * 0.14, '255,253,247');
   }
   // low cloud deck: bright tops, grey-blue bases, denser toward the horizon
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 95; i++) {
     const x = hash(i * 2.7 + 0.5) * W;
-    const y = horizonY * (0.30 + hash(i * 9.1) * 0.62);
-    const a = 0.42 + hash(i * 4.4) * 0.42;
-    const rx = 60 + hash(i * 6.2) * 150;
-    const ry = 9 + hash(i * 8.8) * 20;
+    const yf = 0.34 + hash(i * 9.1) * 0.60;
+    const y = horizonY * yf;
+    const a = (0.26 + hash(i * 4.4) * 0.30) * Math.min(1, (yf - 0.34) / 0.20);
+    const rx = 26 + hash(i * 6.2) * 74;
+    const ry = 6 + hash(i * 8.8) * 13;
     blob(x, y - ry * 0.5, rx, ry, a, '255,255,252');
     if (hash(i * 3.3) > 0.4) {
       blob(x + 22, y + ry * 0.8, rx * 0.8, ry * 0.7, a * 0.5, '126,140,158');
@@ -178,7 +179,7 @@ function terrainH(x, z) {
   const n2 = Math.sin(x * 0.0061 - 0.8) * Math.cos(z * 0.0043 + 1.1);
   const n3 = Math.sin((x + z * 0.6) * 0.043 + 2.2);
   const ridge = Math.pow(Math.abs(Math.sin(x * 0.0024 + z * 0.0013 + 0.7)), 2.2);
-  let h = 0.9 * smoothstep(ax, VERGE + 1, VERGE + 26);
+  let h = 1.6 * smoothstep(ax, VERGE + 1, VERGE + 26);
   h += apron * (2.4 + 2.6 * n1 + 0.7 * n3);
   h += mid * (5.5 * n2 + 3.4 * Math.sin(x * 0.017 - z * 0.009 + 0.6));
   h += far * (16.0 * n2 + 34.0 * ridge);
@@ -188,7 +189,7 @@ function terrainH(x, z) {
 const C_PALE = new THREE.Color(0xf2e2c2);
 const C_OCHRE = new THREE.Color(0xd8b487);
 const C_GRAVEL = new THREE.Color(0xb9a583);
-const C_DARK = new THREE.Color(0xa08a68);
+const C_DARK = new THREE.Color(0x8a7350);
 
 function groundColor(x, z, h, out) {
   // broad tone variation
@@ -205,8 +206,8 @@ function groundColor(x, z, h, out) {
   const wash = Math.sin(x * 0.011 + z * 0.008) * Math.cos(z * 0.013 - x * 0.006);
   const patch = Math.sin(x * 0.052 + z * 0.031) * Math.sin(z * 0.077 - x * 0.043);
   const fine = Math.sin(x * 0.31 + z * 0.23) * Math.cos(z * 0.27 - x * 0.19);
-  if (wash > 0.0) out.lerp(C_PALE, wash * 0.55);        // pale sand drifts
-  else out.lerp(C_DARK, -wash * 0.5);                    // darker gravel washes
+  if (wash > 0.0) out.lerp(C_PALE, wash * 0.95);        // pale sand drifts
+  else out.lerp(C_DARK, -wash * 0.62);                   // darker gravel washes
   if (patch > 0.05) out.lerp(C_PALE, (patch - 0.05) * 0.6);
   if (fine > 0.35) out.lerp(C_DARK, (fine - 0.35) * 0.4);
   if (h > 3) out.lerp(C_PALE, Math.min(0.45, (h - 3) * 0.05));  // high ground reads paler
@@ -334,6 +335,12 @@ export async function buildWorld(scene, renderer, onProgress) {
     cx.globalCompositeOperation = 'multiply';
     cx.fillStyle = tint || '#ffffff';
     cx.fillRect(0, 0, w, h);
+    // the source photos are dark: lift them so the ground reads as sunlit sand
+    cx.globalCompositeOperation = 'lighter';
+    cx.globalAlpha = 0.34;
+    cx.fillStyle = '#8d8270';
+    cx.fillRect(0, 0, w, h);
+    cx.globalAlpha = 1;
     cx.globalCompositeOperation = 'source-over';
     const out = new THREE.CanvasTexture(cv);
     out.wrapS = out.wrapT = THREE.RepeatWrapping;
@@ -347,7 +354,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     load('./assets/sand_d.webp', true), load('./assets/sand_n.webp', false), load('./assets/sand_r.webp', false),
   ]);
   const sandD = retone(sandD0, 1, 1, '#efe4cd');
-  const aspD2 = retone(aspD, 1, 1, '#cdc7ba');
+  const aspD2 = retone(aspD, 1, 1, '#eae5da');
   step(); step(); step(); step(); step(); step(); step();
 
   // ---- sky, sun, haze -----------------------------------------------------
@@ -393,8 +400,9 @@ export async function buildWorld(scene, renderer, onProgress) {
         float t = smoothstep(0.505, 0.472, v);
         col = mix(col, hazeCol, t);
         float sd = max(dot(d, sunDir), 0.0);
-        col += vec3(1.0, 0.80, 0.55) * pow(sd, 900.0) * 1.6;
-        col += vec3(1.0, 0.74, 0.45) * pow(sd, 12.0) * 0.10;
+        col += vec3(1.0, 0.90, 0.72) * pow(sd, 260.0) * 2.4;   // soft disc
+        col += vec3(1.0, 0.84, 0.58) * pow(sd, 34.0) * 0.42;    // halo
+        col += vec3(1.0, 0.76, 0.46) * pow(sd, 5.0) * 0.20;     // wide warm wash
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -410,7 +418,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
-  sc.left = -60; sc.right = 60; sc.top = 60; sc.bottom = -60; sc.near = 10; sc.far = 420;
+  sc.left = -90; sc.right = 90; sc.top = 90; sc.bottom = -90; sc.near = 10; sc.far = 520;
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.35;
   scene.add(sun);
@@ -492,7 +500,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       const col = new Float32Array(N * 2 * 3);
       const idx = [];
       const cTop = new THREE.Color(tint);
-      const cBot = new THREE.Color(tint).multiplyScalar(0.82);
+      const cBot = new THREE.Color(tint).lerp(new THREE.Color(HAZE_HEX), 0.55);
       for (let i = 0; i < N; i++) {
         const a = (i / N) * Math.PI * 2;
         const x = Math.cos(a) * radius;
@@ -514,9 +522,9 @@ export async function buildWorld(scene, renderer, onProgress) {
       parts.push(geo);
     };
     // three layers: near, mid, far - each fainter than the last
-    makeRidge(1500, 165, 8, 1.7, 0xa99574);
-    makeRidge(2200, 250, 12, 4.3, 0xbcac8d);
-    makeRidge(3000, 330, 16, 8.1, 0xcabd9f);
+    makeRidge(1500, 190, 8, 1.7, 0x8f7f66);
+    makeRidge(2200, 280, 12, 4.3, 0xa8a08c);
+    makeRidge(3000, 360, 16, 8.1, 0xc2c3b8);
     const merged = mergeGeos(parts.map((geo) => ({ geo, matrix: null })));
     const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: true });
     ridgeMats.push(mat);
@@ -543,6 +551,7 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   // gravel verge, a touch darker and rougher than the sand, with a worn edge
   const vergeMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
     map: sandD, normalMap: sandN, roughnessMap: sandR,
     roughness: 1, metalness: 0, color: 0x9c8b6d, envMapIntensity: 0.15,
   });
@@ -554,7 +563,20 @@ export async function buildWorld(scene, renderer, onProgress) {
       const m = new THREE.Matrix4().setPosition(s * (ROAD_W / 2 + SHOULDER_W / 2), 0.014, ROAD_LEN / 2 - 40);
       strips.push({ geo: g, matrix: m });
     }
-    const verge = new THREE.Mesh(mergeGeos(strips), vergeMat);
+    const vg = mergeGeos(strips);
+    {
+      const pos = vg.attributes.position;
+      const col = new Float32Array(pos.count * 3);
+      const cIn = new THREE.Color(0xb8a685), cOut = new THREE.Color(0xdfcfae), cTmp = new THREE.Color();
+      for (let i = 0; i < pos.count; i++) {
+        const d = Math.abs(pos.getX(i));
+        const tt = Math.min(1, Math.max(0, (d - ROAD_W / 2) / SHOULDER_W));
+        cTmp.copy(cIn).lerp(cOut, Math.pow(tt, 0.7));
+        col[i * 3] = cTmp.r; col[i * 3 + 1] = cTmp.g; col[i * 3 + 2] = cTmp.b;
+      }
+      vg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    const verge = new THREE.Mesh(vg, vergeMat);
     verge.receiveShadow = true;
     group.add(verge);
   }
@@ -648,21 +670,21 @@ export async function buildWorld(scene, renderer, onProgress) {
   {
     // small stones along the verge
     const pebbleGeo = new THREE.IcosahedronGeometry(0.34, 0);
-    const pebbleMat = new THREE.MeshStandardMaterial({ color: 0xb9a888, roughness: 1, metalness: 0, flatShading: true });
-    const N = 380;
+    const pebbleMat = new THREE.MeshStandardMaterial({ color: 0x7d6d52, roughness: 1, metalness: 0, flatShading: true });
+    const N = 620;
     const pebbles = new THREE.InstancedMesh(pebbleGeo, pebbleMat, N);
     const tint = new THREE.Color();
     for (let i = 0; i < N; i++) {
       const side = hash(i * 2.9) > 0.5 ? 1 : -1;
-      const x = side * (ROAD_W / 2 + 0.4 + Math.pow(hash(i * 5.1), 1.2) * 26);
+      const x = side * (ROAD_W / 2 + 0.15 + Math.pow(hash(i * 5.1), 2.6) * 22);
       const z = -60 + hash(i * 7.7) * (ROAD_LEN + 140);
       const s = 0.22 + Math.pow(hash(i * 9.3), 2.2) * 1.5;
-      v3.set(x, terrainH(x, z) + s * 0.18, z);
+      v3.set(x, terrainH(x, z) + s * 0.10, z);
       q4.setFromEuler(new THREE.Euler(hash(i * 11.1) * 0.7, hash(i * 13.9) * 6.283, hash(i * 15.7) * 0.7));
       s3.set(s, s * 0.75, s);
       m4.compose(v3, q4, s3);
       pebbles.setMatrixAt(i, m4);
-      tint.setHSL(0.09 + hash(i * 31.3) * 0.04, 0.12 + hash(i * 33.1) * 0.1, 0.40 + hash(i * 37.7) * 0.22);
+      tint.setHSL(0.09 + hash(i * 31.3) * 0.04, 0.12 + hash(i * 33.1) * 0.1, 0.24 + hash(i * 37.7) * 0.16);
       pebbles.setColorAt(i, tint);
     }
     pebbles.instanceMatrix.needsUpdate = true;
@@ -673,7 +695,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   {
     // boulder outcrops further out - the rock the desert is made of
     const rockGeo = new THREE.IcosahedronGeometry(1, 0);
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0xa8946f, roughness: 0.98, metalness: 0, flatShading: true });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x8a795c, roughness: 0.98, metalness: 0, flatShading: true });
     const N = 260;
     const rocks = new THREE.InstancedMesh(rockGeo, rockMat, N);
     rocks.castShadow = true;
@@ -681,15 +703,15 @@ export async function buildWorld(scene, renderer, onProgress) {
     const tint = new THREE.Color();
     for (let i = 0; i < N; i++) {
       const side = hash(i * 3.3 + 0.7) > 0.5 ? 1 : -1;
-      const x = side * (28 + Math.pow(hash(i * 5.7), 0.7) * 320);
+      const x = side * (13 + Math.pow(hash(i * 5.7), 2.4) * 260);
       const z = -100 + hash(i * 8.1) * (ROAD_LEN + 220);
-      const s = 0.6 + Math.pow(hash(i * 9.9), 2.6) * 5.2;
-      v3.set(x, terrainH(x, z) + s * 0.22, z);
+      const s = 0.45 + Math.pow(hash(i * 9.9), 3.0) * 2.2;
+      v3.set(x, terrainH(x, z) - s * 0.34, z);
       q4.setFromEuler(new THREE.Euler(hash(i * 12.7) * 0.6, hash(i * 14.1) * 6.283, hash(i * 16.3) * 0.6));
       s3.set(s * (0.8 + hash(i * 18.1) * 0.5), s * (0.5 + hash(i * 20.3) * 0.5), s * (0.8 + hash(i * 22.9) * 0.5));
       m4.compose(v3, q4, s3);
       rocks.setMatrixAt(i, m4);
-      tint.setHSL(0.085 + hash(i * 41.3) * 0.03, 0.16 + hash(i * 43.1) * 0.12, 0.34 + hash(i * 47.9) * 0.2);
+      tint.setHSL(0.085 + hash(i * 41.3) * 0.03, 0.16 + hash(i * 43.1) * 0.09, 0.15 + hash(i * 47.9) * 0.09);
       rocks.setColorAt(i, tint);
     }
     rocks.instanceMatrix.needsUpdate = true;

@@ -76,7 +76,7 @@
      over the top). The individual `rotate` property composes with the inline
      transform, so +90deg lands it correctly. If main.js is ever fixed to the
      225deg origin, delete this line. */
-  /* removed: main.js now uses the 225deg origin */
+  /* removed: main.js uses the 225deg origin */
 }
 .g-hub { fill: #fff; opacity: .95; }
 .g-hidden { display: none; }
@@ -142,29 +142,6 @@
   border-color: #fff;
   color: #14100f;
   box-shadow: 0 0 14px rgba(255, 255, 255, .35);
-}
-
-/* ============================ top progress ============================== */
-.dh-progress {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  top: calc(7px + env(safe-area-inset-top));
-  width: min(34vw, 300px);
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(0, 0, 0, .42);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, .12);
-  overflow: hidden;
-}
-#track { width: 100%; height: 100%; }
-#track i {
-  display: block;
-  height: 100%;
-  width: 0%;
-  border-radius: 2px;
-  background: var(--dh-green);
-  box-shadow: 0 0 8px rgba(51, 209, 122, .6);
 }
 
 /* ============================ minimap =================================== */

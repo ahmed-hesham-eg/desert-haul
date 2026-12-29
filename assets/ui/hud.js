@@ -39,14 +39,47 @@
   if (rpmEl) tickRpm();
 
   /* ---- 2. steering chevrons -------------------------------------------
-     Deliberately NOT wired here. An earlier version drove them by dispatching
-     synthetic ArrowLeft/ArrowRight key events; if the keyup was lost (finger
-     sliding off, pointer capture refused, app backgrounded) the key stayed in
-     controls.js's held-keys set and the truck steered itself. Steering now
-     lives in controls.js behind a direct flag that clears on pointerup /
-     pointercancel / pointerleave / lostpointercapture / blur /
-     visibilitychange, and that code owns the #dhLeft / #dhRight buttons.
-     Do not re-add key synthesis here or anywhere else. */
+     Direct flags only: window.__chevron = { l, r }, read by controls.js. No
+     synthetic key events anywhere. (An earlier version dispatched ArrowLeft /
+     ArrowRight; a lost keyup left the key in controls.js's held set and the
+     truck steered itself.) Every release path clears the flag, and so do blur
+     and a hidden tab, so the flag cannot stick. */
+  const CH = () => (window.__chevron = window.__chevron || { l: false, r: false });
+  const chevrons = [
+    ['dhLeft', 'l'],
+    ['dhRight', 'r']
+  ];
+  const releaseAll = () => {
+    const c = CH();
+    c.l = false; c.r = false;
+    for (const [id] of chevrons) $(id)?.classList.remove('hit');
+  };
+  for (const [id, k] of chevrons) {
+    const el = $(id);
+    if (!el) continue;
+    const down = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      CH()[k] = true;
+      el.classList.add('hit');
+    };
+    const up = (e) => {
+      if (e && e.cancelable) e.preventDefault();
+      CH()[k] = false;
+      el.classList.remove('hit');
+    };
+    el.addEventListener('pointerdown', down);
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture']) {
+      el.addEventListener(ev, up);
+    }
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  /* no pointer capture: sliding a thumb off the button must stop the steer */
+  for (const ev of ['pointerup', 'pointercancel', 'mouseup', 'touchend']) {
+    window.addEventListener(ev, releaseAll, true);
+  }
+  window.addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
 
   /* ---- 3. camera / settings / sound / reset / fullscreen ---------------- */
   const CAMS = ['chase', 'orbit', 'cockpit'];
