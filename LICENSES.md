@@ -2,7 +2,8 @@
 
 | Asset | Source | Licence |
 |---|---|---|
-| Semi truck + trailer model (`assets/truck.glb`, LOD1, 38,496 tris) | tevy.dev "Semi Truck and Trailer" v1 (https://tevy.dev/models/semi-truck) | CC0 1.0 |
+| Semi truck + trailer model (`assets/semi.glb`, LOD1, 23,928 tris measured) | tevy.dev "Semi Truck and Trailer" v1 (https://tevy.dev/models/semi-truck/v1/lod1.glb) | CC0 1.0 |
+| Truck cabin interior (`assets/cab-interior.glb`, light tier, 16,828 tris, 1.1 MB) | Grab3D "Truck Cabin Interior" (https://grab3d.com/models/vehicles/truck-cabin-interior/), downloaded 2026-12-29 | CC0 1.0, no attribution required |
 | Worn asphalt PBR set (`assets/asp_*.webp`, from 1k JPGs) | Poly Haven "worn_asphalt" (https://polyhaven.com/a/worn_asphalt) | CC0 |
 | Dense sand PBR set (`assets/sand_*.webp`, from 1k JPGs) | Poly Haven "dense_sand" (https://polyhaven.com/a/dense_sand) | CC0 |
 | Sky (`assets/sky.jpg`, 2k equirect) | tevy.dev "Golden Hour" (https://tevy.dev/skies/golden-hour) | CC0 1.0 |

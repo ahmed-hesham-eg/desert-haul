@@ -119,13 +119,29 @@ export async function buildWorld(scene, renderer, onProgress) {
   scene.environmentIntensity = 1.0;
   scene.fog = new THREE.FogExp2(horizon.getHex(), 0.00105);
 
+  // Softened sky for the dome: the photo is blurred so its clouds read as haze
+  // instead of hard blobs, while the sharp copy stays as the environment map.
+  let domeSky = assets.sky;
+  if (assets.sky.image) {
+    const w = 1024, h = 512;
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const c = cv.getContext('2d');
+    c.filter = 'blur(7px)';
+    c.drawImage(assets.sky.image, 0, 0, w, h);
+    const t = new THREE.CanvasTexture(cv);
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    domeSky = t;
+  }
+
   // Sky dome: the photo sky above the horizon, fading into the haze colour below it
   // so the horizon never shows a seam against the fogged ground.
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      skyMap: { value: assets.sky },
+      skyMap: { value: domeSky },
       horizonV: { value: hRowV },
       hazeCol: { value: new THREE.Color(horizon) },
       sunDir: { value: sunDir },

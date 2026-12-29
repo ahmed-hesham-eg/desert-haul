@@ -107,6 +107,10 @@ let orbit = 0.66;
 let camMode = 'chase';
 let orbYaw = Math.PI, orbPitch = 0.30, orbDist = 21;
 const tmpQ = new THREE.Quaternion();
+const QP = new URLSearchParams(location.search);
+if (QP.get('cab')) window.__CAB_URL = QP.get('cab');
+if (QP.get('eyey')) window.__CAB_EYE = { x: +QP.get('eyex'), y: +QP.get('eyey'), z: +QP.get('eyez'), tx: +QP.get('tx'), ty: +QP.get('ty'), tz: +QP.get('tz') };
+if (QP.get('cabs')) window.__CAB_FIT = { scale: +QP.get('cabs'), x: +(QP.get('cabx') || 0), y: +(QP.get('cabyy') || 1.176), z: +(QP.get('cabz') || 7.10), ry: +(QP.get('cabry') || Math.PI) };
 
 function updateCamera(dt) {
   if (!truck) return;

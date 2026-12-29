@@ -113,18 +113,88 @@ export class Truck {
     this.trailerPivot = trailerPivot;
     this.cabBody = bodyParts;   // hidden from the driver's seat
 
-    const cab = buildCab();
-    cab.group.position.set(0, 1.32, 7.10);
-    cab.group.scale.setScalar(0.72);
-    cab.group.visible = false;
-    model.add(cab.group);
+    let cab;
+    if (typeof window !== 'undefined' && window.__CAB_URL) {
+      const g = await new Promise((res, rej) => loader.load(window.__CAB_URL, res, undefined, rej));
+      const root = g.scene;
+      root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
+      // recolour: the source model is stylised coral; a truck dash should read dark
+      const matDark = new THREE.MeshStandardMaterial({ color: 0x2b2a2c, roughness: 0.9, metalness: 0.06 });
+      const matGrey = new THREE.MeshStandardMaterial({ color: 0x6d6862, roughness: 0.95, metalness: 0.0 });
+      const matSoft = new THREE.MeshStandardMaterial({ color: 0x3a3a3c, roughness: 0.95, metalness: 0.0 });
+      root.traverse((o) => {
+        if (!o.isMesh || !o.material || !o.material.color) return;
+        const c = o.material.color;
+        const emissive = o.material.emissive && (o.material.emissive.r + o.material.emissive.g + o.material.emissive.b) > 0.05;
+        if (!emissive && !o.material.__tinted) {
+          // the source palette is a light coral/beige; tint the whole cabin down to
+          // truck greys while keeping the texture detail
+          o.material = o.material.clone();
+          o.material.color.multiplyScalar(0.42);
+          o.material.roughness = Math.min(1, (o.material.roughness ?? 0.8) + 0.1);
+          o.material.__tinted = true;
+        }
+        o.castShadow = false; o.receiveShadow = true;
+      });
+      const box = new THREE.Box3().setFromObject(root);
+      const size = box.getSize(new THREE.Vector3());
+      const centre = box.getCenter(new THREE.Vector3());
+      const fit = Object.assign({ scale: 1, x: 0, y: 1.176, z: 7.10, ry: Math.PI }, window.__CAB_FIT || {});
+      root.position.set(-centre.x, -box.min.y, -centre.z);
+      const holder = new THREE.Group();
+      holder.name = 'cabInterior';
+      holder.add(root);
+      holder.scale.setScalar(fit.scale);
+      holder.position.set(fit.x, fit.y, fit.z);
+      holder.rotation.y = fit.ry;
+      holder.visible = false;
+      // close the cab over the windscreen: roof plate, header and pillars
+      const addPart = (mat, w, h, d, x, y, z) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.set(x, y, z);
+        m.receiveShadow = true;
+        holder.add(m);
+        return m;
+      };
+      addPart(matGrey, 2.30, 0.06, 1.95, 0, 1.735, -0.10);        // roof / headliner
+      addPart(matDark, 2.30, 0.20, 0.18, 0, 1.60, 1.00);          // header over the screen
+      addPart(matDark, 0.13, 0.95, 0.16, 1.07, 1.28, 1.00);       // left A-pillar
+      addPart(matDark, 0.13, 0.95, 0.16, -1.07, 1.28, 1.00);      // right A-pillar
+      addPart(matDark, 0.10, 1.74, 0.10, 1.15, 0.87, -0.95);      // rear corner posts
+      addPart(matDark, 0.10, 1.74, 0.10, -1.15, 0.87, -0.95);
+      const cabLight = new THREE.PointLight(0xffe6c8, 0.55, 5.0, 2);
+      cabLight.position.set(0.35, 1.62, 0.20);
+      holder.add(cabLight);
+      const cabLight2 = new THREE.PointLight(0xffd7b0, 0.30, 3.6, 2);
+      cabLight2.position.set(0.49, 1.05, 0.55);
+      holder.add(cabLight2);
+      model.add(holder);
+      const wheelNode = root.getObjectByName('truck-cabin-interior_steering_wheel') || root.getObjectByName('steering_wheel') || new THREE.Object3D();
+      wheelNode.rotation.order = 'YXZ';
+      cab = { group: holder, wheel: wheelNode, rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
+        glb: true, bbox: { size: size.toArray(), centre: centre.toArray() } };
+      console.log('CAB glb bbox ' + JSON.stringify(cab.bbox));
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        const b = new THREE.Box3().setFromObject(o);
+        const c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
+        console.log('CAB part ' + (o.name || '?') + ' c=' + c.toArray().map(v => v.toFixed(2)).join(',') + ' s=' + sz.toArray().map(v => v.toFixed(2)).join(','));
+      });
+    } else {
+      cab = buildCab();
+      cab.group.position.set(0, 1.32, 7.10);
+      cab.group.scale.setScalar(0.72);
+      cab.group.visible = false;
+      model.add(cab.group);
+    }
     this.cab = cab;
 
+    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.374, y: 2.46, z: 6.95, tx: 0.288, ty: 1.90, tz: 10.60 };
     this.eye = new THREE.Object3D();
-    this.eye.position.set(0.374, 2.46, 6.95);
+    this.eye.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
     cabPivot.add(this.eye);
     this.eyeTarget = new THREE.Object3D();
-    this.eyeTarget.position.set(0.288, 1.90, 10.60);
+    this.eyeTarget.position.set(eyeFit.tx, eyeFit.ty, eyeFit.tz);
     cabPivot.add(this.eyeTarget);
 
     this.root.add(this.model);
@@ -157,8 +227,8 @@ export class Truck {
     if (this.cab) {
       this.cab.wheel.rotation.z = -this.steer * 25.0;
       const kmh = this.speed * 3.6;
-      this.cab.rpmNeedle.rotation.z = 2.356 - (this.rpm / 2100) * 4.712;
-      this.cab.spdNeedle.rotation.z = 2.356 - (kmh / 120) * 4.712;
+      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = 2.356 - (this.rpm / 2100) * 4.712;
+      if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = 2.356 - (kmh / 120) * 4.712;
     }
     for (const w of this.wheels) {
       if (w.steer) w.node.rotation.y = -this.steer;
