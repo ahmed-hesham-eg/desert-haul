@@ -232,7 +232,7 @@ function frame(now) {
   fpsEMA += (1000 / raw - fpsEMA) * 0.08;
 
   if (started && truck) {
-    input.update(dtRaw);
+    input.update(dtRaw, truck.speed);
     if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
     // fixed timestep: a slow frame slows the picture, never the simulation
     simAcc = Math.min(0.30, simAcc + dtRaw);
@@ -290,7 +290,9 @@ function frame(now) {
     distance: truck ? truck.distance : 0, gear: truck ? truck.gear : 0,
     camMode, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
     x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
-    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer, steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
+    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer,
+    wheelDeg: input.wheelAngle ? +(input.wheelAngle * 57.2958).toFixed(1) : 0,
+    roadDeg: truck ? +(truck.steer * 57.2958).toFixed(2) : 0, ctrlMode: input.ctrl ? input.ctrl.mode : 'wheel', steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
   };
 }
 // the build stamp goes into the settings panel so he can always say what he is running
@@ -336,6 +338,28 @@ $('go').addEventListener('click', () => {
 const panel = $('panel');
 const settingsBtn = $('settingsBtn');
 settingsBtn.addEventListener('click', () => panel.classList.toggle('on'));
+// ---- steering: control mode and sensitivity (persisted in localStorage) ----
+{
+  const seg = $('ctrlMode');
+  const mark = (mode) => seg && seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  const note = $('tiltNote');
+  const cur = (input.ctrl && input.ctrl.mode) || 'wheel';
+  mark(cur);
+  if (note) note.style.display = cur === 'tilt' ? 'block' : 'none';
+  if (seg) seg.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const mode = b.dataset.mode;
+    input.setCtrl({ mode });
+    mark(mode);
+    if (note) note.style.display = mode === 'tilt' ? 'block' : 'none';
+  });
+  const sl = $('ctrlSens');
+  if (sl) {
+    sl.value = String(Math.round(((input.ctrl && input.ctrl.sens) || 1) * 100));
+    sl.addEventListener('input', () => input.setCtrl({ sens: Number(sl.value) / 100 }));
+  }
+}
 function setCam(mode) {
   camMode = mode;
   document.body.classList.toggle('cam-cockpit', mode === 'cockpit');

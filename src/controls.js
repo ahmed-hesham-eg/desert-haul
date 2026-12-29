@@ -38,35 +38,74 @@ export function createInput(root) {
 
   // ---- steering wheel ----
   // One number steers this truck: steerAngle, in radians of wheel rotation.
-  // The on-screen control shows it, the 3D wheel in the cab turns by it, and
-  // the road wheels follow it. Nothing else keeps its own copy, so the control
-  // and the wheel can never disagree and nothing can jump.
+  // The on-screen rim, the 3D wheel in the cab and the road wheels all read it,
+  // so the three can never disagree. The ratio is explicit: 450 deg of wheel is
+  // full road-wheel lock, and that lock shrinks with speed inside truck.js.
   const wheelEl = root.querySelector('#wheel');
   const wheelInner = root.querySelector('#wheelInner');
-  const WHEEL_LOCK = Math.PI;          // travel each way: a full turn in total
-  const DRAG_PER_PX = WHEEL_LOCK / 300; // 300 px of finger travel = full lock
-  const DEAD_PX = 20;                   // 20 px (~3 mm on his phone) does nothing at all
+  const WHEEL_LOCK = 450 * Math.PI / 180;   // +-450 deg, so 900 deg lock to lock
+  const CTRL = { mode: 'wheel', sens: 1 };
+  try {
+    const saved = JSON.parse(localStorage.getItem('dh.ctrl') || '{}');
+    if (saved.mode === 'wheel' || saved.mode === 'buttons' || saved.mode === 'tilt') CTRL.mode = saved.mode;
+    if (typeof saved.sens === 'number') CTRL.sens = Math.min(1.5, Math.max(0.4, saved.sens));
+  } catch (_) {}
   let steerAngle = 0;
-  let dragging = null, dragStartX = 0, dragStartAngle = 0;
+  let drag = null;                          // {id, cx, cy, last, accum, start}
+  const clampW = (v) => Math.max(-WHEEL_LOCK, Math.min(WHEEL_LOCK, v));
 
+  // The finger rides the rim: track the angle of the touch around the wheel's
+  // centre and add its change to the wheel angle, so the rim follows the thumb
+  // around the arc in either direction from any starting point, instead of
+  // being dragged left and right.
+  const centreOf = () => {
+    const r = wheelEl.getBoundingClientRect();
+    return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+  };
   if (wheelEl) {
+    // the hub is not a steering surface: inside 15% of the radius the angle from
+    // the centre swings wildly for a millimetre of movement, so a touch there is
+    // ignored, and a finger that crosses the hub mid-drag resumes from where the
+    // wheel already is instead of jumping.
+    const HUB = 0.15;
     wheelEl.addEventListener('pointerdown', (e) => {
+      if (CTRL.mode !== 'wheel') return;
       e.preventDefault();
-      dragging = e.pointerId;
-      dragStartX = e.clientX;
-      dragStartAngle = steerAngle;     // grab it where it is: no jump
+      const c = centreOf();
+      const rw = wheelEl.getBoundingClientRect().width / 2;
+      const dx0 = e.clientX - c.cx, dy0 = e.clientY - c.cy;
+      if (Math.hypot(dx0, dy0) < rw * HUB) return;
+      drag = { id: e.pointerId, cx: c.cx, cy: c.cy, rw,
+               last: Math.atan2(e.clientY - c.cy, e.clientX - c.cx), accum: 0, start: steerAngle, hub: false };
       wheelEl.classList.add('hit');
       try { wheelEl.setPointerCapture(e.pointerId); } catch (_) {}
     });
     wheelEl.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== dragging) return;
-      const dx = e.clientX - dragStartX;
-      const eff = Math.sign(dx) * Math.max(0, Math.abs(dx) - DEAD_PX);
-      steerAngle = Math.max(-WHEEL_LOCK, Math.min(WHEEL_LOCK, dragStartAngle + eff * DRAG_PER_PX));
+      if (!drag || e.pointerId !== drag.id) return;
+      e.preventDefault();
+      const dxm = e.clientX - drag.cx, dym = e.clientY - drag.cy;
+      const a2 = Math.atan2(dym, dxm);
+      if (Math.hypot(dxm, dym) < drag.rw * HUB) { drag.hub = true; return; }
+      if (drag.hub) {           // left the hub: re-seat here, no jump
+        drag.hub = false; drag.last = a2; drag.start = steerAngle; drag.accum = 0;
+        return;
+      }
+      let d = a2 - drag.last;
+      // unwrap across the -pi/+pi seam: a drag past the bottom of the wheel is a
+      // few degrees of arc, never a jump of most of a turn
+      while (d > Math.PI) d -= 2 * Math.PI;
+      while (d < -Math.PI) d += 2 * Math.PI;
+      drag.last = a2;
+      drag.accum += d;
+      steerAngle = clampW(drag.start + drag.accum);
+      if (typeof window !== 'undefined' && window.__steerLog && window.__steerLog.length < 400) {
+        window.__steerLog.push({ touch: +(a2 * 180 / Math.PI).toFixed(1), delta: +(d * 180 / Math.PI).toFixed(1),
+                                 wheel: +(steerAngle * 180 / Math.PI).toFixed(1) });
+      }
     });
     const end = (e) => {
-      if (e.pointerId !== dragging) return;
-      dragging = null;
+      if (!drag || e.pointerId !== drag.id) return;
+      drag = null;
       wheelEl.classList.remove('hit');
     };
     wheelEl.addEventListener('pointerup', end);
@@ -74,6 +113,15 @@ export function createInput(root) {
     wheelEl.addEventListener('lostpointercapture', end);
     wheelEl.addEventListener('contextmenu', (e) => e.preventDefault());
   }
+
+  const applyCtrl = () => {
+    if (typeof document === 'undefined' || !document.body) return;
+    document.body.classList.toggle('ctrl-buttons', CTRL.mode === 'buttons');
+    document.body.classList.toggle('ctrl-wheel', CTRL.mode === 'wheel');
+    document.body.classList.toggle('ctrl-tilt', CTRL.mode === 'tilt');
+  };
+  applyCtrl();
+  state.ctrl = CTRL;
 
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
@@ -83,14 +131,14 @@ export function createInput(root) {
   });
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
   const dropAllInput = () => {
-    keys.clear(); pointerPad.clear(); dragging = null;
+    keys.clear(); pointerPad.clear(); drag = null;
     for (const n of Object.keys(pad)) setPad(n, false);
     if (typeof window !== 'undefined' && window.__chevron) { window.__chevron.l = 0; window.__chevron.r = 0; }
   };
   window.addEventListener('blur', dropAllInput);
   document.addEventListener('visibilitychange', () => { if (document.hidden) dropAllInput(); });
-  window.addEventListener('pointerup', (e) => { if (dragging !== null && e.pointerId === dragging) dragging = null; });
-  window.addEventListener('pointercancel', (e) => { if (dragging !== null && e.pointerId === dragging) dragging = null; });
+  window.addEventListener('pointerup', (e) => { if (drag && e.pointerId === drag.id) { drag = null; wheelEl && wheelEl.classList.remove('hit'); } });
+  window.addEventListener('pointercancel', (e) => { if (drag && e.pointerId === drag.id) { drag = null; wheelEl && wheelEl.classList.remove('hit'); } });
 
   // Steering chevrons: the only writer of the flag controls.js reads for them.
   // Cleared on every way a pointer can end, so a lost release cannot steer the truck.
@@ -123,22 +171,25 @@ export function createInput(root) {
 
   let thr = 0, brk = 0;
 
-  state.update = (dt) => {
+  state.update = (dt, speed) => {
     const tGas = pad.gas || has('arrowup', 'w') ? 1 : 0;
     const tBrk = pad.brake || has('arrowdown', 's') ? 1 : 0;
     const chev = (typeof window !== 'undefined' && window.__chevron) || null;
+    const chevOn = CTRL.mode === 'buttons';
     const keySteer = (has('arrowright', 'd') ? 1 : 0) - (has('arrowleft', 'a') ? 1 : 0)
-      + (chev && chev.r ? 1 : 0) - (chev && chev.l ? 1 : 0);
+      + (chevOn && chev && chev.r ? 1 : 0) - (chevOn && chev && chev.l ? 1 : 0);
 
-    if (dragging === null) {
-      if (keySteer !== 0) {
-        // keys turn the same wheel the finger does, at a hand-over-hand rate
-        steerAngle += keySteer * (WHEEL_LOCK / 0.85) * dt;
-      } else {
-        steerAngle += (0 - steerAngle) * Math.min(1, dt * 2.8);
+    if (drag === null) {
+      if (keySteer !== 0 && CTRL.mode !== 'tilt') {
+        // keys and the arrow buttons turn the same wheel the finger does
+        steerAngle += keySteer * (WHEEL_LOCK / 1.6) * dt;
+      } else if (CTRL.mode !== 'tilt') {
+        // auto-centre on release: 2.2/s parked, 4.2/s at 94 km/h and up
+        const spN = Math.min(1, Math.abs(speed || 0) / 26);
+        steerAngle += (0 - steerAngle) * Math.min(1, dt * (2.2 + spN * 2.0));
         if (Math.abs(steerAngle) < 0.004) steerAngle = 0;
       }
-      steerAngle = Math.max(-WHEEL_LOCK, Math.min(WHEEL_LOCK, steerAngle));
+      steerAngle = clampW(steerAngle);
     }
     if (wheelInner) wheelInner.style.transform = 'rotate(' + steerAngle.toFixed(4) + 'rad)';
 
@@ -150,12 +201,21 @@ export function createInput(root) {
     state.brake = brk;
     state.steerAngle = steerAngle;        // radians: what both wheels show
     state.steer = steerAngle / WHEEL_LOCK; // -1..1: what the road wheels get
+    state.ctrl = CTRL;
+    state.ctrlSens = CTRL.sens;
     state.wheelAngle = steerAngle;
     state.handbrake = has(' ');
     return state;
   };
+  state.setCtrl = (patch) => {
+    if (patch.mode) CTRL.mode = patch.mode;
+    if (typeof patch.sens === 'number') CTRL.sens = Math.min(1.5, Math.max(0.4, patch.sens));
+    try { localStorage.setItem('dh.ctrl', JSON.stringify(CTRL)); } catch (_) {}
+    applyCtrl();
+    return CTRL;
+  };
   state.reset = () => {
-    keys.clear(); pointerPad.clear(); dragging = null;
+    keys.clear(); pointerPad.clear(); drag = null;
     for (const n of Object.keys(pad)) setPad(n, false);
     steerAngle = 0;
     if (wheelInner) wheelInner.style.transform = 'rotate(0rad)';

@@ -11,9 +11,62 @@ export const ROAD_LEN = 2000;
 
 const ROAD_W = 8.4;          // asphalt width
 const SHOULDER_W = 2.0;      // gravel verge each side
-const VERGE = 24;            // ground stays flat (graded) inside this half-width
+const VERGE = 24;
+
+// The road is described as segments: start, end, width. Today that is one straight
+// run, but everything below is generated from this list, so a junction is another
+// segment that meets this one at an angle rather than a rewrite.
+const ROAD_SEGMENTS = [
+  { a: [0, -40], b: [0, ROAD_LEN - 40], width: ROAD_W },
+];
+
+// sample a segment list into a centreline with distance-along-road
+function roadCentreline(segments, step) {
+  const pts = [];
+  let dist = 0;
+  for (const seg of segments) {
+    const dx = seg.b[0] - seg.a[0], dz = seg.b[1] - seg.a[1];
+    const len = Math.hypot(dx, dz) || 1;
+    const ux = dx / len, uz = dz / len;
+    const n = Math.max(1, Math.round(len / step));
+    for (let i = 0; i <= n; i++) {
+      if (i === 0 && pts.length) continue;
+      const t = i / n;
+      pts.push({ x: seg.a[0] + dx * t, z: seg.a[1] + dz * t, ux, uz, dist: dist + len * t, width: seg.width });
+    }
+    dist += len;
+  }
+  return pts;
+}
+
+// ribbon between two lateral offsets from the centreline (metres, signed)
+function roadRibbon(pts, offA, offB, tileU, tileV, y) {
+  const pos = new Float32Array(pts.length * 2 * 3);
+  const uv = new Float32Array(pts.length * 2 * 2);
+  const idx = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const nx = -p.uz, nz = p.ux;          // left normal
+    const ax = p.x + nx * offA, az = p.z + nz * offA;
+    const bx = p.x + nx * offB, bz = p.z + nz * offB;
+    pos[i * 6 + 0] = ax; pos[i * 6 + 1] = y; pos[i * 6 + 2] = az;
+    pos[i * 6 + 3] = bx; pos[i * 6 + 4] = y; pos[i * 6 + 5] = bz;
+    uv[i * 4 + 0] = 0; uv[i * 4 + 1] = p.dist / tileV;
+    uv[i * 4 + 2] = Math.abs(offB - offA) / tileU; uv[i * 4 + 3] = p.dist / tileV;
+    if (i < pts.length - 1) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      idx.push(a, b, c, b, d, c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}            // ground stays flat (graded) inside this half-width
 const TILE_SAND = 7;         // metres per sand texture repeat
-const TILE_ROAD = 4;         // metres per asphalt texture repeat
+const TILE_ROAD = 13;        // metres per asphalt texture repeat
 
 const HAZE_HEX = 0xdcd6c6;   // one colour for fog and sky horizon, so they meet
 const HAZE = new THREE.Color(HAZE_HEX);
@@ -357,7 +410,42 @@ export async function buildWorld(scene, renderer, onProgress) {
     load('./assets/sand_d.webp', true), load('./assets/sand_n.webp', false), load('./assets/sand_r.webp', false),
   ]);
   const sandD = retone(sandD0, 1, 1, '#efe4cd');
-  const aspD2 = retone(aspD, 1, 1, '#eae5da');
+  // break the asphalt repeat: lay rotated, scaled copies of the photo into one larger sheet
+  const compositeSheet = (tex, size, copies, seed) => {
+    const cv = document.createElement('canvas');
+    cv.width = size; cv.height = size;
+    const cx = cv.getContext('2d');
+    cx.drawImage(tex.image, 0, 0, size, size);
+    for (let i = 0; i < copies; i++) {
+      const w = size * (0.4 + hash(seed + i * 3.1) * 0.8);
+      const h = size * (0.4 + hash(seed + i * 5.7) * 0.8);
+      const ox = hash(seed + i * 9.1) * size, oy = hash(seed + i * 11.3) * size;
+      cx.save();
+      cx.globalAlpha = 0.22 + hash(seed + i * 7.3) * 0.26;
+      cx.translate(ox, oy);
+      cx.rotate(hash(seed + i * 13.7) * 6.283);
+      for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) cx.drawImage(tex.image, dx - w / 2, dy - h / 2, w, h);
+      cx.restore();
+    }
+    for (let i = 0; i < 22; i++) {
+      const x = hash(seed + i * 17.3) * size, y = hash(seed + i * 19.1) * size;
+      const r = size * (0.08 + hash(seed + i * 21.7) * 0.22);
+      const g = cx.createRadialGradient(x, y, 0, x, y, r);
+      const dark = hash(seed + i * 23.9) > 0.5;
+      g.addColorStop(0, dark ? 'rgba(38,36,34,0.20)' : 'rgba(226,222,214,0.16)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      cx.fillStyle = g;
+      cx.beginPath(); cx.arc(x, y, r, 0, 6.283); cx.fill();
+    }
+    const out = new THREE.CanvasTexture(cv);
+    out.wrapS = out.wrapT = THREE.RepeatWrapping;
+    out.colorSpace = tex.colorSpace;
+    out.anisotropy = tex.anisotropy;
+    return out;
+  };
+  const aspSheet = compositeSheet(aspD, 1024, 6, 3.7);
+  const aspRough = compositeSheet(aspA, 512, 4, 8.3);
+  const aspD2 = retone(aspSheet, 1, 1, '#eae5da');
   step(); step(); step(); step(); step(); step(); step();
 
   // ---- sky, sun, haze -----------------------------------------------------
@@ -562,16 +650,30 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   // ---- road, shoulders, markings -----------------------------------------
   const roadLen = ROAD_LEN + 120;
-  const rr = [ROAD_W / TILE_ROAD, roadLen / TILE_ROAD];
-  for (const t of [aspD, aspN, aspA]) t.repeat.set(rr[0], rr[1]);
+  const centre = roadCentreline(ROAD_SEGMENTS, 10);
+  const roadWidth = ROAD_SEGMENTS[0].width;
+  for (const t of [aspD2, aspRough]) t.repeat.set(1, 1);
+  aspN.repeat.set(1, 1);
 
   const roadMat = new THREE.MeshStandardMaterial({
-    map: aspD2, normalMap: aspN, roughnessMap: aspA,
-    roughness: 0.95, metalness: 0.0, envMapIntensity: 0.12, color: 0xd6d3ce,
+    map: aspD2, normalMap: aspN, roughnessMap: aspRough,
+    roughness: 0.88, metalness: 0.0, envMapIntensity: 0.12, color: 0xd6d3ce,
+    vertexColors: true,
   });
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_W, roadLen), roadMat);
-  road.rotation.x = -Math.PI / 2;
-  road.position.set(0, 0.02, ROAD_LEN / 2 - 40);
+  roadMat.normalScale.set(0.55, 0.55);
+  const roadGeo = roadRibbon(centre, -roadWidth / 2, roadWidth / 2, TILE_ROAD, TILE_ROAD, 0.02);
+  {
+    const pos = roadGeo.attributes.position;
+    const col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      const v = 1 + 0.13 * Math.sin(z * 0.021 + x * 0.11) * Math.cos(z * 0.007 - 0.6)
+                  + 0.05 * Math.sin(z * 0.13 + x * 0.9);
+      col[i * 3] = v; col[i * 3 + 1] = v; col[i * 3 + 2] = v;
+    }
+    roadGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
+  const road = new THREE.Mesh(roadGeo, roadMat);
   road.receiveShadow = true;
   group.add(road);
 
@@ -582,22 +684,28 @@ export async function buildWorld(scene, renderer, onProgress) {
     roughness: 1, metalness: 0, color: 0x9c8b6d, envMapIntensity: 0.15,
   });
   {
+    const vw = SHOULDER_W * 1.7;
     const strips = [];
     for (const s of [-1, 1]) {
-      const g = new THREE.PlaneGeometry(SHOULDER_W, roadLen);
-      g.rotateX(-Math.PI / 2);
-      const m = new THREE.Matrix4().setPosition(s * (ROAD_W / 2 + SHOULDER_W / 2), 0.014, ROAD_LEN / 2 - 40);
-      strips.push({ geo: g, matrix: m });
+      const inner = s * (roadWidth / 2), outer = s * (roadWidth / 2 + vw);
+      strips.push({ geo: roadRibbon(centre, inner, outer, 7, 7, 0.014), matrix: null });
     }
     const vg = mergeGeos(strips);
     {
       const pos = vg.attributes.position;
       const col = new Float32Array(pos.count * 3);
-      const cIn = new THREE.Color(0xb8a685), cOut = new THREE.Color(0xdfcfae), cTmp = new THREE.Color();
+      const cIn = new THREE.Color(0xbba98a), cMid = new THREE.Color(0xd2c1a0), cOut = new THREE.Color(0xe6d7b6), cTmp = new THREE.Color();
       for (let i = 0; i < pos.count; i++) {
+        const zz = pos.getZ(i);
         const d = Math.abs(pos.getX(i));
-        const tt = Math.min(1, Math.max(0, (d - ROAD_W / 2) / SHOULDER_W));
-        cTmp.copy(cIn).lerp(cOut, Math.pow(tt, 0.7));
+        const w = SHOULDER_W * 1.7;
+        const tt = Math.min(1, Math.max(0, (d - ROAD_W / 2) / w));
+        if (tt > 0.72) {
+          const rag = Math.sin(zz * 0.9) * 0.35 + Math.sin(zz * 2.7 + 1.3) * 0.2;
+          pos.setX(i, Math.sign(pos.getX(i)) * (d + rag * w * 0.22));
+        }
+        cTmp.copy(cIn).lerp(cMid, Math.min(1, tt / 0.55));
+        if (tt > 0.55) cTmp.lerp(cOut, (tt - 0.55) / 0.45);
         col[i * 3] = cTmp.r; col[i * 3 + 1] = cTmp.g; col[i * 3 + 2] = cTmp.b;
       }
       vg.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -608,15 +716,14 @@ export async function buildWorld(scene, renderer, onProgress) {
   }
 
   const markTex = makeMarkTexture(aniso);
+  markTex.repeat.set(1, 1);
   const marks = new THREE.Mesh(
-    new THREE.PlaneGeometry(ROAD_W, roadLen),
+    roadRibbon(centre, -roadWidth / 2, roadWidth / 2, roadWidth, 32, 0.028),
     new THREE.MeshStandardMaterial({
       map: markTex, transparent: true, roughness: 0.8, metalness: 0,
       depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
     })
   );
-  marks.rotation.x = -Math.PI / 2;
-  marks.position.set(0, 0.028, ROAD_LEN / 2 - 40);
   marks.renderOrder = 1;
   group.add(marks);
   step();
@@ -759,13 +866,16 @@ export async function buildWorld(scene, renderer, onProgress) {
     const refl = new THREE.InstancedMesh(reflGeo, reflMat, n);
     posts.castShadow = true;
     let i = 0;
-    for (let z = 0; z <= ROAD_LEN; z += 50) {
+    let dz = 0;
+    for (let k = 0; k <= Math.floor(ROAD_LEN / 50); k++) {
       for (const s of [-1, 1]) {
+        const z = dz + (hash(k * 5.7 + (s > 0 ? 1.3 : 7.1)) - 0.5) * 16;
         m4.makeTranslation(s * (ROAD_W / 2 + 1.5), 0, z);
         posts.setMatrixAt(i, m4);
         refl.setMatrixAt(i, m4);
         i++;
       }
+      dz += 46 + hash(k * 9.3) * 16;
     }
     posts.instanceMatrix.needsUpdate = true;
     refl.instanceMatrix.needsUpdate = true;
@@ -774,31 +884,32 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   // ---- guardrail runs: W-beam on posts ------------------------------------
   {
-    const railGeo = new THREE.BoxGeometry(4, 0.32, 0.06);
-    railGeo.translate(0, 0.66, 0);
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a2, roughness: 0.55, metalness: 0.55 });
+    const railGeo = new THREE.BoxGeometry(0.07, 0.34, 8.1);
+    railGeo.translate(0, 0.68, 0);
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xbcc0c0, roughness: 0.42, metalness: 0.72 });
     const postGeo = new THREE.BoxGeometry(0.1, 0.85, 0.14);
     postGeo.translate(0, 0.42, 0);
-    const gpMat = new THREE.MeshStandardMaterial({ color: 0x777d7e, roughness: 0.7, metalness: 0.4 });
+    const gpMat = new THREE.MeshStandardMaterial({ color: 0x8f9496, roughness: 0.65, metalness: 0.5 });
 
     const runs = [
-      { side: 1, from: 240, to: 620 },
-      { side: -1, from: 700, to: 1020 },
-      { side: 1, from: 1180, to: 1520 },
-      { side: -1, from: 1600, to: 1880 },
+      { side: 1, from: 40, to: 980 },
+      { side: 1, from: 1060, to: 1960 },
+      { side: -1, from: 60, to: 860 },
+      { side: -1, from: 940, to: 1900 },
     ];
     let total = 0;
-    for (const r of runs) total += Math.floor((r.to - r.from) / 4) + 1;
+    for (const r of runs) total += Math.floor((r.to - r.from) / 8) + 1;
     const rails = new THREE.InstancedMesh(railGeo, railMat, total);
     const gposts = new THREE.InstancedMesh(postGeo, gpMat, total);
-    rails.castShadow = true;
-    gposts.castShadow = true;
+    rails.receiveShadow = true;
     let i = 0;
     for (const r of runs) {
       const x = r.side * (ROAD_W / 2 + 1.15);
-      for (let z = r.from; z <= r.to; z += 4) {
+      for (let z = r.from; z <= r.to; z += 8) {
+        const yj = -0.1 + hash(z * 0.37) * 0.06;
         m4.makeTranslation(x, 0, z);
         rails.setMatrixAt(i, m4);
+        m4.makeTranslation(x, yj, z);
         gposts.setMatrixAt(i, m4);
         i++;
       }
@@ -823,23 +934,32 @@ export async function buildWorld(scene, renderer, onProgress) {
     const nPole = Math.floor(ROAD_LEN / 65) + 3;
     const poles = new THREE.InstancedMesh(poleGeo, poleMat, nPole);
     poles.castShadow = true;
+    const poleZ = [], poleS = [];
+    let pz = -40;
     for (let i = 0; i < nPole; i++) {
-      m4.makeTranslation(poleX, 0, -40 + i * 65);
+      poleZ.push(pz);
+      poleS.push(0.92 + hash(i * 4.7) * 0.16);           // poles are not all the same height
+      pz += 52 + hash(i * 7.3) * 30;                      // nor evenly spaced
+    }
+    for (let i = 0; i < nPole; i++) {
+      q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (hash(i * 9.1) - 0.5) * 0.16);
+      m4.compose(new THREE.Vector3(poleX, 0, poleZ[i]), q4, new THREE.Vector3(1, poleS[i], 1));
       poles.setMatrixAt(i, m4);
     }
     poles.instanceMatrix.needsUpdate = true;
     group.add(poles);
 
     const wirePts = [];
-    const sag = (t) => 8.62 - 0.5 * Math.sin(Math.PI * t);
+    const sagAt2 = (t, h0, h1) => h0 + (h1 - h0) * t - 0.5 * Math.sin(Math.PI * t);
     for (let i = 0; i < nPole - 1; i++) {
-      const z0 = -40 + i * 65, z1 = z0 + 65;
+      const z0 = poleZ[i], z1 = poleZ[i + 1];
+      const h0 = 8.62 * poleS[i], h1 = 8.62 * poleS[i + 1];
       for (const off of [-0.95, 0, 0.95]) {
         const segs = 6;
         for (let k = 0; k < segs; k++) {
           const t0 = k / segs, t1 = (k + 1) / segs;
-          wirePts.push(poleX + off, sag(t0), z0 + (z1 - z0) * t0);
-          wirePts.push(poleX + off, sag(t1), z0 + (z1 - z0) * t1);
+          wirePts.push(poleX + off, sagAt2(t0, h0, h1), z0 + (z1 - z0) * t0);
+          wirePts.push(poleX + off, sagAt2(t1, h0, h1), z0 + (z1 - z0) * t1);
         }
       }
     }
@@ -885,8 +1005,12 @@ export async function buildWorld(scene, renderer, onProgress) {
     const pylons = new THREE.InstancedMesh(pylonGeo, pylonMat, N);
     pylons.castShadow = true;
     const px = -(ROAD_W / 2 + 62);
+    const pylonZ = [];
+    let qz = -80;
+    for (let i = 0; i < N; i++) { pylonZ.push(qz); qz += 230 + hash(i * 3.9) * 130; }
     for (let i = 0; i < N; i++) {
-      m4.makeTranslation(px, 0, -80 + i * 280);
+      const sc = 0.94 + hash(i * 6.1) * 0.12;
+      m4.compose(new THREE.Vector3(px, 0, pylonZ[i]), new THREE.Quaternion(), new THREE.Vector3(1, sc, 1));
       pylons.setMatrixAt(i, m4);
     }
     pylons.instanceMatrix.needsUpdate = true;
@@ -896,13 +1020,14 @@ export async function buildWorld(scene, renderer, onProgress) {
     const pts = [];
     const sagAt = (y0, span, tt) => y0 - Math.sin(Math.PI * tt) * (span * 0.022);
     for (let i = 0; i < N - 1; i++) {
-      const z0 = -80 + i * 280, z1 = z0 + 280;
+      const z0 = pylonZ[i], z1 = pylonZ[i + 1];
+      const span = z1 - z0;
       for (const [off, y] of [[-4.4, 22.2], [4.4, 22.2], [-3.3, 25.5], [3.3, 25.5], [-2.1, 28.7], [2.1, 28.7]]) {
         const segs = 8;
         for (let k = 0; k < segs; k++) {
           const a0 = k / segs, a1 = (k + 1) / segs;
-          pts.push(px + off, sagAt(y, 280, a0), z0 + (z1 - z0) * a0);
-          pts.push(px + off, sagAt(y, 280, a1), z0 + (z1 - z0) * a1);
+          pts.push(px + off, sagAt(y, span, a0), z0 + span * a0);
+          pts.push(px + off, sagAt(y, span, a1), z0 + span * a1);
         }
       }
     }
@@ -1024,6 +1149,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   // call window.__worldStats() in the page console; __worldGroup is the group itself.
   if (typeof window !== 'undefined') {
     window.__worldGroup = group;
+    window.__worldRoad = () => ({ segments: ROAD_SEGMENTS, width: roadWidth });
     window.__worldStats = () => {
       const rows = []; let total = 0, casters = 0;
       group.traverse((o) => {
@@ -1047,6 +1173,7 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   return {
     sun, sunDir, horizon: HAZE,
+    road: { segments: ROAD_SEGMENTS, width: roadWidth, centre },
     update(truckPos, camPos) {
       sunWorld.copy(truckPos).addScaledVector(sunDir, 130);
       sun.position.copy(sunWorld);

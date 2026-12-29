@@ -401,6 +401,9 @@
 #hud .dh-rnd svg { stroke: #fff; }
 #hud .dh-rnd:active, #hud .dh-rnd.hit { background: rgba(255, 176, 74, .38); border-color: rgba(255, 176, 74, .95); }
 
+/* the arrow buttons are the fallback control, so they only show in Buttons mode */
+body.ctrl-wheel .dh-steer, body.ctrl-tilt .dh-steer { display: none; }
+
 /* ---- in cockpit the mission card must not sit over the wheel or the cluster ----
    He switches to cockpit to look at the dash; a card across it defeats the point. */
 body.cam-cockpit .dh-mission {

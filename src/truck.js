@@ -469,7 +469,10 @@ export class Truck {
     const DEAD = 0.01;
     const raw = THREE.MathUtils.clamp(input.steer || 0, -1, 1);
     const u = Math.abs(raw) <= DEAD ? 0 : (raw - Math.sign(raw) * DEAD) / (1 - DEAD);
-    const shaped = 0.25 * u + 0.75 * u * u * u;
+    // sensitivity (0.4-1.5) changes how much wheel travel it takes to reach a given
+    // road-wheel angle; the maximum lock itself is unchanged
+    const sens = (input.ctrlSens === undefined ? 1 : input.ctrlSens);
+    const shaped = Math.min(1, (0.25 * u + 0.75 * u * u * u) * sens);
     const steerTarget = shaped * lockMax;
     // wheel travel is rate limited: 28 deg/s of road wheel at rest, 14 deg/s at speed
     const rate = THREE.MathUtils.lerp(28, 14, spN) * Math.PI / 180;
