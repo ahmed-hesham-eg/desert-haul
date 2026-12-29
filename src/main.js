@@ -255,8 +255,8 @@ function frame(now) {
     const kmh = Math.abs(truck.speed) * 3.6;
     hud.spd.textContent = Math.round(kmh);
     hud.rpmval.textContent = Math.round(truck.rpm);
-    hud.needleSpd.style.transform = 'rotate(' + (135 + (kmh / 120) * 270) + 'deg)';
-    hud.needleRpm.style.transform = 'rotate(' + (135 + (Math.min(truck.rpm, 2100) / 2100) * 270) + 'deg)';
+    hud.needleSpd.style.transform = 'rotate(' + (225 + (kmh / 120) * 270) + 'deg)';
+    hud.needleRpm.style.transform = 'rotate(' + (225 + (Math.min(truck.rpm, 2100) / 2100) * 270) + 'deg)';
     const d = Math.min(ROAD_LEN, Math.round(truck.distance));
     hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
     hud.lbl.textContent = d + ' / ' + ROAD_LEN + ' M';
