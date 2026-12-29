@@ -181,6 +181,8 @@ function updateCamera(dt) {
 // ---------------- loop ----------------
 let last = performance.now();
 let fpsEMA = 60;
+const FIXED_DT = 1 / 60;
+let simAcc = 0;
 let scaleCheckT = 0;
 let slowCount = 0;
 const hud = { spd: $('spd'), rpmval: $('rpmval'), needleSpd: $('needleSpd'), needleRpm: $('needleRpm'),
@@ -217,13 +219,18 @@ let hudT = 0;
 function frame(now) {
   const raw = now - last;
   last = now;
-  const dt = Math.min(0.05, Math.max(0.0005, raw / 1000));
+  const dtRaw = Math.max(0.0005, raw / 1000);
+  const dt = Math.min(0.05, dtRaw);
   fpsEMA += (1000 / raw - fpsEMA) * 0.08;
 
   if (started && truck) {
-    input.update(dt);
+    input.update(dtRaw);
     if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
-    truck.update(dt, input);
+    // fixed timestep: a slow frame slows the picture, never the simulation
+    simAcc = Math.min(0.30, simAcc + dtRaw);
+    let n = 0;
+    while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); simAcc -= FIXED_DT; n++; }
+    if (n >= 15) simAcc = 0;
     audio.update(truck.rpm, input.throttle, truck.speed);
     world.update(truck.pos, camera.position);
   } else if (truck) {
@@ -362,3 +369,7 @@ window.addEventListener('unhandledrejection', (e) => {
 
 boot();
 window.__applyCabVisibility = applyCabVisibility;
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+}
