@@ -176,10 +176,36 @@ let last = performance.now();
 let fpsEMA = 60;
 let scaleCheckT = 0;
 let slowCount = 0;
-const hud = { spd: $('spd'), gear: $('gear').querySelector('b'), rpm: $('rpm').querySelector('i'),
-  fps: $('fps').querySelector('b'), scale: $('scale'), track: $('track').querySelector('i'), lbl: $('tracklbl') };
+const hud = { spd: $('spd'), rpmval: $('rpmval'), needleSpd: $('needleSpd'), needleRpm: $('needleRpm'),
+  track: $('track').querySelector('i'), lbl: $('tracklbl') };
+
+// dial tick marks, 135deg to 405deg
+(() => {
+  const NS = 'http://www.w3.org/2000/svg';
+  for (const [id, n] of [['ticksL', 12], ['ticksR', 12]]) {
+    const g = $(id);
+    for (let i = 0; i <= n; i++) {
+      const a = Math.PI * 0.75 + (i / n) * Math.PI * 1.5;
+      const maj = i % 2 === 0;
+      const r1 = maj ? 27 : 30, r2 = 35;
+      const l = document.createElementNS(NS, 'line');
+      l.setAttribute('x1', 50 + Math.cos(a) * r1);
+      l.setAttribute('y1', 50 + Math.sin(a) * r1);
+      l.setAttribute('x2', 50 + Math.cos(a) * r2);
+      l.setAttribute('y2', 50 + Math.sin(a) * r2);
+      if (maj) l.setAttribute('class', 'maj');
+      g.appendChild(l);
+    }
+  }
+})();
+
+document.querySelectorAll('#gearsel button').forEach((b) => {
+  b.addEventListener('click', () => {
+    input.dir = Number(b.dataset.dir);
+    document.querySelectorAll('#gearsel button').forEach((o) => o.classList.toggle('on', o === b));
+  });
+});
 let hudT = 0;
-let prevBrake = 0;
 
 function frame(now) {
   const raw = now - last;
@@ -192,13 +218,6 @@ function frame(now) {
     if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
     truck.update(dt, input);
     audio.update(truck.rpm, input.throttle, truck.speed);
-    if (input.brake > 0.5 && prevBrake <= 0.5 && truck.speed > 0.6) audio.airBrake();
-    prevBrake = input.brake;
-    if (truck.cab) {
-      const on = camMode === 'cockpit';
-      truck.cab.light.intensity += ((on ? 2.2 : 0) - truck.cab.light.intensity) * Math.min(1, dt * 4);
-      truck.cab.light2.intensity += ((on ? 1.4 : 0) - truck.cab.light2.intensity) * Math.min(1, dt * 4);
-    }
     world.update(truck.pos, camera.position);
   } else if (truck) {
     truck.update(dt, { throttle: 0, brake: 0, steer: 0 });
@@ -219,14 +238,17 @@ function frame(now) {
   hudT += dt;
   if (hudT > 0.1 && truck) {
     hudT = 0;
-    hud.spd.textContent = Math.round(truck.speed * 3.6);
-    hud.gear.textContent = truck.gear;
-    hud.rpm.style.width = Math.min(100, ((truck.rpm - 500) / 1600) * 100) + '%';
-    hud.fps.textContent = Math.round(fpsEMA);
-    hud.scale.textContent = renderScale.toFixed(2) + 'x';
+    const kmh = Math.abs(truck.speed) * 3.6;
+    hud.spd.textContent = Math.round(kmh);
+    hud.rpmval.textContent = Math.round(truck.rpm / 10);
+    hud.needleSpd.style.transform = 'rotate(' + (135 + (kmh / 120) * 270) + 'deg)';
+    hud.needleRpm.style.transform = 'rotate(' + (135 + (Math.min(truck.rpm, 2100) / 2100) * 270) + 'deg)';
     const d = Math.min(ROAD_LEN, Math.round(truck.distance));
     hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
     hud.lbl.textContent = d + ' / ' + ROAD_LEN + ' M';
+    const fe = $('fps'), se = $('scale');
+    if (fe && fe.querySelector('b')) fe.querySelector('b').textContent = Math.round(fpsEMA);
+    if (se) se.textContent = renderScale.toFixed(2) + 'x';
   }
   window.__STATS = {
     fps: Math.round(fpsEMA), renderScale, speed: truck ? truck.speed : 0,

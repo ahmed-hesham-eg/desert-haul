@@ -1,6 +1,6 @@
 // Touch + keyboard input and a synthesised diesel engine sound.
 export function createInput(root) {
-  const state = { throttle: 0, brake: 0, steer: 0 };
+  const state = { dir: 1, throttle: 0, brake: 0, steer: 0 };
   const pad = { gas: false, brake: false };
   const keys = new Set();
   const pointerPad = new Map();

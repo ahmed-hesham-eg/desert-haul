@@ -50,22 +50,28 @@
   #hud{position:fixed;inset:0;z-index:20;pointer-events:none;opacity:0;transition:opacity .6s ease}
   #hud.on{opacity:1}
 
-  #cluster{position:absolute;left:calc(14px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top));
-    padding:9px 14px 10px;border-radius:15px;border:1px solid rgba(244,237,226,.11);
-    background:rgba(14,12,10,.34);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
-  .crow{display:flex;align-items:flex-end;gap:7px}
-  .crow2{display:flex;align-items:center;gap:13px;margin-top:6px}
-  #spd{font-size:clamp(28px,6.6vh,40px);font-weight:650;line-height:.84;letter-spacing:-.03em;
-    text-shadow:0 2px 12px rgba(0,0,0,.45)}
-  .unit{font-size:10px;letter-spacing:.18em;color:var(--dim);padding-bottom:4px}
-  #gear{font-size:10px;letter-spacing:.18em;color:var(--dim);white-space:nowrap}
-  #gear b{color:var(--amber);font-weight:600}
-  #rpm{width:clamp(72px,15vw,104px);height:3px;background:rgba(244,237,226,.15);border-radius:2px;overflow:hidden}
-  #rpm i{display:block;height:100%;width:0%;background:var(--amber);transition:width .08s linear}
-  .stats{font-size:9.5px;letter-spacing:.14em;color:rgba(244,237,226,.34);border-top:1px solid rgba(244,237,226,.10);
-    padding-top:9px;margin-top:1px}
-  #fps b{color:rgba(244,237,226,.6);font-weight:600}
-
+  .gauge{position:absolute;bottom:calc(12px + env(safe-area-inset-bottom));width:clamp(78px,17vh,104px);
+    height:clamp(78px,17vh,104px);opacity:.94}
+  #gL{left:calc(24px + env(safe-area-inset-left) + clamp(100px,24vh,138px))}
+  #gR{right:calc(178px + env(safe-area-inset-right))}
+  .gauge svg{width:100%;height:100%;display:block;overflow:visible}
+  .gbz{fill:rgba(12,10,8,.5);stroke:rgba(244,237,226,.30);stroke-width:2.2}
+  .gface{fill:rgba(8,8,10,.55)}
+  #ticksL line,#ticksR line{stroke:rgba(244,237,226,.55);stroke-width:1.6;stroke-linecap:round}
+  #ticksL line.maj,#ticksR line.maj{stroke:rgba(244,237,226,.92);stroke-width:2.4}
+  .gnd{stroke:#ff5a3c;stroke-width:2.8;stroke-linecap:round;transform-origin:50px 50px;transform:rotate(135deg)}
+  .gnd.red{stroke:#ff5a3c}
+  .ghub{fill:rgba(244,237,226,.9)}
+  .gval{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    pointer-events:none;text-shadow:0 1px 6px rgba(0,0,0,.7)}
+  .gval span{font-size:clamp(15px,3.4vh,21px);font-weight:650;line-height:1;letter-spacing:-.02em}
+  .gval em{font-size:8px;font-style:normal;letter-spacing:.14em;color:var(--dim);margin-top:2px}
+  #gearsel{position:absolute;right:calc(12px + env(safe-area-inset-right));bottom:calc(120px + env(safe-area-inset-bottom));
+    display:flex;flex-direction:column;gap:6px;pointer-events:auto}
+  #gearsel button{width:34px;height:30px;border-radius:8px;border:1px solid rgba(244,237,226,.20);
+    background:rgba(18,15,12,.42);color:rgba(244,237,226,.62);font:inherit;font-size:12px;font-weight:600;
+    letter-spacing:.04em;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+  #gearsel button.on{background:rgba(255,176,74,.30);border-color:rgba(255,176,74,.8);color:#fff}
   #track{position:absolute;left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top));
     width:min(260px,36vw);height:2px;background:rgba(244,237,226,.14)}
   #track i{display:block;height:100%;width:0%;background:rgba(255,176,74,.85)}
@@ -150,12 +156,30 @@
 </div>
 
 <div id="hud">
-  <div id="cluster">
-    <div class="crow"><div id="spd" class="mono">0</div><div class="unit">KM/H</div></div>
-    <div class="crow2">
-      <div id="gear" class="mono">GEAR <b>1</b></div>
-      <div id="rpm"><i></i></div>
-    </div>
+  <div class="gauge" id="gL">
+    <svg viewBox="0 0 100 100">
+      <circle class="gbz" cx="50" cy="50" r="46"/>
+      <circle class="gface" cx="50" cy="50" r="40"/>
+      <g id="ticksL"></g>
+      <line id="needleSpd" class="gnd" x1="50" y1="50" x2="50" y2="18"/>
+      <circle class="ghub" cx="50" cy="50" r="4"/>
+    </svg>
+    <div class="gval"><span id="spd" class="mono">0</span><em>KM/H</em></div>
+  </div>
+  <div class="gauge right" id="gR">
+    <svg viewBox="0 0 100 100">
+      <circle class="gbz" cx="50" cy="50" r="46"/>
+      <circle class="gface" cx="50" cy="50" r="40"/>
+      <g id="ticksR"></g>
+      <line id="needleRpm" class="gnd red" x1="50" y1="50" x2="50" y2="18"/>
+      <circle class="ghub" cx="50" cy="50" r="4"/>
+    </svg>
+    <div class="gval"><span id="rpmval" class="mono">0</span><em>RPM</em></div>
+  </div>
+  <div id="gearsel">
+    <button data-dir="1" class="on">D</button>
+    <button data-dir="0">N</button>
+    <button data-dir="-1">R</button>
   </div>
   <div id="track"><i></i><span id="tracklbl">0 / 2000 M</span></div>
 </div>

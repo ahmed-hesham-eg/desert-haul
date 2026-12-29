@@ -169,6 +169,7 @@ export class Truck {
   step(h, input) {
     const throttle = input.throttle;
     const brake = input.brake;
+    const dir = input.dir === undefined ? 1 : input.dir;
 
     // --- gearbox ---
     if (this.shiftT > 0) this.shiftT -= h;
@@ -186,14 +187,19 @@ export class Truck {
     // --- longitudinal ---
     const gearRatio = GEARS[this.gear - 1] * FINAL;
     let drive = 0;
-    if (this.shiftT <= 0 && throttle > 0) {
+    if (this.shiftT <= 0 && throttle > 0 && dir !== 0) {
       const torque = torqueAt(this.rpm) * throttle;
-      drive = (torque * gearRatio * 0.92) / WHEEL_R;
-      if (this.speed > DRIVE_TOP) drive = 0;
+      if (dir < 0) {
+        drive = -(torque * GEARS[0] * FINAL * 1.35 * 0.92) / WHEEL_R;
+        if (this.speed < -3.4) drive = 0;
+      } else {
+        drive = (torque * gearRatio * 0.92) / WHEEL_R;
+        if (this.speed > DRIVE_TOP) drive = 0;
+      }
     }
     const drag = 0.5 * 1.2 * 0.62 * 8.9 * this.speed * Math.abs(this.speed);
     const rollRes = (this.offroad ? 0.032 : 0.0072) * MASS * G * Math.sign(this.speed);
-    const engineBrake = throttle < 0.02 && this.speed > 0.2 ? 0.055 * MASS * G : 0;
+    const engineBrake = throttle < 0.02 && Math.abs(this.speed) > 0.2 ? 0.055 * MASS * G : 0;
     const brakeForce = brake * BRAKE_DECEL * MASS;
 
     let net = drive - drag - rollRes - engineBrake - Math.sign(this.speed) * brakeForce;
