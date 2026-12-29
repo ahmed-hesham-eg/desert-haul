@@ -53,11 +53,11 @@ const HITCH_BACK = 2.20;       // reference point to the fifth wheel
 // means changing this object and the file it points at, not the physics.
 export const TRUCK_MODEL = {
   url: './assets/semi.glb',
-  cab: './assets/scania-v6.glb',
+  cab: './assets/scania-v7.glb',
   // The trailer is a NODE named 'trailer' in semi.glb (23 nodes, 17,286 tris), not a mesh
   // name, which is why an earlier mesh-name probe missed it. So the old tractor can be
   // hidden by node name and the trailer stays behind the Scania with nothing moved.
-  body: './assets/scania-v6.glb',
+  body: './assets/scania-v7.glb',
   bodyNodes: ['body', 'door_L', 'door_R', 'fittings'],
   trailerNode: 'trailer',
   steerWheels: ['wheel_FL', 'wheel_FR'],
@@ -619,8 +619,8 @@ export class Truck {
       const kmh = this.speed * 3.6;
       // rest pose is baked into the v4 file (0 on zero), so NO base offset: the wiring is
       // rotateZ(-(value/max) * 3pi/2) because the scale sweeps 270 deg clockwise from zero.
-      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = (this.rpm / 2100) * 4.712 - 1.5708;
-      if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = (kmh / 120) * 4.712 - 1.5708;
+      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = (this.rpm / 2100) * 4.712;
+      if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = (kmh / 120) * 4.712;
     }
     for (const w of this.wheels) {
       if (w.steer) w.node.rotation.y = -this.steer;
