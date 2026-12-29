@@ -105,6 +105,7 @@ const tmpA = new THREE.Vector3();
 const tmpB = new THREE.Vector3();
 let orbit = 0.66;
 let camMode = 'chase';
+let orbYaw = Math.PI, orbPitch = 0.30, orbDist = 21;
 const tmpQ = new THREE.Quaternion();
 
 function updateCamera(dt) {
@@ -124,6 +125,20 @@ function updateCamera(dt) {
     return;
   }
   camera.up.set(0, 1, 0);
+  if (camMode === 'orbit') {
+    tmpB.set(truck.pos.x, 2.3, truck.pos.z);
+    const cp = Math.cos(orbPitch);
+    tmpA.set(tmpB.x + Math.sin(orbYaw) * cp * orbDist,
+             tmpB.y + Math.sin(orbPitch) * orbDist,
+             tmpB.z + Math.cos(orbYaw) * cp * orbDist);
+    tmpA.y = Math.max(tmpA.y, 0.7);
+    camPos.lerp(tmpA, 1 - Math.exp(-dt * 9));
+    camLook.lerp(tmpB, 1 - Math.exp(-dt * 9));
+    camera.position.copy(camPos);
+    camera.lookAt(camLook);
+    if (Math.abs(camera.fov - 58) > 0.05) { camera.fov += (58 - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
+    return;
+  }
   if (!started) {
     orbit += dt * 0.09;
     const r = 34;
@@ -254,8 +269,15 @@ const settingsBtn = $('settingsBtn');
 settingsBtn.addEventListener('click', () => panel.classList.toggle('on'));
 function setCam(mode) {
   camMode = mode;
+  applyCabVisibility();
   document.querySelectorAll('#panel [data-cam]').forEach((b) => b.classList.toggle('on', b.dataset.cam === mode));
   if (mode === 'chase') camera.up.set(0, 1, 0);
+}
+function applyCabVisibility() {
+  if (!truck) return;
+  const inside = camMode === 'cockpit';
+  if (truck.cab) truck.cab.group.visible = inside;
+  for (const n of truck.cabBody || []) n.visible = !inside;
 }
 document.querySelectorAll('#panel [data-cam]').forEach((b) => {
   b.addEventListener('click', () => setCam(b.dataset.cam));
@@ -264,8 +286,32 @@ $('resetBtn').addEventListener('click', () => {
   if (truck) { truck.reset(); camPos.set(0, 6, -12); input.reset(); }
 });
 window.addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() === 'c') setCam(camMode === 'chase' ? 'cockpit' : 'chase');
+  if (e.key.toLowerCase() === 'c') setCam(camMode === 'cockpit' ? 'chase' : 'cockpit');
 });
+{
+  const cv = $('c');
+  let drag = null;
+  cv.addEventListener('pointerdown', (e) => {
+    if (camMode !== 'orbit') return;
+    drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    cv.setPointerCapture?.(e.pointerId);
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!drag || camMode !== 'orbit' || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.x = e.clientX; drag.y = e.clientY;
+    orbYaw -= dx * 0.008;
+    orbPitch = Math.max(-0.10, Math.min(1.25, orbPitch + dy * 0.006));
+  });
+  const endDrag = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+  cv.addEventListener('pointerup', endDrag);
+  cv.addEventListener('pointercancel', endDrag);
+  cv.addEventListener('wheel', (e) => {
+    if (camMode !== 'orbit') return;
+    e.preventDefault();
+    orbDist = Math.max(9, Math.min(42, orbDist + Math.sign(e.deltaY) * 1.6));
+  }, { passive: false });
+}
 
 $('mute').addEventListener('click', () => {
   const m = audio.toggleMute();
@@ -282,3 +328,4 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 
 boot();
+window.__applyCabVisibility = applyCabVisibility;

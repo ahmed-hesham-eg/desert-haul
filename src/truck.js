@@ -3,12 +3,12 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { buildCab } from './interior.js';
-import { buildVehicle } from './veh.js';
+
 
 const MASS = 36000;
 const G = 9.81;
 const WHEEL_R = 0.52;
-const WHEELBASE = 6.75;
+const WHEELBASE = 5.45;
 const TRAILER_LEN = 7.4;
 const GEARS = [5.6, 3.5, 2.4, 1.75, 1.3, 1.0];
 const FINAL = 4.3;
@@ -66,26 +66,64 @@ export class Truck {
   }
 
   async load(renderer, onProgress) {
-    const v = buildVehicle();
-    const cabPivot = v.cabPivot;
-    const trailerPivot = v.trailerPivot;
-    this.wheels = v.wheels;
-    this.model = v.root;
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const ktx2 = new KTX2Loader().setTranscoderPath('./assets/basis/');
+    ktx2.detectSupport(renderer);
+    loader.setKTX2Loader(ktx2);
+    const gltf = await new Promise((res, rej) =>
+      loader.load('./assets/semi.glb', res, onProgress, rej));
+    const model = gltf.scene;
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.frustumCulled = false;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) if (m) { m.envMapIntensity = 1.15; }
+    });
+    const find = (n) => model.getObjectByName(n);
 
-    const cab = buildCab();
-    cab.group.scale.set(1, 1, 1);
-    cab.group.position.set(0, 0, 0);
-    cabPivot.add(cab.group);
-    this.cab = cab;
+    // The tractor's bodywork sits under a pivot so it can roll and pitch.
+    const cabPivot = new THREE.Group();
+    cabPivot.name = 'cabPivot';
+    model.add(cabPivot);
+    const bodyParts = [find('body'), find('door_L'), find('door_R')].filter(Boolean);
+    for (const n of bodyParts) { if (n.parent) n.parent.remove(n); cabPivot.add(n); }
+    const fittings = find('fittings');
+    if (fittings && fittings.parent) { fittings.parent.remove(fittings); cabPivot.add(fittings); }
 
+    this.wheels = [];
+    const addWheel = (name, steer) => {
+      const n = find(name);
+      if (!n) return;
+      n.rotation.order = 'YXZ';
+      this.wheels.push({ node: n, mesh: n, steer });
+    };
+    addWheel('wheel_FL', true);
+    addWheel('wheel_FR', true);
+    for (const n of ['wheel_ML', 'wheel_MR', 'wheel_RL', 'wheel_RR',
+      'trailer_wheel_1L', 'trailer_wheel_1R', 'trailer_wheel_2L', 'trailer_wheel_2R',
+      'trailer_wheel_3L', 'trailer_wheel_3R']) addWheel(n, false);
+
+    const trailerPivot = find('trailer');
+    this.model = model;
     this.cabPivot = cabPivot;
     this.trailerPivot = trailerPivot;
+    this.cabBody = bodyParts;   // hidden from the driver's seat
+
+    const cab = buildCab();
+    cab.group.position.set(0, 1.32, 7.10);
+    cab.group.scale.setScalar(0.72);
+    cab.group.visible = false;
+    model.add(cab.group);
+    this.cab = cab;
 
     this.eye = new THREE.Object3D();
-    this.eye.position.set(0.52, 1.58, 0.26);
+    this.eye.position.set(0.374, 2.487, 7.114);
     cabPivot.add(this.eye);
     this.eyeTarget = new THREE.Object3D();
-    this.eyeTarget.position.set(0.40, 0.73, 4.30);
+    this.eyeTarget.position.set(0.288, 1.875, 10.023);
     cabPivot.add(this.eyeTarget);
 
     this.root.add(this.model);
@@ -116,10 +154,10 @@ export class Truck {
     }
     if (this.trailerPivot) this.trailerPivot.rotation.y = this.trailerYaw - this.yaw;
     if (this.cab) {
-      this.cab.wheel.rotation.z = -this.steer * 3.2;
+      this.cab.wheel.rotation.z = -this.steer * 25.0;
       const kmh = this.speed * 3.6;
-      this.cab.rpmNeedle.rotation.z = 1.2 - (this.rpm / 2100) * 2.4;
-      this.cab.spdNeedle.rotation.z = 1.2 - (kmh / 120) * 2.4;
+      this.cab.rpmNeedle.rotation.z = 2.356 - (this.rpm / 2100) * 4.712;
+      this.cab.spdNeedle.rotation.z = 2.356 - (kmh / 120) * 4.712;
     }
     for (const w of this.wheels) {
       if (w.steer) w.node.rotation.y = -this.steer;

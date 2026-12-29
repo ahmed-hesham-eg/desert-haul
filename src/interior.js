@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const MATS = {
-  dash: new THREE.MeshStandardMaterial({ color: 0x4b4f58, roughness: 0.86, metalness: 0.05 }),
-  trim: new THREE.MeshStandardMaterial({ color: 0x5d616a, roughness: 0.60, metalness: 0.18 }),
+  dash: new THREE.MeshStandardMaterial({ color: 0x4a4139, roughness: 0.90, metalness: 0.04 }),
+  trim: new THREE.MeshStandardMaterial({ color: 0x6b6055, roughness: 0.72, metalness: 0.10 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xd3d6da, roughness: 0.24, metalness: 1.0 }),
-  seat: new THREE.MeshStandardMaterial({ color: 0x2b2d35, roughness: 0.97, metalness: 0.0 }),
+  seat: new THREE.MeshStandardMaterial({ color: 0x33302c, roughness: 0.97, metalness: 0.0 }),
+  skin: new THREE.MeshStandardMaterial({ color: 0x9c6f4f, roughness: 0.78, metalness: 0.0 }),
+  sleeve: new THREE.MeshStandardMaterial({ color: 0x24252a, roughness: 0.95, metalness: 0.0 }),
   rubber: new THREE.MeshStandardMaterial({ color: 0x2e3036, roughness: 0.80, metalness: 0.05 }),
   amber: new THREE.MeshStandardMaterial({ color: 0xffb24a, emissive: 0xff8a1e, emissiveIntensity: 1.6, roughness: 0.5 }),
   red: new THREE.MeshStandardMaterial({ color: 0xd02a1c, emissive: 0x7a0f06, emissiveIntensity: 1.0, roughness: 0.6 }),
@@ -37,36 +39,132 @@ function collector() {
 }
 
 function gaugeTexture() {
-  const W = 512, H = 220;
+  const W = 1024, H = 440;
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   const c = cv.getContext('2d');
-  c.fillStyle = '#0b0c0e'; c.fillRect(0, 0, W, H);
-  const dial = (cx, cy, r, label, max, step) => {
+
+  // panel: dark leather-ish face with a soft vignette
+  const bg = c.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#101216');
+  bg.addColorStop(0.55, '#0a0b0e');
+  bg.addColorStop(1, '#05060a');
+  c.fillStyle = bg;
+  c.fillRect(0, 0, W, H);
+  const vig = c.createRadialGradient(W * 0.5, H * 0.45, H * 0.1, W * 0.5, H * 0.45, W * 0.62);
+  vig.addColorStop(0, 'rgba(120,140,170,0.10)');
+  vig.addColorStop(1, 'rgba(0,0,0,0.55)');
+  c.fillStyle = vig;
+  c.fillRect(0, 0, W, H);
+
+  const dial = (cx, cy, r, opts) => {
+    const { max, step, label, unit, redFrom, arc0, arc1 } = opts;
+    // bezel: outer ring, brushed metal
+    const bez = c.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    bez.addColorStop(0, '#8f97a3');
+    bez.addColorStop(0.35, '#3d444e');
+    bez.addColorStop(0.62, '#7d8590');
+    bez.addColorStop(1, '#262b33');
+    c.beginPath(); c.arc(cx, cy, r * 1.055, 0, Math.PI * 2);
+    c.fillStyle = bez; c.fill();
+    // inner shadow ring
+    c.beginPath(); c.arc(cx, cy, r * 0.985, 0, Math.PI * 2);
+    c.fillStyle = '#0c0e12'; c.fill();
+    // face
+    const face = c.createRadialGradient(cx, cy - r * 0.35, r * 0.1, cx, cy, r);
+    face.addColorStop(0, '#1c2028');
+    face.addColorStop(0.7, '#12151b');
+    face.addColorStop(1, '#080a0e');
+    c.beginPath(); c.arc(cx, cy, r * 0.94, 0, Math.PI * 2);
+    c.fillStyle = face; c.fill();
+    // faint glass highlight
     c.save();
-    c.strokeStyle = '#4a4e57'; c.lineWidth = 2;
-    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke();
-    c.strokeStyle = '#cfd4dc';
-    for (let v = 0; v <= max; v += step) {
-      const a = -Math.PI * 1.25 + (v / max) * Math.PI * 2.5;
-      const big = v % (step * 2) === 0;
-      c.lineWidth = big ? 3 : 1.6;
-      c.beginPath();
-      c.moveTo(cx + Math.cos(a) * r * 0.82, cy + Math.sin(a) * r * 0.82);
-      c.lineTo(cx + Math.cos(a) * r * 0.96, cy + Math.sin(a) * r * 0.96);
-      c.stroke();
-    }
-    c.fillStyle = '#8b9099';
-    c.font = '600 15px ui-sans-serif, system-ui, sans-serif';
-    c.textAlign = 'center';
-    c.fillText(label, cx, cy + r * 0.55);
+    c.beginPath(); c.arc(cx, cy, r * 0.94, 0, Math.PI * 2); c.clip();
+    const gl = c.createLinearGradient(cx - r, cy - r, cx + r * 0.2, cy + r * 0.4);
+    gl.addColorStop(0, 'rgba(255,255,255,0.10)');
+    gl.addColorStop(0.45, 'rgba(255,255,255,0.02)');
+    gl.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = gl; c.fillRect(cx - r, cy - r, r * 2, r * 2);
     c.restore();
+
+    const a0 = arc0 ?? Math.PI * 0.75, a1 = arc1 ?? Math.PI * 2.25;
+    // red zone
+    if (redFrom != null) {
+      c.beginPath();
+      c.arc(cx, cy, r * 0.80, a0 + (redFrom / max) * (a1 - a0), a1);
+      c.lineWidth = r * 0.075; c.strokeStyle = 'rgba(196,38,26,0.92)'; c.stroke();
+    }
+    // ticks
+    const majorEvery = step * 2;
+    for (let v = 0; v <= max; v += step) {
+      const a = a0 + (v / max) * (a1 - a0);
+      const major = v % majorEvery === 0;
+      const r1 = r * (major ? 0.72 : 0.78), r2 = r * 0.855;
+      c.beginPath();
+      c.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      c.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+      c.lineWidth = major ? r * 0.030 : r * 0.016;
+      c.strokeStyle = major ? '#eef2f7' : 'rgba(220,228,238,0.55)';
+      c.lineCap = 'round';
+      c.stroke();
+      if (major) {
+        c.save();
+        c.fillStyle = '#dbe2ea';
+        c.font = `600 ${Math.round(r * 0.20)}px ui-sans-serif, system-ui, sans-serif`;
+        c.textAlign = 'center'; c.textBaseline = 'middle';
+        const rt = r * 0.60;
+        c.fillText(String(v / (opts.divide || 1)), cx + Math.cos(a) * rt, cy + Math.sin(a) * rt);
+        c.restore();
+      }
+    }
+    // labels
+    c.fillStyle = 'rgba(190,200,214,0.72)';
+    c.font = `600 ${Math.round(r * 0.135)}px ui-sans-serif, system-ui, sans-serif`;
+    c.textAlign = 'center';
+    c.fillText(label, cx, cy + r * 0.44);
+    if (unit) {
+      c.fillStyle = 'rgba(255,176,74,0.82)';
+      c.font = `600 ${Math.round(r * 0.115)}px ui-sans-serif, system-ui, sans-serif`;
+      c.fillText(unit, cx, cy + r * 0.60);
+    }
   };
-  dial(140, 110, 84, 'RPM x100', 20, 2);
-  dial(372, 110, 84, 'KM/H', 120, 10);
+
+  const R = H * 0.375, CY = H * 0.50;
+  dial(W * 0.272, CY, R, { max: 20, step: 1, label: 'RPM', unit: '×100', redFrom: 16, divide: 1 });
+  dial(W * 0.728, CY, R, { max: 120, step: 10, label: 'KM/H', unit: '', divide: 1 });
+
+  // centre info strip: gear window and a row of warning lights
+  const midX = W * 0.5;
+  c.fillStyle = 'rgba(8,10,14,0.9)';
+  c.strokeStyle = 'rgba(140,150,165,0.35)';
+  c.lineWidth = 2;
+  const bw = W * 0.075, bh = H * 0.17;
+  c.beginPath();
+  c.roundRect(midX - bw / 2, H * 0.20, bw, bh, 6);
+  c.fill(); c.stroke();
+
+  const lights = [
+    ['#3ddc84', 'oil'], ['#ffb04a', 'eng'], ['#ff5a3c', 'brk'], ['#4aa8ff', 'beam'], ['#ffb04a', 'abs'],
+  ];
+  const lr = H * 0.028;
+  lights.forEach(([col], i) => {
+    const x = midX - (lights.length - 1) * lr * 1.35 + i * lr * 2.7;
+    const y = H * 0.135;
+    c.beginPath(); c.arc(x, y, lr, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(30,34,42,0.95)'; c.fill();
+    c.strokeStyle = 'rgba(160,170,185,0.25)'; c.lineWidth = 1.5; c.stroke();
+    c.beginPath(); c.arc(x, y, lr * 0.55, 0, Math.PI * 2);
+    c.fillStyle = col; c.globalAlpha = 0.22; c.fill(); c.globalAlpha = 1;
+  });
+  // small tick labels under the strip
+  c.fillStyle = 'rgba(150,160,175,0.45)';
+  c.font = `600 ${Math.round(H * 0.045)}px ui-monospace, monospace`;
+  c.textAlign = 'center';
+  c.fillText('DESERT HAUL', midX, H * 0.72);
+
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -87,7 +185,10 @@ export function buildCab() {
 
   // dashboard: lower fascia, main pad, front lip under the screen
   col.box('dash', 2.38, 0.34, 0.50, [0, 0.58, 0.80]);
-  col.box('trim', 2.38, 0.10, 0.56, [0, 0.81, 0.78]);
+  col.box('trim', 2.40, 0.11, 0.58, [0, 0.81, 0.78]);
+  // centre console screen housing and vents
+  col.box('dash', 0.64, 0.44, 0.16, [-0.32, 0.99, 1.02]);
+  for (let i = 0; i < 3; i++) col.box('rubber', 0.10, 0.06, 0.04, [-0.48 + i * 0.16, 1.13, 1.11]);
   col.box('dash', 2.38, 0.30, 0.20, [0, 0.98, 1.10]);
   // centre stack with vents and a switch strip
   col.box('trim', 0.42, 0.34, 0.12, [-0.24, 0.66, 1.02]);
@@ -122,7 +223,8 @@ export function buildCab() {
 
   // A-pillars, header over the screen, headlining, back wall
   for (const s of [-1, 1]) col.box('rubber', 0.15, 1.38, 0.19, [s * 1.13, 1.64, 1.12], [0, 0, s * 0.03]);
-  col.box('rubber', 2.32, 0.18, 0.22, [0, 2.26, 1.08]);
+  col.box('rubber', 2.34, 0.20, 0.24, [0, 2.26, 1.06]);
+  col.box('trim', 2.30, 0.07, 0.30, [0, 2.14, 1.00]);
   col.box('trim', 2.36, 0.05, 2.18, [0, 2.40, 0.06]);
   col.box('dash', 2.30, 1.70, 0.06, [0, 1.52, -1.02]);
   // sun visors and the interior mirror
@@ -150,9 +252,44 @@ export function buildCab() {
     cluster.add(g);
     return g;
   };
-  const rpmNeedle = needle(-0.128, 0.072, 0xff5a3c);
-  const spdNeedle = needle(0.128, 0.072, 0xffd08a);
+  const rpmNeedle = needle(-0.128, 0.076, 0xff5a3c);
+  const spdNeedle = needle(0.128, 0.076, 0xffd08a);
   group.add(cluster);
+
+  // --- centre media / satnav screen ---
+  {
+    const SW = 512, SH = 300;
+    const sc = document.createElement('canvas');
+    sc.width = SW; sc.height = SH;
+    const g = sc.getContext('2d');
+    const bg = g.createLinearGradient(0, 0, 0, SH);
+    bg.addColorStop(0, '#0d1a24'); bg.addColorStop(1, '#060d13');
+    g.fillStyle = bg; g.fillRect(0, 0, SW, SH);
+    // road strip
+    g.fillStyle = '#12313f'; g.fillRect(0, 0, SW, SH);
+    g.strokeStyle = 'rgba(120,200,230,0.55)'; g.lineWidth = 10;
+    g.beginPath(); g.moveTo(SW * 0.52, SH); g.lineTo(SW * 0.62, SH * 0.45); g.lineTo(SW * 0.50, 0); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 4; g.setLineDash([14, 16]);
+    g.beginPath(); g.moveTo(SW * 0.52, SH); g.lineTo(SW * 0.62, SH * 0.45); g.lineTo(SW * 0.50, 0); g.stroke();
+    g.setLineDash([]);
+    // header bar
+    g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(0, 0, SW, 46);
+    g.fillStyle = '#9fd8ee'; g.font = '600 22px ui-sans-serif, system-ui, sans-serif';
+    g.fillText('DESERT HAUL', 16, 31);
+    g.fillStyle = 'rgba(160,200,220,0.75)'; g.font = '600 18px ui-monospace, monospace';
+    g.textAlign = 'right'; g.fillText('A1 · 2.0 KM', SW - 16, 31); g.textAlign = 'left';
+    // footer strip
+    g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(0, SH - 40, SW, 40);
+    g.fillStyle = 'rgba(200,225,235,0.8)'; g.font = '600 17px ui-sans-serif, system-ui, sans-serif';
+    g.fillText('NEXT: END OF ROAD', 16, SH - 14);
+    const t = new THREE.CanvasTexture(sc);
+    t.colorSpace = THREE.SRGBColorSpace;
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.27),
+      new THREE.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.55, roughness: 0.35 }));
+    screen.position.set(-0.32, 0.99, 0.925);
+    screen.rotation.y = Math.PI;
+    group.add(screen);
+  }
 
   // --- steering wheel ---
   const wheel = new THREE.Group();
@@ -180,12 +317,32 @@ export function buildCab() {
   badge.rotation.x = Math.PI / 2;
   badge.position.z = 0.032;
   wheel.add(badge);
+
+  // driver's hands on the rim, with forearms running back out of frame
+  for (const sgn of [-1, 1]) {
+    const hand = new THREE.Group();
+    hand.position.set(sgn * 0.215, -0.045, 0.03);
+    hand.rotation.z = -sgn * 0.6;
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.058, 12, 10), MATS.skin);
+    palm.scale.set(1.0, 0.78, 1.25);
+    hand.add(palm);
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.019, 0.05, 4, 8), MATS.skin);
+    thumb.position.set(-sgn * 0.045, 0.035, 0.02);
+    thumb.rotation.z = sgn * 0.5;
+    hand.add(thumb);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.34, 4, 10), MATS.sleeve);
+    arm.position.set(sgn * 0.03, -0.22, 0.10);
+    arm.rotation.x = 0.55;
+    arm.rotation.z = -sgn * 0.10;
+    hand.add(arm);
+    wheel.add(hand);
+  }
   group.add(wheel);
 
   // steering column, angled down to the dash
-  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.062, 0.40, 12), MATS.trim);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.062, 0.30, 12), MATS.trim);
   column.rotation.x = Math.PI / 2 - 0.30;
-  column.position.set(0.52, 0.86, 0.96);
+  column.position.set(0.52, 0.78, 1.14);
   group.add(column);
 
   // cabin light so the interior is readable with the sun outside
