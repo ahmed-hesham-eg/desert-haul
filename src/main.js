@@ -133,13 +133,13 @@ function updateCamera(dt) {
     camLook.lerp(tmpB, 1 - Math.exp(-dt * 3));
   } else {
     const speedN = Math.min(1, truck.speed / 25);
-    const back = 15.5 + speedN * 2.2;
-    const side = truck.steer * 2.2;
-    tmpA.set(-Math.sin(truck.yaw) * back + Math.cos(truck.yaw) * side, 4.9 + speedN * 0.7,
+    const back = 26.0 + speedN * 3.0;
+    const side = truck.steer * 2.6;
+    tmpA.set(-Math.sin(truck.yaw) * back + Math.cos(truck.yaw) * side, 8.4 + speedN * 0.9,
              -Math.cos(truck.yaw) * back - Math.sin(truck.yaw) * side).add(truck.pos);
     tmpA.y = Math.max(tmpA.y, 1.6);
     camPos.lerp(tmpA, 1 - Math.exp(-dt * 6.0));
-    tmpB.set(Math.sin(truck.yaw) * 14, 2.9, Math.cos(truck.yaw) * 14).add(truck.pos);
+    tmpB.set(Math.sin(truck.yaw) * 18, 3.2, Math.cos(truck.yaw) * 18).add(truck.pos);
     camLook.lerp(tmpB, 1 - Math.exp(-dt * 6));
   }
   camera.position.copy(camPos);
