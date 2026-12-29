@@ -168,7 +168,23 @@
     <button data-dir="-1">R</button>
   </div>
 
-  <div id="track"><i></i><span id="tracklbl">0 / 2000 M</span></div>
+  <!-- progress hairline (no text: the job line lives in the card below) -->
+  <div class="dh-progress"><div id="track"><i></i></div></div>
+  <span id="tracklbl" hidden>0 / 2000 M</span>
+
+  <!-- minimap: road ahead from the world's road line, truck at the centre -->
+  <div class="dh-map" id="dhMap" aria-label="minimap">
+    <canvas id="dhMapCanvas" width="260" height="260"></canvas>
+  </div>
+
+  <!-- mission card -->
+  <div class="dh-mission" id="dhMission">
+    <i class="dh-mission__flag"></i>
+    <div class="dh-mission__body">
+      <div class="dh-mission__row"><b id="dhJob">Desert Highway</b><em id="dhStatus">1,994 m</em></div>
+      <div class="dh-mission__row dh-mission__row--sub"><span id="dhObj">Reach the end of the route</span><i id="dhTime">0:00</i></div>
+    </div>
+  </div>
 
   <div class="dh-top">
     <button id="dhCam" class="dh-rnd" aria-label="camera view">

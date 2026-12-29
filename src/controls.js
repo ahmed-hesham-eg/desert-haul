@@ -90,6 +90,33 @@ export function createInput(root) {
   window.addEventListener('pointerup', (e) => { if (dragging !== null && e.pointerId === dragging) dragging = null; });
   window.addEventListener('pointercancel', (e) => { if (dragging !== null && e.pointerId === dragging) dragging = null; });
 
+  // Steering chevrons: the only writer of the flag controls.js reads for them.
+  // Cleared on every way a pointer can end, so a lost release cannot steer the truck.
+  if (typeof document !== 'undefined') {
+    const chev = (typeof window !== 'undefined') ? (window.__chevron = window.__chevron || { l: 0, r: 0 }) : { l: 0, r: 0 };
+    for (const [id, side] of [['dhLeft', 'l'], ['dhRight', 'r']]) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      const down = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        el.classList.add('hit');
+        chev[side] = 1;
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      };
+      const up = (e) => { if (e) { e.preventDefault(); e.stopPropagation(); } chev[side] = 0; el.classList.remove('hit'); };
+      el.addEventListener('pointerdown', down);
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+      el.addEventListener('pointerleave', up);
+      el.addEventListener('lostpointercapture', up);
+      el.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+    window.addEventListener('pointerup', () => { chev.l = 0; chev.r = 0; });
+    window.addEventListener('pointercancel', () => { chev.l = 0; chev.r = 0; });
+    window.addEventListener('blur', () => { chev.l = 0; chev.r = 0; });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { chev.l = 0; chev.r = 0; } });
+  }
+
   const has = (...ks) => ks.some((k) => keys.has(k));
 
   let thr = 0, brk = 0;

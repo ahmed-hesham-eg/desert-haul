@@ -11,6 +11,7 @@ const G = 9.81;
 const WHEEL_R = 0.52;
 const WHEELBASE = 5.45;
 const TRAILER_LEN = 7.4;
+const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
 const GEARS = [5.6, 3.5, 2.4, 1.75, 1.3, 1.0];
 const FINAL = 4.3;
 const DRIVE_TOP = 25.0;        // m/s, governor
@@ -436,6 +437,11 @@ export class Truck {
     const dYaw = (this.speed / TRAILER_LEN) * Math.sin(this.yaw - this.trailerYaw);
     this.trailerYaw += dYaw * h;
     if (Math.abs(this.speed) < 0.05) this.trailerYaw += (this.yaw - this.trailerYaw) * Math.min(1, h * 3);
+    // the fifth wheel has real travel: past ~85 deg the trailer would be through the cab
+    const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const hinge = THREE.MathUtils.clamp(wrapPi(this.trailerYaw - this.yaw), -MAX_HINGE, MAX_HINGE);
+    this.trailerYaw = this.yaw + hinge;
+    this.hinge = hinge;
 
     // --- body motion ---
     const latAccel = this.speed * yawRate;

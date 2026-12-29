@@ -1,13 +1,21 @@
 /* ==========================================================================
    Desert Haul — HUD enhancer
-   HUD/screens lane. Optional: the HUD itself is pure markup + CSS driven by
-   main.js. This file only fills the gaps that markup cannot:
+   HUD/screens lane. The HUD itself is markup + CSS driven by main.js. This
+   file fills what markup cannot:
 
      - the tach readout (main.js prints rpm/10, the dial wants the real rpm)
      - the steering chevrons (steering lives in controls.js, so they drive it
        with the same key events the game already listens for)
-     - the camera / settings / sound / reset / fullscreen buttons in the HUD
-       (they click the real controls that already exist in the page)
+     - camera / settings / sound / reset / fullscreen buttons (they click the
+       real controls already in the page)
+     - the minimap, drawn from the world's own road line and the truck's
+       position, so it needs no route system to exist yet
+     - the trip clock and the mission card's distance
+
+   Public API for the gameplay lane:
+     DesertHud.setMission({ job, objective, status })
+     DesertHud.setRoute([[x, z], ...])      // draws the route line on the map
+     DesertHud.setRoad({ halfWidth, length })  // defaults to the current road
 
    Nothing here touches the scene, the renderer or the physics.
    ========================================================================== */
@@ -20,59 +28,34 @@
   /* ---- 1. tach readout ------------------------------------------------ */
   const rpmEl = $('dhRpm');
   let shownRpm = -1;
-  function tick() {
+  function tickRpm() {
     const s = stats();
     if (s && s.dbg && typeof s.dbg.rpm === 'number' && rpmEl) {
       const r = Math.round(s.dbg.rpm / 10) * 10;
       if (r !== shownRpm) { shownRpm = r; rpmEl.textContent = r; }
     }
-    setTimeout(tick, 90);
+    setTimeout(tickRpm, 90);
   }
-  if (rpmEl) tick();
+  if (rpmEl) tickRpm();
 
-  /* ---- 2. steering chevrons ------------------------------------------- */
-  // Chevrons write a flag that controls.js reads, instead of faking key events.
-  // A synthesised keydown whose keyup goes missing (finger dragged off the button,
-  // pointer capture refused, app backgrounded) leaves a key held down for ever,
-  // and the truck then steers itself. A flag cleared by a window-level pointerup,
-  // pointercancel, blur and visibilitychange cannot get stuck.
-  const chev = window.__chevron = window.__chevron || { l: 0, r: 0 };
-  const releaseChevrons = () => {
-    chev.l = 0; chev.r = 0;
-    for (const id of ['dhLeft', 'dhRight']) { const e = $(id); if (e) e.classList.remove('hit'); }
-  };
-  for (const [id, side] of [['dhLeft', 'l'], ['dhRight', 'r']]) {
-    const el = $(id);
-    if (!el) continue;
-    const down = (e) => {
-      e.preventDefault(); e.stopPropagation();
-      el.classList.add('hit');
-      chev[side] = 1;
-      try { el.setPointerCapture(e.pointerId); } catch (_) {}
-    };
-    const up = (e) => { e.preventDefault(); e.stopPropagation(); chev[side] = 0; el.classList.remove('hit'); };
-    el.addEventListener('pointerdown', down);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-    el.addEventListener('pointerleave', up);
-    el.addEventListener('lostpointercapture', up);
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
-  }
-  window.addEventListener('pointerup', releaseChevrons);
-  window.addEventListener('pointercancel', releaseChevrons);
-  window.addEventListener('blur', releaseChevrons);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseChevrons(); });
+  /* ---- 2. steering chevrons -------------------------------------------
+     Deliberately NOT wired here. An earlier version drove them by dispatching
+     synthetic ArrowLeft/ArrowRight key events; if the keyup was lost (finger
+     sliding off, pointer capture refused, app backgrounded) the key stayed in
+     controls.js's held-keys set and the truck steered itself. Steering now
+     lives in controls.js behind a direct flag that clears on pointerup /
+     pointercancel / pointerleave / lostpointercapture / blur /
+     visibilitychange, and that code owns the #dhLeft / #dhRight buttons.
+     Do not re-add key synthesis here or anywhere else. */
 
   /* ---- 3. camera / settings / sound / reset / fullscreen ---------------- */
   const CAMS = ['chase', 'orbit', 'cockpit'];
-
   $('dhCam')?.addEventListener('click', () => {
     const cur = (stats() || {}).camMode || 'chase';
     const next = CAMS[(CAMS.indexOf(cur) + 1) % CAMS.length];
     const b = document.querySelector('#panel [data-cam="' + next + '"]');
     if (b) b.click();
   });
-
   $('dhSet')?.addEventListener('click', () => $('settingsBtn')?.click());
 
   const sndBtn = $('dhSnd');
@@ -82,9 +65,7 @@
     m.click();
     sndBtn.classList.toggle('on', m.textContent === '\u00d7');
   });
-
   $('dhReset')?.addEventListener('click', () => $('resetBtn')?.click());
-
   $('dhFull')?.addEventListener('click', () => {
     const d = document;
     if (!d.fullscreenElement) {
@@ -94,4 +75,137 @@
       d.exitFullscreen?.().catch(() => {});
     }
   });
+
+  /* ---- 4. minimap ------------------------------------------------------ */
+  const mapEl = $('dhMap');
+  const mapCv = $('dhMapCanvas');
+  const ctx = mapCv ? mapCv.getContext('2d') : null;
+  const road = { halfWidth: 4.2, length: 2000 };   // world: 8.4 m wide, 2 km long, x = 0
+  let route = null;
+
+  function drawMap() {
+    if (!ctx) return;
+    const s = stats();
+    const S = mapCv.width, cx = S / 2, cy = S / 2, R = S / 2 - 1;
+    const ppm = (S / 2) / 80;            // 80 m across the radius: the ground either side shows
+
+    ctx.clearRect(0, 0, S, S);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = '#2b2117'; ctx.fillRect(0, 0, S, S);
+
+    if (s) {
+      ctx.translate(cx, cy);
+      ctx.rotate(Math.PI + (s.yaw || 0));      // truck heading points up
+      ctx.scale(ppm, ppm);
+      ctx.translate(-(s.x || 0), -(s.distance || 0));
+
+      // schematic: the asphalt is drawn 1.4x wider than it is so it stays
+      // readable at phone size
+      const hw = road.halfWidth * 1.4;
+      ctx.fillStyle = 'rgba(120,102,76,.92)';
+      ctx.fillRect(-hw - 2.6, -80, hw * 2 + 5.2, road.length + 160);
+      ctx.fillStyle = 'rgba(158,164,172,.97)';
+      ctx.fillRect(-hw, -80, hw * 2, road.length + 160);
+
+      ctx.strokeStyle = 'rgba(40,42,46,.45)';
+      ctx.lineWidth = 0.7;
+      for (let z = 0; z <= road.length; z += 100) {
+        ctx.beginPath(); ctx.moveTo(-hw, z); ctx.lineTo(hw, z); ctx.stroke();
+      }
+
+      // the route, drawn the way the reference map draws it: one bold red line
+      ctx.strokeStyle = 'rgba(226,42,52,.82)';
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(0, -80); ctx.lineTo(0, road.length); ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255,74,61,.9)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(-hw - 1.5, road.length); ctx.lineTo(hw + 1.5, road.length); ctx.stroke();
+
+      if (route && route.length > 1) {
+        ctx.strokeStyle = 'rgba(255,74,61,.9)';
+        ctx.lineWidth = 2.4;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(route[0][0], route[0][1]);
+        for (let i = 1; i < route.length; i++) ctx.lineTo(route[i][0], route[i][1]);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = 'rgba(0,0,0,.85)';
+    ctx.lineWidth = S * 0.011;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -S * 0.082);
+    ctx.lineTo(S * 0.055, S * 0.062);
+    ctx.lineTo(0, S * 0.030);
+    ctx.lineTo(-S * 0.055, S * 0.062);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  /* ---- 5. trip clock and mission distance ------------------------------ */
+  const timeEl = $('dhTime');
+  const statusEl = $('dhStatus');
+  const objEl = $('dhObj');
+  const hudEl = $('hud');
+  let tripStart = 0;
+  let mission = null;
+
+  function fmtTrip(ms) {
+    const t = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(t / 60), s = t % 60;
+    return m + ':' + String(s).padStart(2, '0');
+  }
+
+  function tickClock() {
+    const s = stats();
+    const live = hudEl && hudEl.classList.contains('on');
+    if (s && s.started) {
+      if (!tripStart) tripStart = performance.now();
+      if (timeEl) timeEl.textContent = fmtTrip(performance.now() - tripStart);
+    }
+    if (statusEl) {
+      const d = s && typeof s.distance === 'number' ? s.distance : 0;
+      const left = Math.max(0, road.length - d);
+      if (mission) {
+        statusEl.textContent = mission.status != null ? mission.status : Math.round(left) + ' m';
+      } else {
+        statusEl.textContent = left <= 1 ? 'Arrived' : Math.round(left).toLocaleString('en-US') + ' m';
+      }
+      if (objEl && !mission) {
+        objEl.textContent = left <= 1 ? 'Route complete' : 'Reach the end of the route';
+      }
+    }
+    if (live) drawMap();
+    setTimeout(tickClock, 250);
+  }
+  if (timeEl || statusEl || mapCv) tickClock();
+
+  /* ---- 6. API ---------------------------------------------------------- */
+  window.DesertHud = {
+    setMission(m) {
+      mission = m || null;
+      if (m) {
+        if ($('dhJob') && m.job != null) $('dhJob').textContent = m.job;
+        if (objEl && m.objective != null) objEl.textContent = m.objective;
+        if (statusEl && m.status != null) statusEl.textContent = m.status;
+      }
+    },
+    setRoute(points) { route = Array.isArray(points) ? points : null; drawMap(); },
+    setRoad(r) {
+      if (r && r.halfWidth) road.halfWidth = r.halfWidth;
+      if (r && r.length) road.length = r.length;
+      drawMap();
+    },
+    drawMap
+  };
 })();

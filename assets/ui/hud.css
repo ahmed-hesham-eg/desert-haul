@@ -50,13 +50,13 @@
 /* ============================ gauges ==================================== */
 .gauge {
   position: absolute;
-  bottom: calc(var(--dh-edge) + env(safe-area-inset-bottom));
-  width: clamp(76px, 26vh, 118px);
-  height: clamp(76px, 26vh, 118px);
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  width: clamp(84px, 29vh, 128px);
+  height: clamp(84px, 29vh, 128px);
   filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .65));
 }
-#gL { left: calc(env(safe-area-inset-left) + 52vh); }
-#gR { right: calc(env(safe-area-inset-right) + 52vh); }
+#gL { left: calc(env(safe-area-inset-left) + 50vh); }
+#gR { right: calc(env(safe-area-inset-right) + 50vh); }
 
 .gauge svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .g-rim  { fill: rgba(8, 7, 8, .46); stroke: rgba(255, 255, 255, .45); stroke-width: 1.7; }
@@ -76,7 +76,7 @@
      over the top). The individual `rotate` property composes with the inline
      transform, so +90deg lands it correctly. If main.js is ever fixed to the
      225deg origin, delete this line. */
-  /* removed: main.js now uses the 225deg origin, so no compensation is needed */
+  /* removed: main.js now uses the 225deg origin */
 }
 .g-hub { fill: #fff; opacity: .95; }
 .g-hidden { display: none; }
@@ -119,18 +119,18 @@
   bottom: calc(var(--dh-edge) + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  gap: clamp(4px, .9vh, 6px);
+  gap: clamp(2px, .5vh, 3px);
   pointer-events: auto;
 }
 #gearsel button {
-  width: clamp(24px, 6.4vh, 34px);
-  height: clamp(24px, 6.4vh, 34px);
-  border-radius: 6px;
+  width: clamp(18px, 5vh, 24px);
+  height: clamp(16px, 4.4vh, 21px);
+  border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, .28);
   background: rgba(10, 8, 9, .55);
   color: rgba(255, 255, 255, .66);
   font-family: var(--dh-font);
-  font-size: clamp(12px, 2.8vh, 16px);
+  font-size: clamp(9px, 2.2vh, 12px);
   font-weight: 700;
   font-style: italic;
   display: grid;
@@ -144,40 +144,20 @@
   box-shadow: 0 0 14px rgba(255, 255, 255, .35);
 }
 
-/* ============================ top bar =================================== */
-.dh-top {
-  position: absolute;
-  top: calc(var(--dh-edge) + env(safe-area-inset-top));
-  right: calc(var(--dh-edge) + env(safe-area-inset-right));
-  display: flex;
-  gap: clamp(5px, 1.1vh, 8px);
-}
-.dh-rnd {
-  width: clamp(26px, 7.2vh, 40px);
-  height: clamp(26px, 7.2vh, 40px);
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, .28);
-  background: rgba(10, 8, 9, .52);
-  color: rgba(255, 255, 255, .88);
-  display: grid;
-  place-items: center;
-  transition: background .12s ease, border-color .12s ease;
-}
-.dh-rnd svg { width: 58%; height: 58%; fill: none; stroke: currentColor; stroke-width: 1.9;
-              stroke-linecap: round; stroke-linejoin: round; }
-.dh-rnd:active, .dh-rnd.on { background: rgba(51, 209, 122, .30); border-color: rgba(51, 209, 122, .9); color: #fff; }
-
-#track {
+/* ============================ top progress ============================== */
+.dh-progress {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  top: calc(11px + env(safe-area-inset-top));
-  width: min(32vw, 280px);
+  top: calc(7px + env(safe-area-inset-top));
+  width: min(34vw, 300px);
   height: 3px;
   border-radius: 2px;
-  background: rgba(0, 0, 0, .5);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, .10);
+  background: rgba(0, 0, 0, .42);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .12);
+  overflow: hidden;
 }
+#track { width: 100%; height: 100%; }
 #track i {
   display: block;
   height: 100%;
@@ -186,17 +166,76 @@
   background: var(--dh-green);
   box-shadow: 0 0 8px rgba(51, 209, 122, .6);
 }
-#track span {
+
+/* ============================ minimap =================================== */
+.dh-map {
+  position: absolute;
+  left: calc(8px + env(safe-area-inset-left));
+  top: calc(8px + env(safe-area-inset-top));
+  width: clamp(58px, 23vh, 100px);
+  height: clamp(58px, 23vh, 100px);
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(6, 9, 11, .58);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .40), 0 4px 14px rgba(0, 0, 0, .55);
+}
+.dh-map canvas { width: 100%; height: 100%; display: block; }
+.dh-map__n {
+  position: absolute;
+  top: 2px; left: 50%;
+  transform: translateX(-50%);
+  font-size: clamp(6px, 1.2vh, 8px);
+  font-weight: 700;
+  letter-spacing: .1em;
+  color: rgba(255, 255, 255, .6);
+  text-shadow: 0 1px 3px #000;
+}
+
+/* ============================ mission card ============================== */
+.dh-mission {
   position: absolute;
   left: 50%;
-  top: 8px;
   transform: translateX(-50%);
-  font-size: clamp(9px, 1.7vh, 12px);
-  font-weight: 700;
-  letter-spacing: .16em;
-  color: rgba(255, 255, 255, .62);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, .8);
-  white-space: nowrap;
+  bottom: calc(46px + env(safe-area-inset-bottom));
+  width: clamp(206px, 30vw, 252px);
+  display: flex;
+  align-items: stretch;
+  gap: clamp(5px, 1.2vh, 9px);
+  padding: clamp(3px, .8vh, 6px) clamp(6px, 1.3vh, 10px);
+  background: linear-gradient(90deg, rgba(54, 9, 16, .92), rgba(16, 9, 11, .86));
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .12), 0 6px 18px rgba(0, 0, 0, .5);
+  clip-path: polygon(0 0, 100% 0, 98% 100%, 0 100%);
+}
+.dh-mission__flag {
+  flex: 0 0 auto;
+  width: 3px;
+  border-radius: 1px;
+  background: var(--dh-red);
+  box-shadow: 0 0 8px rgba(230, 59, 52, .7);
+}
+.dh-mission__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.dh-mission__row { display: flex; align-items: baseline; gap: 6px; }
+.dh-mission__row b {
+  flex: 1; min-width: 0;
+  font-size: clamp(9px, 2.0vh, 12px);
+  font-weight: 700; font-style: italic; letter-spacing: .04em;
+  text-transform: uppercase; color: #fff;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dh-mission__row em {
+  flex: 0 0 auto; font-style: normal;
+  font-size: clamp(8px, 1.8vh, 11px); font-weight: 700;
+  font-variant-numeric: tabular-nums; color: #ffd7a8;
+}
+.dh-mission__row--sub span {
+  flex: 1; min-width: 0;
+  font-size: clamp(7px, 1.5vh, 9.5px); color: rgba(255, 255, 255, .66);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dh-mission__row--sub i {
+  flex: 0 0 auto; font-style: normal;
+  font-size: clamp(7px, 1.5vh, 9.5px); font-weight: 700;
+  font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .82);
 }
 
 /* ============================ controls ================================== */

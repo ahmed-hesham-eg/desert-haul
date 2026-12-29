@@ -111,6 +111,7 @@ const QP = new URLSearchParams(location.search);
 if (QP.get('cab')) window.__CAB_URL = QP.get('cab');
 if (QP.get('hide')) window.__CAB_HIDE = QP.get('hide');
 if (QP.get('full')) window.__CAB_FULL = true;
+const DEBUG = !!QP.get('debug');
 if (QP.get('wheel')) window.__CAB_WHEEL = QP.get('wheel');
 if (QP.get('eyey')) window.__CAB_EYE = { x: +QP.get('eyex'), y: +QP.get('eyey'), z: +QP.get('eyez'), tx: +QP.get('tx'), ty: +QP.get('ty'), tz: +QP.get('tz') };
 if (QP.get('cabs')) window.__CAB_FIT = { scale: +QP.get('cabs'), x: +(QP.get('cabx') || 0), y: +(QP.get('cabyy') || 1.176), z: +(QP.get('cabz') || 7.10), ry: +(QP.get('cabry') || Math.PI) };
@@ -183,6 +184,7 @@ let last = performance.now();
 let fpsEMA = 60;
 const FIXED_DT = 1 / 60;
 let simAcc = 0;
+let dbgT = 0;
 let scaleCheckT = 0;
 let slowCount = 0;
 const hud = { spd: $('spd'), rpmval: $('rpmval'), needleSpd: $('needleSpd'), needleRpm: $('needleRpm'),
@@ -249,6 +251,17 @@ function frame(now) {
 
   renderer.render(scene, camera);
 
+  if (DEBUG && started && truck) {
+    dbgT += dtRaw;
+    if (dbgT >= 1) {
+      dbgT = 0;
+      const hinge = (truck.hinge || 0) * 57.3;
+      console.log('[dbg] spd ' + (truck.speed * 3.6).toFixed(1) + ' km/h | rpm ' + Math.round(truck.rpm) +
+        ' | gear ' + (input.dir === 0 ? 'N' : (input.dir < 0 ? 'R' + truck.gear : 'D' + truck.gear)) +
+        ' | steer in ' + (input.steer || 0).toFixed(3) + ' | wheel ' + (truck.steer * 57.3).toFixed(1) + ' deg of ' +
+        ((truck.steerLock || 0) * 57.3).toFixed(1) + ' | yaw ' + (truck.yaw * 57.3).toFixed(1) + ' deg | hinge ' + hinge.toFixed(1) + ' deg');
+    }
+  }
   hudT += dt;
   if (hudT > 0.1 && truck) {
     hudT = 0;
