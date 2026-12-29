@@ -13,6 +13,7 @@ const WHEEL_R = 0.52;
 const WHEELBASE = 5.45;
 const TRAILER_LEN = 7.4;
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
+const PUSH_GAIN = 0.55;                 // rad/s of yaw the trailer can pull back at full hinge
 const GEARS = [7.0, 4.4, 3.0, 2.2, 1.6, 1.2];
 const FINAL = 4.3;
 const DRIVE_TOP = 25.0;        // m/s, governor
@@ -100,6 +101,7 @@ export class Truck {
     this.gear = 1;
     this.shiftT = 0;
     this.trailerYaw = 0;
+    this.trailerYawRate = 0;
     this.roll = 0; this.pitch = 0; this.bob = 0;
     this.wheelSpin = 0;
     this.distance = 0;
@@ -365,7 +367,7 @@ export class Truck {
   reset() {
     this.pos.set(0, 0, 6);
     this.yaw = 0; this.speed = 0; this.steer = 0; this.gear = 1;
-    this.trailerYaw = 0; this.distance = 0; this.roll = 0; this.pitch = 0;
+    this.trailerYaw = 0; this.trailerYawRate = 0; this.distance = 0; this.roll = 0; this.pitch = 0;
     this.rpm = IDLE_RPM; this.shiftT = 0;
   }
 
@@ -495,13 +497,27 @@ export class Truck {
     this.pos.z += Math.cos(this.yaw) * this.speed * h;
     this.distance = Math.max(0, this.pos.z);
 
-    // --- trailer ---
-    const dYaw = (this.speed / TRAILER_LEN) * Math.sin(this.yaw - this.trailerYaw);
-    this.trailerYaw += dYaw * h;
-    if (Math.abs(this.speed) < 0.05) this.trailerYaw += (this.yaw - this.trailerYaw) * Math.min(1, h * 3);
-    // the fifth wheel has real travel: past ~85 deg the trailer would be through the cab
+    // --- trailer as a second body at the fifth wheel ---
+    // It has inertia of its own, so its heading lags the hitch geometry instead of
+    // snapping to it, and the force it needs in order to turn is fed back into the
+    // tractor through the hinge.
     const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-    const hinge = THREE.MathUtils.clamp(wrapPi(this.trailerYaw - this.yaw), -MAX_HINGE, MAX_HINGE);
+    const hitchAngle = wrapPi(this.yaw - this.trailerYaw);
+    const wanted = (this.speed / TRAILER_LEN) * Math.sin(hitchAngle);
+    // a heavier load answers the hitch more slowly: 0.30 s empty, 0.75 s fully laden
+    const tau = 0.30 + 0.45 * THREE.MathUtils.clamp(this.mass / MASS_LOADED, 0, 1);
+    this.trailerYawRate += (wanted - this.trailerYawRate) * Math.min(1, h / tau);
+    this.trailerYaw += this.trailerYawRate * h;
+    if (Math.abs(this.speed) < 0.05) {
+      this.trailerYaw += (this.yaw - this.trailerYaw) * Math.min(1, h * 3);
+      this.trailerYawRate = 0;
+    }
+    // the trailer resists being swung: the hinge pulls the tractor back towards straight
+    let hinge = THREE.MathUtils.clamp(wrapPi(this.trailerYaw - this.yaw), -MAX_HINGE, MAX_HINGE);
+    const push = Math.min(1, Math.abs(hinge) / 0.35) * Math.min(1, Math.abs(this.speed) / 10);
+    this.yaw += Math.sign(hinge) * push * PUSH_GAIN * h;
+    // the fifth wheel has real travel: past ~85 deg the trailer would be through the cab
+    hinge = THREE.MathUtils.clamp(wrapPi(this.trailerYaw - this.yaw), -MAX_HINGE, MAX_HINGE);
     this.trailerYaw = this.yaw + hinge;
     this.hinge = hinge;
 
