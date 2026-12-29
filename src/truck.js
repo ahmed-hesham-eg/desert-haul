@@ -13,6 +13,9 @@ const TRAILER_LEN = 7.4;
 const GEARS = [5.6, 3.5, 2.4, 1.75, 1.3, 1.0];
 const FINAL = 4.3;
 const DRIVE_TOP = 25.0;        // m/s, governor
+const REV_TOP = 4.5;          // m/s in reverse
+const IDLE_RPM = 700;
+const MAX_RPM = 2100;
 const BRAKE_DECEL = 3.1;       // m/s^2 at full pedal
 
 function torqueAt(rpm) {
@@ -52,7 +55,7 @@ export class Truck {
     this.yaw = 0;
     this.speed = 0;
     this.steer = 0;
-    this.rpm = 600;
+    this.rpm = IDLE_RPM;
     this.gear = 1;
     this.shiftT = 0;
     this.trailerYaw = 0;
@@ -171,6 +174,12 @@ export class Truck {
           o.material.emissive.setRGB(0.08, 0.08, 0.09);
         }
       });
+      if (typeof window !== 'undefined' && window.__CAB_HIDE) {
+        for (const n of String(window.__CAB_HIDE).split(',')) {
+          const o = root.getObjectByName(n.trim());
+          if (o) o.visible = false;
+        }
+      }
       const box = new THREE.Box3().setFromObject(root);
       const size = box.getSize(new THREE.Vector3());
       const centre = box.getCenter(new THREE.Vector3());
@@ -182,7 +191,8 @@ export class Truck {
       holder.scale.setScalar(fit.scale);
       holder.position.set(fit.x, fit.y, fit.z);
       holder.rotation.y = fit.ry;
-      holder.visible = false;
+      const fullBody = !!(typeof window !== 'undefined' && window.__CAB_FULL);
+      holder.visible = fullBody;
       // close the cab over the windscreen: roof plate, header and pillars
       const addPart = (mat, w, h, d, x, y, z) => {
         const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -191,6 +201,7 @@ export class Truck {
         holder.add(m);
         return m;
       };
+      if (!fullBody) {
       addPart(matGrey, 2.34, 0.035, 2.00, 0, 1.815, -0.12);       // roof / headliner
       addPart(matDark, 2.34, 0.11, 0.16, 0, 1.735, 1.00);         // header over the screen
       addPart(matDark, 0.11, 0.95, 0.14, 1.07, 1.34, 1.00);       // left A-pillar
@@ -203,11 +214,56 @@ export class Truck {
       const cabLight2 = new THREE.PointLight(0xffd7b0, 0.18, 3.6, 2);
       cabLight2.position.set(0.49, 1.05, 0.55);
       holder.add(cabLight2);
-      model.add(holder);
-      const wheelNode = root.getObjectByName('truck-cabin-interior_steering_wheel') || root.getObjectByName('steering_wheel') || new THREE.Object3D();
+      }
+      if (fullBody) {
+        // Stage B: the whole truck body rolls and pitches with the cab pivot
+        cabPivot.add(holder);
+      } else {
+        model.add(holder);
+      }
+      if (fullBody) {
+        // Stage B: find the wheels by shape (low, cylindrical, thin across the axle)
+        model.updateMatrixWorld(true);
+        holder.updateMatrixWorld(true);
+        const hb = new THREE.Box3().setFromObject(holder);
+        const groundY = hb.min.y;
+        const midZ = (hb.min.z + hb.max.z) / 2;
+        const cands = [];
+        holder.traverse((o) => {
+          if (!o.isMesh) return;
+          const b = new THREE.Box3().setFromObject(o);
+          const sz = b.getSize(new THREE.Vector3());
+          const c = b.getCenter(new THREE.Vector3());
+          const cyl = sz.x < 0.8 && sz.y > 0.30 && sz.y < 1.20 && Math.abs(sz.y - sz.z) < 0.40;
+          if (cyl && c.y < groundY + 0.80) cands.push({ o, b, sz, c });
+        });
+        const clusters = [];
+        for (const cd of cands) {
+          const side = cd.c.x >= 0 ? 1 : -1;
+          let cl = clusters.find((k) => k.side === side && Math.abs(k.z - cd.c.z) < 0.5);
+          if (!cl) { cl = { side, z: cd.c.z, items: [] }; clusters.push(cl); }
+          cl.items.push(cd);
+        }
+        this.scaniaWheels = [];
+        for (const cl of clusters) {
+          const big = cl.items.reduce((a, b) => (b.sz.y > a.sz.y ? b : a));
+          const r = big.sz.y / 2;
+          const centreM = model.worldToLocal(big.c.clone());
+          const pivot = new THREE.Group();
+          pivot.rotation.order = 'YXZ';
+          pivot.position.copy(centreM);
+          model.add(pivot);
+          pivot.updateMatrixWorld(true);
+          for (const it of cl.items) pivot.attach(it.o);
+          this.scaniaWheels.push({ pivot, r, steer: cl.z > midZ });
+        }
+        console.log('SCANIA wheels ' + JSON.stringify(this.scaniaWheels.map((w) => ({ r: +w.r.toFixed(3), steer: w.steer, n: w.pivot.children.length }))));
+      }
+      const wheelNode = root.getObjectByName('truck-cabin-interior_steering_wheel') || root.getObjectByName('steering_wheel')
+        || (window.__CAB_WHEEL && root.getObjectByName(window.__CAB_WHEEL)) || new THREE.Object3D();
       wheelNode.rotation.order = 'YXZ';
       cab = { group: holder, wheel: wheelNode, rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
-        glb: true, bbox: { size: size.toArray(), centre: centre.toArray() } };
+        glb: true, full: fullBody, bbox: { size: size.toArray(), centre: centre.toArray() } };
       // live needles sitting on the painted dial faces
       const mkNeedle = (x, y, z, col) => {
         const g = new THREE.Group();
@@ -260,7 +316,7 @@ export class Truck {
     this.pos.set(0, 0, 6);
     this.yaw = 0; this.speed = 0; this.steer = 0; this.gear = 1;
     this.trailerYaw = 0; this.distance = 0; this.roll = 0; this.pitch = 0;
-    this.rpm = 600; this.shiftT = 0;
+    this.rpm = IDLE_RPM; this.shiftT = 0;
   }
 
   update(dt, input) {
@@ -287,6 +343,12 @@ export class Truck {
       if (w.steer) w.node.rotation.y = -this.steer;
       w.mesh.rotation.x = -this.wheelSpin;
     }
+    if (this.scaniaWheels) {
+      for (const w of this.scaniaWheels) {
+        if (w.steer) w.pivot.rotation.y = -this.steer * 0.62;
+        w.pivot.rotation.x = -this.wheelSpin * (WHEEL_R / w.r);
+      }
+    }
   }
 
   step(h, input) {
@@ -294,44 +356,44 @@ export class Truck {
     const brake = input.brake;
     const dir = input.dir === undefined ? 1 : input.dir;
 
-    // --- gearbox ---
+    // --- gearbox: dir 1 = D, 0 = N, -1 = R ---
+    const inGear = dir !== 0;
     if (this.shiftT > 0) this.shiftT -= h;
-    const wheelRpm = (Math.abs(this.speed) / (2 * Math.PI * WHEEL_R)) * 60;
     const ratio = GEARS[this.gear - 1] * FINAL;
-    let rpm = wheelRpm * ratio;
-    if (this.shiftT > 0) rpm = Math.max(rpm, 900);
-    this.rpm = THREE.MathUtils.clamp(rpm, 600, 2100);
+    const wheelRpm = (Math.abs(this.speed) / (2 * Math.PI * WHEEL_R)) * 60;
+    const coupled = inGear && Math.abs(this.speed) > 0.55;
+    let target = coupled ? wheelRpm * ratio : IDLE_RPM + throttle * (MAX_RPM - IDLE_RPM) * 0.8;
+    if (this.shiftT > 0) target = Math.max(target, 1000);
+    target = THREE.MathUtils.clamp(target, IDLE_RPM, MAX_RPM);
+    const rise = target > this.rpm ? 5.0 : 3.0;
+    this.rpm += (target - this.rpm) * Math.min(1, h * rise);
 
-    if (this.shiftT <= 0) {
-      if (this.rpm > 1780 && this.gear < GEARS.length) { this.gear++; this.shiftT = 0.55; }
-      else if (this.rpm < 1000 && this.gear > 1) { this.gear--; this.shiftT = 0.45; }
+    if (!inGear || dir < 0) this.gear = 1;
+    if (this.shiftT <= 0 && inGear && coupled) {
+      if (this.rpm > 1750 && this.gear < GEARS.length) { this.gear++; this.shiftT = 0.5; }
+      else if (this.rpm < 1020 && this.gear > 1) { this.gear--; this.shiftT = 0.4; }
     }
 
     // --- longitudinal ---
-    const gearRatio = GEARS[this.gear - 1] * FINAL;
     let drive = 0;
-    if (this.shiftT <= 0 && throttle > 0 && dir !== 0) {
+    if (this.shiftT <= 0 && throttle > 0.01 && inGear) {
       const torque = torqueAt(this.rpm) * throttle;
-      if (dir < 0) {
-        drive = -(torque * GEARS[0] * FINAL * 1.35 * 0.92) / WHEEL_R;
-        if (this.speed < -3.4) drive = 0;
-      } else {
-        drive = (torque * gearRatio * 0.92) / WHEEL_R;
-        if (this.speed > DRIVE_TOP) drive = 0;
-      }
+      const gr = dir > 0 ? GEARS[this.gear - 1] * FINAL : GEARS[0] * FINAL * 1.25;
+      drive = (torque * gr * 0.92) / WHEEL_R * (dir > 0 ? 1 : -1);
     }
     const drag = 0.5 * 1.2 * 0.62 * 8.9 * this.speed * Math.abs(this.speed);
     const rollRes = (this.offroad ? 0.032 : 0.0072) * MASS * G * Math.sign(this.speed);
-    const engineBrake = throttle < 0.02 && Math.abs(this.speed) > 0.2 ? 0.055 * MASS * G : 0;
-    const brakeForce = brake * BRAKE_DECEL * MASS;
+    const engineBrake = inGear && throttle < 0.02 && Math.abs(this.speed) > 0.4 ? 0.045 * MASS * G * Math.sign(this.speed) : 0;
+    const brakeForce = brake * BRAKE_DECEL * MASS * Math.sign(this.speed);
+    // neutral holds the truck at rest once it is nearly stopped, like a park brake
+    const hold = (!inGear && Math.abs(this.speed) < 1.6) ? 0.10 * MASS * G * Math.sign(this.speed) : 0;
 
-    let net = drive - drag - rollRes - engineBrake - Math.sign(this.speed) * brakeForce;
+    let net = drive - drag - rollRes - engineBrake - brakeForce - hold;
     const accel = net / MASS;
     const prev = this.speed;
     this.speed += accel * h;
-    if (prev !== 0 && Math.sign(this.speed) !== Math.sign(prev) && brake > 0) this.speed = 0;
-    if (this.speed < 0) this.speed = 0;
-    if (this.speed > DRIVE_TOP) this.speed = DRIVE_TOP;
+    if (prev !== 0 && Math.sign(this.speed) !== Math.sign(prev) && (brake > 0 || !inGear || Math.abs(drive) < 1)) this.speed = 0;
+    this.speed = THREE.MathUtils.clamp(this.speed, -REV_TOP, DRIVE_TOP);
     this.accel = (this.speed - prev) / h;
     this.dbg = { drive: Math.round(drive), drag: Math.round(drag), roll: Math.round(rollRes),
       eb: Math.round(engineBrake), bf: Math.round(brakeForce), acc: +accel.toFixed(3), h: +h.toFixed(4),
@@ -340,7 +402,7 @@ export class Truck {
     // --- steering ---
     const sp = Math.abs(this.speed);
     const maxSteer = THREE.MathUtils.lerp(0.62, 0.075, THREE.MathUtils.clamp(sp / 26, 0, 1));
-    const target = input.steer * maxSteer;
+    const steerTarget = input.steer * maxSteer;
     const rate = 2.2 - 1.2 * THREE.MathUtils.clamp(sp / 26, 0, 1);
     this.steer += THREE.MathUtils.clamp(target - this.steer, -rate * h, rate * h);
 

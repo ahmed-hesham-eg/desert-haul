@@ -122,7 +122,7 @@ export function createInput(root) {
 export function createAudio() {
   let ctx = null, master = null;
   const buffers = {};
-  let engine = null, engineGain = null, tyre = null, tyreGain = null;
+  let engine = null, engineGain = null, tyre = null, tyreGain = null, pull = null, bodyF = null;
   let started = false, muted = false;
 
   async function start() {
@@ -142,7 +142,7 @@ export function createAudio() {
     };
     try {
       await Promise.all([
-        load('idle', './assets/idle.ogg'),
+        load('engine', './assets/engine.ogg'),
         load('tyre', './assets/tyre.ogg'),
         load('air', './assets/air.ogg'),
       ]);
@@ -150,41 +150,45 @@ export function createAudio() {
       return;
     }
 
-    engine = ctx.createBufferSource();
-    engine.buffer = buffers.idle;
-    engine.loop = true;
-    engineGain = ctx.createGain();
-    engineGain.gain.value = 0;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 1100;
-    lp.Q.value = 0.6;
-    engine.connect(lp).connect(engineGain).connect(master);
-    engine.start();
+    // one real heavy-vehicle diesel loop, used twice: a body layer and a load layer
+    const mkLoop = (buf, type, freq, q, gain, offset) => {
+      const s = ctx.createBufferSource();
+      s.buffer = buf;
+      s.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = freq;
+      f.Q.value = q;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      s.connect(f).connect(g).connect(master);
+      s.start(0, offset || 0);
+      return { s, f, g };
+    };
+    const body = mkLoop(buffers.engine, 'lowpass', 900, 0.7, 0, 0);
+    const pull_ = mkLoop(buffers.engine, 'bandpass', 240, 1.1, 0, 1.7);
+    const tyreL = mkLoop(buffers.tyre, 'bandpass', 700, 0.5, 0, 0);
+    engine = body.s; engineGain = body.g; bodyF = body.f; pull = pull_; tyre = tyreL;
 
-    tyre = ctx.createBufferSource();
-    tyre.buffer = buffers.tyre;
-    tyre.loop = true;
-    tyreGain = ctx.createGain();
-    tyreGain.gain.value = 0;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 700;
-    bp.Q.value = 0.5;
-    tyre.connect(bp).connect(tyreGain).connect(master);
-    tyre.start();
-
-    master.gain.setTargetAtTime(muted ? 0 : 0.42, ctx.currentTime, 0.9);
+    master.gain.setTargetAtTime(muted ? 0 : 0.26, ctx.currentTime, 0.9);
   }
 
   function update(rpm, load, speed) {
     if (!ctx || !engine) return;
     const t = ctx.currentTime;
-    engine.playbackRate.setTargetAtTime(0.74 + (rpm / 2100) * 0.75, t, 0.14);
-    engineGain.gain.setTargetAtTime(0.34 + load * 0.36, t, 0.16);
-    const sp = Math.min(1, speed / 26);
-    tyre.playbackRate.setTargetAtTime(0.8 + sp * 0.55, t, 0.25);
-    tyreGain.gain.setTargetAtTime(sp * 0.42, t, 0.3);
+    const r = Math.min(1, Math.max(0, (rpm - 500) / 1700));
+    engine.playbackRate.setTargetAtTime(0.66 + r * 0.94, t, 0.10);
+    engineGain.gain.setTargetAtTime(0.20 + r * 0.15 + load * 0.10, t, 0.12);
+    if (bodyF) bodyF.frequency.setTargetAtTime(560 + r * 1500, t, 0.15);
+    if (pull) {
+      pull.s.playbackRate.setTargetAtTime(0.58 + r * 1.08, t, 0.10);
+      pull.g.gain.setTargetAtTime(0.015 + load * 0.24, t, 0.12);
+    }
+    if (tyre) {
+      const sp = Math.min(1, speed / 26);
+      tyre.s.playbackRate.setTargetAtTime(0.8 + sp * 0.55, t, 0.25);
+      tyre.g.gain.setTargetAtTime(sp * 0.40, t, 0.3);
+    }
   }
 
   function airBrake() {

@@ -109,6 +109,9 @@ let orbYaw = Math.PI, orbPitch = 0.30, orbDist = 21;
 const tmpQ = new THREE.Quaternion();
 const QP = new URLSearchParams(location.search);
 if (QP.get('cab')) window.__CAB_URL = QP.get('cab');
+if (QP.get('hide')) window.__CAB_HIDE = QP.get('hide');
+if (QP.get('full')) window.__CAB_FULL = true;
+if (QP.get('wheel')) window.__CAB_WHEEL = QP.get('wheel');
 if (QP.get('eyey')) window.__CAB_EYE = { x: +QP.get('eyex'), y: +QP.get('eyey'), z: +QP.get('eyez'), tx: +QP.get('tx'), ty: +QP.get('ty'), tz: +QP.get('tz') };
 if (QP.get('cabs')) window.__CAB_FIT = { scale: +QP.get('cabs'), x: +(QP.get('cabx') || 0), y: +(QP.get('cabyy') || 1.176), z: +(QP.get('cabz') || 7.10), ry: +(QP.get('cabry') || Math.PI) };
 
@@ -244,7 +247,7 @@ function frame(now) {
     hudT = 0;
     const kmh = Math.abs(truck.speed) * 3.6;
     hud.spd.textContent = Math.round(kmh);
-    hud.rpmval.textContent = Math.round(truck.rpm / 10);
+    hud.rpmval.textContent = Math.round(truck.rpm);
     hud.needleSpd.style.transform = 'rotate(' + (135 + (kmh / 120) * 270) + 'deg)';
     hud.needleRpm.style.transform = 'rotate(' + (135 + (Math.min(truck.rpm, 2100) / 2100) * 270) + 'deg)';
     const d = Math.min(ROAD_LEN, Math.round(truck.distance));
@@ -264,6 +267,7 @@ function frame(now) {
 }
 renderer.setAnimationLoop(frame);
 window.__scene = scene; window.__camera = camera; window.__THREE = THREE;
+setTimeout(() => { window.__truck = truck; }, 300);
 
 window.__setCam = (px, py, pz, lx, ly, lz) => {
   window.__FREEZE = true;
@@ -304,8 +308,9 @@ function setCam(mode) {
 function applyCabVisibility() {
   if (!truck) return;
   const inside = camMode === 'cockpit';
-  if (truck.cab) truck.cab.group.visible = inside;
-  for (const n of truck.cabBody || []) n.visible = !inside;
+  const full = !!(truck.cab && truck.cab.full);
+  if (truck.cab) truck.cab.group.visible = full ? true : inside;
+  for (const n of truck.cabBody || []) n.visible = full ? false : !inside;
 }
 document.querySelectorAll('#panel [data-cam]').forEach((b) => {
   b.addEventListener('click', () => setCam(b.dataset.cam));
