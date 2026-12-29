@@ -18,13 +18,18 @@ const PUSH_GAIN = 0.55;                 // rad/s of yaw the trailer can pull bac
 // lands at 1,469 rpm instead of the 1,600 redline; first gear is unchanged, so
 // launch and 0-60 are unchanged. Steps are all 1.52-1.53, so an upshift at 1,750
 // lands near 1,150 rpm and nothing hunts.
-const GEARS = [7.00, 4.60, 3.02, 1.98, 1.30, 0.855, 0.558];
+const GEARS = [7.00, 4.60, 3.02, 1.98, 1.30, 0.855, 0.60];
 const FINAL = 4.3;
 const DRIVE_TOP = 33.333;      // m/s, governor = 120 km/h (the speedo's full scale)
 const REV_TOP = 4.5;          // m/s in reverse
 const IDLE_RPM = 700;
 const MAX_RPM = 2100;
 const BRAKE_DECEL = 3.1;       // m/s^2 at full pedal
+const BODY_HALF_W = 1.28;      // 2.56 m across, mirrors excluded
+const TRACTOR_FRONT = 2.55;    // metres ahead of the reference point
+const TRACTOR_REAR = 3.30;
+const TRAILER_LEN_B = 7.35;    // hinge to trailer tail
+const HITCH_BACK = 2.20;       // reference point to the fifth wheel
 
 // ---- the model seam ---------------------------------------------------------
 // Everything the simulation needs from a truck model, in one place. Swapping to
@@ -368,6 +373,12 @@ export class Truck {
     return this;
   }
 
+  // Guardrail collision: four barriers, each a line at a fixed x over a z span.
+  // Every fixed step tests the eight corners of the rig against them. Because the
+  // test is on the position after the step, a truck moving 0.55 m per step at
+  // 120 km/h cannot tunnel: a corner past the rail is always pushed back to it.
+  setBarriers(list) { this.barriers = Array.isArray(list) ? list : []; }
+
   reset() {
     this.pos.set(0, 0, 6);
     this.yaw = 0; this.speed = 0; this.steer = 0; this.gear = 1;
@@ -407,6 +418,45 @@ export class Truck {
         w.pivot.rotation.x = -this.wheelSpin * (WHEEL_R / w.r);
       }
     }
+  }
+
+  collideBarriers(h) {
+    const list = this.barriers;
+    if (!list || !list.length) return;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const rx = fz, rz = -fx;
+    const tfx = Math.sin(this.trailerYaw), tfz = Math.cos(this.trailerYaw);
+    const trx = tfz, trz = -tfx;
+    const hx = this.pos.x - fx * HITCH_BACK, hz = this.pos.z - fz * HITCH_BACK;
+    const pts = [
+      [this.pos.x + fx * TRACTOR_FRONT + rx * BODY_HALF_W, this.pos.z + fz * TRACTOR_FRONT + rz * BODY_HALF_W],
+      [this.pos.x + fx * TRACTOR_FRONT - rx * BODY_HALF_W, this.pos.z + fz * TRACTOR_FRONT - rz * BODY_HALF_W],
+      [this.pos.x - fx * TRACTOR_REAR + rx * BODY_HALF_W, this.pos.z - fz * TRACTOR_REAR + rz * BODY_HALF_W],
+      [this.pos.x - fx * TRACTOR_REAR - rx * BODY_HALF_W, this.pos.z - fz * TRACTOR_REAR - rz * BODY_HALF_W],
+      [hx - tfx * TRAILER_LEN_B + trx * BODY_HALF_W, hz - tfz * TRAILER_LEN_B + trz * BODY_HALF_W],
+      [hx - tfx * TRAILER_LEN_B - trx * BODY_HALF_W, hz - tfz * TRAILER_LEN_B - trz * BODY_HALF_W],
+      [hx + trx * BODY_HALF_W, hz + trz * BODY_HALF_W],
+      [hx - trx * BODY_HALF_W, hz - trz * BODY_HALF_W],
+    ];
+    let push = 0, side = 0, hits = 0;
+    for (const b of list) {
+      for (const p of pts) {
+        if (p[1] < b.from || p[1] > b.to) continue;
+        const over = (b.side > 0) ? (p[0] - b.x) : (b.x - p[0]);
+        if (over > push) { push = over; side = b.side; hits++; }
+      }
+    }
+    this.barrierHits = hits;
+    if (!push) { this.barrierContact = false; return; }
+    this.pos.x -= side * push;
+    // scrape, not a wall: the energy lost is the part of the velocity going INTO the
+    // rail, so a 5 degree touch slides along at nearly full speed and a 45 degree hit
+    // is a crash. Damping on a flat rate made every contact a stop sign.
+    const inc = Math.abs(Math.sin(this.yaw));
+    this.yaw *= Math.max(0, 1 - Math.min(1, h * (0.5 + inc * 10)));
+    this.trailerYaw -= (this.trailerYaw - this.yaw) * Math.min(1, h * 4);
+    this.speed *= Math.max(0, 1 - h * (0.02 + inc * inc * 4.0));
+    this.barrierContact = true;
   }
 
   step(h, input) {
@@ -504,6 +554,7 @@ export class Truck {
     // --- position ---
     this.pos.x += Math.sin(this.yaw) * this.speed * h;
     this.pos.z += Math.cos(this.yaw) * this.speed * h;
+    this.collideBarriers(h);
     this.distance = Math.max(0, this.pos.z);
 
     // --- trailer as a second body at the fifth wheel ---

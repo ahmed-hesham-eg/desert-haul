@@ -681,7 +681,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   const vergeMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     map: sandD, normalMap: sandN, roughnessMap: sandR,
-    roughness: 1, metalness: 0, color: 0x9c8b6d, envMapIntensity: 0.15,
+    roughness: 1, metalness: 0, color: 0xffffff, envMapIntensity: 0.15,
   });
   {
     const vw = SHOULDER_W * 1.7;
@@ -694,18 +694,26 @@ export async function buildWorld(scene, renderer, onProgress) {
     {
       const pos = vg.attributes.position;
       const col = new Float32Array(pos.count * 3);
-      const cIn = new THREE.Color(0x9a8768), cMid = new THREE.Color(0xc0ad8c), cOut = new THREE.Color(0xdccaa6), cTmp = new THREE.Color();
+      // gravel shoulder: a mid tone at the asphalt, sand at the outer edge, with the
+      // boundary ragged in COLOUR (two noise terms) and per-vertex tone inside the band
+      const cIn = new THREE.Color(0xb5a184), cMid = new THREE.Color(0xcbb99a), cSand = new THREE.Color(0xdccaa6), cTmp = new THREE.Color();
       for (let i = 0; i < pos.count; i++) {
-        const zz = pos.getZ(i);
-        const d = Math.abs(pos.getX(i));
+        const xx = pos.getX(i), zz = pos.getZ(i);
+        const d = Math.abs(xx);
         const w = SHOULDER_W * 1.7;
         const tt = Math.min(1, Math.max(0, (d - ROAD_W / 2) / w));
+        const rag = Math.sin(zz * 0.9) * 0.35 + Math.sin(zz * 2.7 + 1.3) * 0.2;
         if (tt > 0.72) {
-          const rag = Math.sin(zz * 0.9) * 0.35 + Math.sin(zz * 2.7 + 1.3) * 0.2;
-          pos.setX(i, Math.sign(pos.getX(i)) * (d + rag * w * 0.22));
+          pos.setX(i, Math.sign(xx) * (d + rag * w * 0.22));
         }
-        cTmp.copy(cIn).lerp(cMid, Math.min(1, tt / 0.55));
-        if (tt > 0.55) cTmp.lerp(cOut, (tt - 0.55) / 0.45);
+        cTmp.copy(cIn).lerp(cMid, Math.min(1, tt / 0.5));
+        // ragged colour boundary: the gravel does not stop on a line
+        const edge = (tt - (0.52 + rag * 0.18)) / 0.3;
+        if (edge > 0) cTmp.lerp(cSand, Math.min(1, edge));
+        // tone noise inside the band so it is not one flat colour
+        const n1 = Math.sin(xx * 2.9 + zz * 2.1) * Math.cos(zz * 1.7 - xx * 1.3);
+        const n2 = Math.sin(zz * 0.41 + xx * 0.27) * Math.cos(zz * 0.13);
+        cTmp.multiplyScalar(1 + n1 * 0.07 + n2 * 0.09);
         col[i * 3] = cTmp.r; col[i * 3 + 1] = cTmp.g; col[i * 3 + 2] = cTmp.b;
       }
       vg.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -886,6 +894,9 @@ export async function buildWorld(scene, renderer, onProgress) {
   }
 
   // ---- guardrail runs: W-beam on posts ------------------------------------
+  // the runs are exported so the truck can collide with them: four barriers, not
+  // one per post and not one per rock.
+  const barriers = [];
   {
     const railGeo = new THREE.BoxGeometry(0.07, 0.34, 8.1);
     railGeo.translate(0, 0.68, 0);
@@ -900,6 +911,9 @@ export async function buildWorld(scene, renderer, onProgress) {
       { side: -1, from: 60, to: 860 },
       { side: -1, from: 940, to: 1900 },
     ];
+    for (const r of runs) {
+      barriers.push({ x: r.side * (ROAD_W / 2 + 1.15), from: r.from, to: r.to, side: r.side });
+    }
     let total = 0;
     for (const r of runs) total += Math.floor((r.to - r.from) / 8) + 1;
     const rails = new THREE.InstancedMesh(railGeo, railMat, total);
@@ -958,7 +972,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     for (let i = 0; i < nPole - 1; i++) {
       const z0 = poleZ[i], z1 = poleZ[i + 1];
       const h0 = 8.62 * poleS[i], h1 = 8.62 * poleS[i + 1];
-      for (const off of [-0.95, 0, 0.95]) {
+      for (const off of [-0.8, 0.8]) {
         const segs = 6;
         for (let k = 0; k < segs; k++) {
           const t0 = k / segs, t1 = (k + 1) / segs;
@@ -969,7 +983,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     }
     const wireGeo = new THREE.BufferGeometry();
     wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(wirePts, 3));
-    group.add(new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: 0x2a241d, transparent: true, opacity: 0.7 })));
+    group.add(new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: 0x4a4239, transparent: true, opacity: 0.5, fog: true })));
   }
 
   // ---- lattice transmission pylons, further out on the far side -----------
@@ -1026,7 +1040,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     for (let i = 0; i < N - 1; i++) {
       const z0 = pylonZ[i], z1 = pylonZ[i + 1];
       const span = z1 - z0;
-      for (const [off, y] of [[-4.4, 22.2], [4.4, 22.2], [-3.3, 25.5], [3.3, 25.5], [-2.1, 28.7], [2.1, 28.7]]) {
+      for (const [off, y] of [[-3.9, 22.4], [3.9, 22.4], [0, 28.9]]) {
         const segs = 8;
         for (let k = 0; k < segs; k++) {
           const a0 = k / segs, a1 = (k + 1) / segs;
@@ -1037,7 +1051,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x3a352d, transparent: true, opacity: 0.55 })));
+    group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x4d4740, transparent: true, opacity: 0.42, fog: true })));
   }
   step();
 
@@ -1209,6 +1223,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   return {
     sun, sunDir, horizon: HAZE,
     road: { segments: ROAD_SEGMENTS, width: roadWidth, centre },
+    barriers,
     update(truckPos, camPos) {
       sunWorld.copy(truckPos).addScaledVector(sunDir, 130);
       sun.position.copy(sunWorld);
