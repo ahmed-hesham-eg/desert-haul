@@ -14,7 +14,7 @@ const WHEELBASE = 5.45;
 const TRAILER_LEN = 7.4;
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
 const PUSH_GAIN = 0.55;                 // rad/s of yaw the trailer can pull back at full hinge
-const GEARS = [7.0, 4.4, 3.0, 2.2, 1.6, 1.2];
+const GEARS = [7.0, 4.4, 3.0, 2.2, 1.6, 0.85];
 const FINAL = 4.3;
 const DRIVE_TOP = 25.0;        // m/s, governor
 const REV_TOP = 4.5;          // m/s in reverse
@@ -424,8 +424,10 @@ export class Truck {
 
     if (!inGear || dir < 0) this.gear = 1;
     if (this.shiftT <= 0 && inGear && coupled) {
-      if (this.rpm > 1750 && this.gear < GEARS.length) { this.gear++; this.shiftT = 0.5; }
-      else if (this.rpm < 1020 && this.gear > 1) { this.gear--; this.shiftT = 0.4; }
+      // no upshift into top below 55 km/h: sixth is a highway gear and labours under that
+      const topBlocked = this.gear === GEARS.length - 1 && Math.abs(this.speed) < 15.3;
+      if (this.rpm > 1750 && this.gear < GEARS.length && !topBlocked) { this.gear++; this.shiftT = 0.5; }
+      else if (this.rpm < 900 && this.gear > 1) { this.gear--; this.shiftT = 0.45; }
     }
 
     // --- longitudinal ---

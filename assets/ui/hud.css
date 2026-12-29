@@ -385,3 +385,18 @@
 }
 .dh-rnd svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .dh-rnd:active, .dh-rnd.hit { background: rgba(255, 176, 74, .30); border-color: rgba(255, 176, 74, .8); }
+
+/* ---- in cockpit the mission card must not sit over the wheel or the cluster ----
+   He switches to cockpit to look at the dash; a card across it defeats the point. */
+body.cam-cockpit .dh-mission {
+  top: calc(32px + env(safe-area-inset-top));
+  bottom: auto;
+  width: auto;
+  max-width: 64vw;
+  padding: 2px clamp(6px, 1.2vh, 10px);
+  background: linear-gradient(90deg, rgba(54, 9, 16, .70), rgba(16, 9, 11, .62));
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .08);
+}
+body.cam-cockpit .dh-mission__flag,
+body.cam-cockpit .dh-mission__row--sub { display: none; }
+body.cam-cockpit .dh-mission__row b { font-size: 11px; }
