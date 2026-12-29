@@ -36,11 +36,16 @@ export function createInput(root) {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  // ---- steering wheel: drag it like a real wheel, it self-centres on release ----
+  // ---- steering wheel ----
+  // One number steers this truck: steerAngle, in radians of wheel rotation.
+  // The on-screen control shows it, the 3D wheel in the cab turns by it, and
+  // the road wheels follow it. Nothing else keeps its own copy, so the control
+  // and the wheel can never disagree and nothing can jump.
   const wheelEl = root.querySelector('#wheel');
   const wheelInner = root.querySelector('#wheelInner');
-  const WHEEL_MAX = 1.9;               // radians of visual lock at full steer
-  let wheelAngle = 0;
+  const WHEEL_LOCK = Math.PI;          // travel each way: a full turn in total
+  const DRAG_PER_PX = WHEEL_LOCK / 240; // 240 px of drag = full lock
+  let steerAngle = 0;
   let dragging = null, dragStartX = 0, dragStartAngle = 0;
 
   if (wheelEl) {
@@ -48,14 +53,14 @@ export function createInput(root) {
       e.preventDefault();
       dragging = e.pointerId;
       dragStartX = e.clientX;
-      dragStartAngle = wheelAngle;
+      dragStartAngle = steerAngle;     // grab it where it is: no jump
       wheelEl.classList.add('hit');
       try { wheelEl.setPointerCapture(e.pointerId); } catch (_) {}
     });
     wheelEl.addEventListener('pointermove', (e) => {
       if (e.pointerId !== dragging) return;
       const dx = e.clientX - dragStartX;
-      wheelAngle = Math.max(-WHEEL_MAX, Math.min(WHEEL_MAX, dragStartAngle + dx * 0.0092));
+      steerAngle = Math.max(-WHEEL_LOCK, Math.min(WHEEL_LOCK, dragStartAngle + dx * DRAG_PER_PX));
     });
     const end = (e) => {
       if (e.pointerId !== dragging) return;
@@ -79,7 +84,7 @@ export function createInput(root) {
 
   const has = (...ks) => ks.some((k) => keys.has(k));
 
-  let thr = 0, brk = 0, str = 0;
+  let thr = 0, brk = 0;
 
   state.update = (dt) => {
     const tGas = pad.gas || has('arrowup', 'w') ? 1 : 0;
@@ -87,31 +92,34 @@ export function createInput(root) {
     const keySteer = (has('arrowright', 'd') ? 1 : 0) - (has('arrowleft', 'a') ? 1 : 0);
 
     if (dragging === null) {
-      wheelAngle += (0 - wheelAngle) * Math.min(1, dt * 7.0);
-      if (Math.abs(wheelAngle) < 0.003) wheelAngle = 0;
+      if (keySteer !== 0) {
+        // keys turn the same wheel the finger does, at a hand-over-hand rate
+        steerAngle += keySteer * (WHEEL_LOCK / 0.85) * dt;
+      } else {
+        steerAngle += (0 - steerAngle) * Math.min(1, dt * 7.0);
+        if (Math.abs(steerAngle) < 0.004) steerAngle = 0;
+      }
+      steerAngle = Math.max(-WHEEL_LOCK, Math.min(WHEEL_LOCK, steerAngle));
     }
-    if (wheelInner) wheelInner.style.transform = 'rotate(' + wheelAngle.toFixed(3) + 'rad)';
-
-    let tSteer = keySteer;
-    if (dragging !== null) tSteer = wheelAngle / WHEEL_MAX;
-    else if (keySteer === 0) tSteer = wheelAngle / WHEEL_MAX;
+    if (wheelInner) wheelInner.style.transform = 'rotate(' + steerAngle.toFixed(4) + 'rad)';
 
     // pedals ramp so the truck never feels like a switch
     thr += (tGas - thr) * Math.min(1, dt * (tGas ? 7 : 12));
     brk += (tBrk - brk) * Math.min(1, dt * (tBrk ? 9 : 14));
-    str += (tSteer - str) * Math.min(1, dt * 16);
 
     state.throttle = thr;
     state.brake = brk;
-    state.steer = str;
-    state.wheelAngle = wheelAngle;
+    state.steerAngle = steerAngle;        // radians: what both wheels show
+    state.steer = steerAngle / WHEEL_LOCK; // -1..1: what the road wheels get
+    state.wheelAngle = steerAngle;
     state.handbrake = has(' ');
     return state;
   };
   state.reset = () => {
     keys.clear(); pointerPad.clear(); dragging = null;
     for (const n of Object.keys(pad)) setPad(n, false);
-    wheelAngle = 0;
+    steerAngle = 0;
+    if (wheelInner) wheelInner.style.transform = 'rotate(0rad)';
   };
   state.has = has;
   state.keys = keys;

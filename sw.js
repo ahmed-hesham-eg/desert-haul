@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v1';
+const CACHE = 'desert-haul-v2';
 const CORE = [
   './', './index.html', './bundle.js', './manifest.webmanifest',
   './assets/icon-192.png', './assets/icon-512.png', './assets/sky.jpg',
@@ -18,7 +18,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  const isDoc = url.pathname.endsWith('/') || url.pathname.endsWith('index.html');
+  const isDoc = url.pathname.endsWith('/') || url.pathname.endsWith('index.html') || url.pathname.endsWith('bundle.js');
   if (isDoc) {
     e.respondWith(fetch(e.request).then((r) => {
       const c = r.clone();

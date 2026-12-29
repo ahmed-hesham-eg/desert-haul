@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { buildCab } from './interior.js';
+import { installWheelSpin } from './wheel.js';
 
 
 const MASS = 36000;
@@ -261,8 +262,11 @@ export class Truck {
       }
       const wheelNode = root.getObjectByName('truck-cabin-interior_steering_wheel') || root.getObjectByName('steering_wheel')
         || (window.__CAB_WHEEL && root.getObjectByName(window.__CAB_WHEEL)) || new THREE.Object3D();
-      wheelNode.rotation.order = 'YXZ';
-      cab = { group: holder, wheel: wheelNode, rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
+      // pivot the wheel on its own hub axis, so the rim turns flat in its plane
+      const wheelRig = installWheelSpin(wheelNode);
+      if (wheelRig) console.log('WHEEL rig centre ' + wheelRig.centre.toArray().map((v) => v.toFixed(3)).join(','));
+      cab = { group: holder, wheel: wheelNode, wheelSpin: wheelRig ? wheelRig.spin : null,
+        rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
         glb: true, full: fullBody, bbox: { size: size.toArray(), centre: centre.toArray() } };
       // live needles sitting on the painted dial faces
       const mkNeedle = (x, y, z, col) => {
@@ -291,6 +295,7 @@ export class Truck {
     }
     if (!cab) {
       cab = buildCab();
+      cab.wheelSpin = cab.wheel;
       cab.group.position.set(0, 1.32, 7.10);
       cab.group.scale.setScalar(0.72);
       cab.group.visible = false;
@@ -334,7 +339,9 @@ export class Truck {
     }
     if (this.trailerPivot) this.trailerPivot.rotation.y = this.trailerYaw - this.yaw;
     if (this.cab) {
-      this.cab.wheel.rotation.z = -this.steer * 25.0;
+      // the on-screen control and this wheel read the same angle: input.steerAngle
+      const wa = (input && typeof input.steerAngle === 'number') ? input.steerAngle : 0;
+      if (this.cab.wheelSpin) this.cab.wheelSpin.rotation.z = wa;
       const kmh = this.speed * 3.6;
       if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = 2.356 - (this.rpm / 2100) * 4.712;
       if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = 2.356 - (kmh / 120) * 4.712;
