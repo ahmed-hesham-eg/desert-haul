@@ -411,7 +411,7 @@ export class Truck {
     const maxSteer = THREE.MathUtils.lerp(0.62, 0.075, THREE.MathUtils.clamp(sp / 26, 0, 1));
     const steerTarget = input.steer * maxSteer;
     const rate = 2.2 - 1.2 * THREE.MathUtils.clamp(sp / 26, 0, 1);
-    this.steer += THREE.MathUtils.clamp(target - this.steer, -rate * h, rate * h);
+    this.steer += THREE.MathUtils.clamp(steerTarget - this.steer, -rate * h, rate * h);
 
     const yawRate = (this.speed * Math.tan(this.steer)) / WHEELBASE;
     this.yaw -= yawRate * h; // positive steer = to the driver's right on screen
