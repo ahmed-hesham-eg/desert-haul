@@ -37,7 +37,11 @@ const HITCH_BACK = 2.20;       // reference point to the fifth wheel
 // means changing this object and the file it points at, not the physics.
 export const TRUCK_MODEL = {
   url: './assets/semi.glb',
-  cab: './assets/scania-final.glb',
+  cab: './assets/scania-v2.glb',
+  // the Scania tractor body is mounted only when the harness sets __BODY_URL: mounting it
+  // by default removes the trailer from outside view, because this model's trailer meshes
+  // carry no 'trailer' name and live inside 'body'. Not shipping that regression.
+  body: null,
   bodyNodes: ['body', 'door_L', 'door_R', 'fittings'],
   trailerNode: 'trailer',
   steerWheels: ['wheel_FL', 'wheel_FR'],
@@ -130,6 +134,7 @@ export class Truck {
     const gltf = await new Promise((res, rej) =>
       loader.load((typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url, res, onProgress, rej));
     const model = gltf.scene;
+    if (typeof window !== 'undefined') window.__TRUCK_ROOT = model;
     // The Scania GLB is in its own units (about 40 x 55 x 82) with the origin at the
     // cab centre, so it needs a scale and an origin move before it can stand in for
     // the rig: 0.062 puts it at 2.5 m wide, 3.4 m tall, 5.1 m long, wheels on y = 0.
@@ -176,6 +181,50 @@ export class Truck {
     for (const n of ['wheel_ML', 'wheel_MR', 'wheel_RL', 'wheel_RR',
       'trailer_wheel_1L', 'trailer_wheel_1R', 'trailer_wheel_2L', 'trailer_wheel_2R',
       'trailer_wheel_3L', 'trailer_wheel_3R']) addWheel(n, false);
+
+    // ---- the Scania tractor body -------------------------------------------
+    // The old model still carries the trailer, so the Scania does not replace it:
+    // it replaces the tractor's bodywork only. Measured off the file by the sourcing
+    // lane: 12.91 units per metre, rear axle centre at model (0, 0, -29.32), forward
+    // +Z. Placement = scale(0.07746) then move the rear axle onto the rig's origin.
+    const bodyUrl = (typeof window !== 'undefined' && window.__BODY_URL) || TRUCK_MODEL.body;
+    if (bodyUrl && /scania/.test(bodyUrl)) {
+      const bg = await new Promise((res, rej) => loader.load(bodyUrl, res, undefined, rej));
+      const bm = bg.scene;
+      stripTransmission(bm, 'scania body');
+      const sc = 0.07746;
+      bm.scale.setScalar(sc);
+      bm.position.set(0, 0, 29.32 * sc);
+      bm.traverse((o2) => { if (o2.isMesh) { o2.castShadow = true; o2.receiveShadow = true; o2.frustumCulled = false; } });
+      // hide the old TRACTOR bodywork only. The trailer lives inside the same model
+      // (its meshes are named 'body' under a 'trailer' node), so hiding by name alone
+      // took the trailer with it: walk the ancestors and never touch anything trailer.
+      model.traverse((o2) => {
+        if (!o2.isMesh) return;
+        const nm = (o2.name || '').toLowerCase();
+        let anc = o2.parent, inTrailer = /trailer/.test(nm);
+        while (anc && !inTrailer) { inTrailer = /trailer/.test((anc.name || '').toLowerCase()); anc = anc.parent; }
+        if (inTrailer) return;
+        // the trailer is not named 'trailer' in this model - it is part of 'body' - so
+        // hide by position instead: the tractor sits forward of the rig's origin, the
+        // trailer behind it.
+        const bb = new THREE.Box3().setFromObject(o2);
+        const cz = (bb.min.z + bb.max.z) / 2;
+        if (cz > 0.5 && /^(body|door_l|door_r|fittings)/.test(nm)) o2.visible = false;
+      });
+      cabPivot.add(bm);
+      this.scaniaBody = bm;
+      // the sourcing lane measured it: every wheel node's origin is already on that
+      // wheel's geometric centre, so these spin on their own axis with no pivot work.
+      this.scaniaWheels = [];
+      for (const pair of [['Object_32', true], ['Object_25', true], ['Object_30', false], ['Object_24', false]]) {
+        const node = bm.getObjectByName(pair[0]);
+        if (!node) continue;
+        node.rotation.order = 'YXZ';
+        this.scaniaWheels.push({ pivot: node, r: 0.535, steer: pair[1] });
+      }
+      console.log('SCANIA body wheels ' + this.scaniaWheels.length + ' named nodes');
+    }
 
     const trailerPivot = find('trailer');
     this.model = model;
@@ -349,8 +398,9 @@ export class Truck {
           if (!cl) { cl = { side, z: cd.c.z, items: [] }; clusters.push(cl); }
           cl.items.push(cd);
         }
-        this.scaniaWheels = [];
+        if (!this.scaniaWheels || !this.scaniaWheels.length) this.scaniaWheels = [];
         for (const cl of clusters) {
+          if (this.scaniaWheels.length) break;
           const big = cl.items.reduce((a, b) => (b.sz.y > a.sz.y ? b : a));
           const r = big.sz.y / 2;
           const centreM = model.worldToLocal(big.c.clone());
