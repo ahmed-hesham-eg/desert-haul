@@ -416,7 +416,13 @@ export class Truck {
       {
         const rimParent = swAll.find((n2) => !/wheelMount|wheelSpin/.test((n2.parent && n2.parent.name) || ''));
         if (rimParent) {
-          const up = new THREE.Vector3(0, 0.158, 0);
+          // CALIBRATED, not guessed. A commanded 1.0 moved the crown 10.5 points of frame height
+        // (75 px at 720), not the ~48 deg it would be in a true world frame, because this
+        // conversion runs before the cab is mounted and the whole cab is then scaled 0.0774
+        // and re-rotated by the fit. So the value is in the model's own frame, not metres of
+        // world displacement. Measured rate 1214 px per world metre = 94 px per model unit.
+        // 1.87 overshot (crown 210 px vs 255 target); 44.9 px = 0.48 units back = 1.39; then measured 36.46 at 1.39, so 1.46.
+        const up = new THREE.Vector3(0, (typeof window !== 'undefined' && window.__RIM_UP) || 1.46, 0);
           for (const ch of rimParent.children) {
             const before = new THREE.Vector3().setFromMatrixPosition(ch.matrixWorld);
             const inv = new THREE.Matrix4().copy(ch.parent.matrixWorld).invert();

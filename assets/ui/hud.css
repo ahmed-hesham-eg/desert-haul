@@ -29,6 +29,8 @@
   --dh-maroon: #5c1026;
   --dh-panel: rgba(42, 9, 20, .86);
   --dh-font: "Roboto Condensed", "Arial Narrow", Roboto, "Segoe UI", system-ui, sans-serif;
+  /* dial numerals: regular width, never a condensed face (see .g-num) */
+  --dh-num-font: Roboto, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --dh-edge: 10px;                       /* floor that clears the gesture bar  */
 }
 
@@ -67,8 +69,12 @@
 .g-red  { fill: none; stroke: var(--dh-red); stroke-width: 3.4; opacity: .95; }
 .g-tick { stroke: rgba(255, 255, 255, .55); stroke-width: 1.4; stroke-linecap: round; }
 .g-tick.maj { stroke: #fff; stroke-width: 2.4; }
-.g-num  { fill: #fff; font-family: var(--dh-font); font-size: 10.6px;
-          font-weight: 700; text-anchor: middle; font-style: italic;
+.g-num  { fill: #fff; font-family: var(--dh-num-font); font-size: 10.6px;
+          font-weight: 400; text-anchor: middle; font-style: italic;
+          /* Dial numerals use a regular-width face at the same size as before.
+             A horizontal scale (scaleX) was tried and reverted: it thickens the
+             vertical strokes and leaves the horizontals alone, so the digits
+             read heavy and lumpy. A real face gives even stroke weight. */
           paint-order: stroke; stroke: rgba(0, 0, 0, .62); stroke-width: 0.9px; stroke-linejoin: round; }
 .g-needle {
   stroke: #ff4a3d; stroke-width: 2.8; stroke-linecap: round;
@@ -119,8 +125,9 @@
    gear selector you cannot reach is worse than one that is not in the corner */
 #gearsel {
   position: absolute;
-  right: calc(24px + env(safe-area-inset-right) + 21vh);
-  bottom: calc(var(--dh-edge) + env(safe-area-inset-bottom));
+  right: calc(10px + env(safe-area-inset-right));
+  top: calc(42.8vh + env(safe-area-inset-top));
+  bottom: auto;
   display: flex;
   flex-direction: column;
   gap: clamp(2px, .5vh, 3px);
@@ -425,45 +432,42 @@ body #panel .prow.stats b { color: #ffb04a; font-weight: 800; }
 body #panel .seg button { font-size: 11px; padding: 8px 11px; }
 
 
-/* ---- cockpit: the cab has its own gauges -------------------------------
-   In cockpit view the Scania cluster is already on the dash, so the HUD's two
-   dials would be a second set of the same instrument. They step aside there
-   and nowhere else; the rest of the HUD (map, card, wheel, buttons, gear) is
-   untouched. Driven by the body class main.js's setCam already maintains, so
-   the panel's Camera row, the HUD camera button and the C key all agree. */
-body.cam-cockpit #gL,
-body.cam-cockpit #gR {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
+/* ---- cockpit: corner dials stay visible --------------------------------
+   They were hidden here so the cab's own cluster would not be doubled. His
+   cockpit frame keeps the corner dials, so the hide rule is gone. To restore
+   it, add back:
+     body.cam-cockpit #gL, body.cam-cockpit #gR { opacity:0; visibility:hidden;
+       pointer-events:none }
+   The body class is still set by main.js setCam(), so the rule works if
+   anything needs it again. */
 
-/* ===== MY ADDENDUM 2026-12-29 =========================================
-   #dhCam and #dhSet shipped with the class .dh-rnd, which had NO rule in
-   this stylesheet: they rendered as bare 12x21 px buttons in the top-left
-   corner on top of the minimap, with a 0x0 svg. Invisible, and 4x under the
-   48 dp touch minimum. Wired correctly, unfindable. Styled here. */
+
+/* ---- top-right buttons (camera / settings) ------------------------------
+   These had no rules, so they fell back to default button boxes. Placed to
+   his frame: two round buttons in the top-right corner, centres at about
+   0.92 and 0.965 of width, 0.055 of height. */
 .dh-top {
-  position: fixed;
-  right: calc(var(--dh-edge, 14px) + env(safe-area-inset-right));
-  top: calc(var(--dh-edge, 14px) + env(safe-area-inset-top));
+  position: absolute;
+  top: calc(6px + env(safe-area-inset-top));
+  right: calc(10px + env(safe-area-inset-right));
   display: flex;
-  gap: 8px;
-  z-index: 34;
+  align-items: center;
+  gap: clamp(6px, 1.4vh, 10px);
   pointer-events: auto;
 }
 .dh-rnd {
-  width: 48px; height: 48px; min-width: 48px; min-height: 48px;
-  display: grid; place-items: center;
-  padding: 0; margin: 0;
+  width: clamp(30px, 8.6vh, 56px);
+  height: clamp(30px, 8.6vh, 56px);
+  padding: 0;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, .3);
-  background: rgba(12, 14, 16, .66);
+  border: 1px solid transparent;
+  background: transparent;
   color: #fff;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  transition: background .12s ease;
 }
-.dh-rnd svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-.dh-rnd:active { background: rgba(51, 209, 122, .3); }
-.dh-rnd.on { color: #8ff0b8; border-color: rgba(143, 240, 184, .6); }
-#panel { max-height: calc(100vh - 120px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.dh-rnd svg { width: 56%; height: 56%; fill: none; stroke: currentColor; stroke-width: 1.7;
+              stroke-linecap: round; stroke-linejoin: round;
+              filter: drop-shadow(0 0 3px rgba(0, 0, 0, .85)) drop-shadow(0 1px 2px rgba(0, 0, 0, .9)); }
+.dh-rnd:active { background: rgba(51, 209, 122, .22); }
