@@ -114,8 +114,9 @@ export class Truck {
     this.cabBody = bodyParts;   // hidden from the driver's seat
 
     let cab;
-    if (typeof window !== 'undefined' && window.__CAB_URL) {
-      const g = await new Promise((res, rej) => loader.load(window.__CAB_URL, res, undefined, rej));
+    const cabUrl = (typeof window !== 'undefined' && window.__CAB_URL) || './assets/cab-interior.glb';
+    if (cabUrl) {
+      const g = await new Promise((res, rej) => loader.load(cabUrl, res, undefined, rej));
       const root = g.scene;
       root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
       // recolour: the source model is stylised coral; a truck dash should read dark
@@ -131,7 +132,7 @@ export class Truck {
           // truck greys while keeping the texture detail
           o.material = o.material.clone();
           o.material.color.multiplyScalar(0.42);
-          o.material.roughness = Math.min(1, (o.material.roughness ?? 0.8) + 0.1);
+          o.material.roughness = Math.min(1, (o.material.roughness ?? 0.8) + 0.28);
           o.material.__tinted = true;
         }
         o.castShadow = false; o.receiveShadow = true;
@@ -139,7 +140,7 @@ export class Truck {
       const box = new THREE.Box3().setFromObject(root);
       const size = box.getSize(new THREE.Vector3());
       const centre = box.getCenter(new THREE.Vector3());
-      const fit = Object.assign({ scale: 1, x: 0, y: 1.176, z: 7.10, ry: Math.PI }, window.__CAB_FIT || {});
+      const fit = Object.assign({ scale: 1, x: 0, y: 1.176, z: 7.10, ry: 0 }, window.__CAB_FIT || {});
       root.position.set(-centre.x, -box.min.y, -centre.z);
       const holder = new THREE.Group();
       holder.name = 'cabInterior';
@@ -156,16 +157,16 @@ export class Truck {
         holder.add(m);
         return m;
       };
-      addPart(matGrey, 2.30, 0.06, 1.95, 0, 1.735, -0.10);        // roof / headliner
-      addPart(matDark, 2.30, 0.20, 0.18, 0, 1.60, 1.00);          // header over the screen
-      addPart(matDark, 0.13, 0.95, 0.16, 1.07, 1.28, 1.00);       // left A-pillar
-      addPart(matDark, 0.13, 0.95, 0.16, -1.07, 1.28, 1.00);      // right A-pillar
+      addPart(matGrey, 2.34, 0.035, 2.00, 0, 1.815, -0.12);       // roof / headliner
+      addPart(matDark, 2.34, 0.11, 0.16, 0, 1.735, 1.00);         // header over the screen
+      addPart(matDark, 0.11, 0.95, 0.14, 1.07, 1.34, 1.00);       // left A-pillar
+      addPart(matDark, 0.11, 0.95, 0.14, -1.07, 1.34, 1.00);      // right A-pillar
       addPart(matDark, 0.10, 1.74, 0.10, 1.15, 0.87, -0.95);      // rear corner posts
       addPart(matDark, 0.10, 1.74, 0.10, -1.15, 0.87, -0.95);
-      const cabLight = new THREE.PointLight(0xffe6c8, 0.55, 5.0, 2);
-      cabLight.position.set(0.35, 1.62, 0.20);
+      const cabLight = new THREE.PointLight(0xffe6c8, 0.16, 4.0, 2);
+      cabLight.position.set(0.30, 1.05, 0.10);
       holder.add(cabLight);
-      const cabLight2 = new THREE.PointLight(0xffd7b0, 0.30, 3.6, 2);
+      const cabLight2 = new THREE.PointLight(0xffd7b0, 0.18, 3.6, 2);
       cabLight2.position.set(0.49, 1.05, 0.55);
       holder.add(cabLight2);
       model.add(holder);
@@ -189,7 +190,7 @@ export class Truck {
     }
     this.cab = cab;
 
-    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.374, y: 2.46, z: 6.95, tx: 0.288, ty: 1.90, tz: 10.60 };
+    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.42, y: 2.44, z: 6.30, tx: 0.42, ty: 1.98, tz: 10.9 };
     this.eye = new THREE.Object3D();
     this.eye.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
     cabPivot.add(this.eye);

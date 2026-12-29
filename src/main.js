@@ -121,7 +121,7 @@ function updateCamera(dt) {
     truck.cabPivot.getWorldQuaternion(tmpQ);
     camera.up.set(0, 1, 0).applyQuaternion(tmpQ);
     camera.lookAt(tmpB);
-    const fovC = 72 + Math.min(1, truck.speed / 25) * 4;
+    const fovC = 84 + Math.min(1, truck.speed / 25) * 4;
     if (Math.abs(camera.fov - fovC) > 0.05) {
       camera.fov += (fovC - camera.fov) * Math.min(1, dt * 3);
       camera.updateProjectionMatrix();
