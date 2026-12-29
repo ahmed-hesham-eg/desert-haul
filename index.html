@@ -54,6 +54,10 @@
     height:clamp(78px,17vh,104px);opacity:.94}
   #gL{left:calc(24px + env(safe-area-inset-left) + clamp(100px,24vh,138px))}
   #gR{right:calc(178px + env(safe-area-inset-right))}
+  body.cam-cockpit #gL{left:calc(6px + env(safe-area-inset-left))}
+  body.cam-cockpit #gR{right:calc(6px + env(safe-area-inset-right));bottom:calc(112px + env(safe-area-inset-bottom))}
+  body.cam-cockpit .gauge{width:clamp(62px,12vh,78px);height:clamp(62px,12vh,78px);opacity:.88}
+  body.cam-cockpit #gearsel{bottom:calc(198px + env(safe-area-inset-bottom))}
   .gauge svg{width:100%;height:100%;display:block;overflow:visible}
   .gbz{fill:rgba(12,10,8,.5);stroke:rgba(244,237,226,.30);stroke-width:2.2}
   .gface{fill:rgba(8,8,10,.55)}

@@ -223,6 +223,11 @@ export function buildCab() {
   // instrument binnacle hood over the cluster
   col.box('dash', 0.76, 0.46, 0.30, [0.52, 1.06, 1.02]);
   col.box('trim', 0.78, 0.04, 0.12, [0.52, 1.30, 0.90]);
+  // rounded hood and dash leading edges so nothing reads as a flat slab
+  col.cyl('dash', 0.115, 0.115, 0.78, 14, [0.52, 1.33, 0.94], [0, 0, Math.PI / 2]);
+  col.cyl('dash', 0.055, 0.055, 2.38, 12, [0, 0.99, 1.19], [0, 0, Math.PI / 2]);
+  col.cyl('dash', 0.045, 0.045, 2.38, 10, [0, 0.965, 0.56], [0, 0, Math.PI / 2]);
+  col.cyl('dash', 0.05, 0.05, 2.42, 10, [0, 0.75, 1.05], [0, 0, Math.PI / 2]);
 
   // seats: driver on the left, passenger opposite
   for (const s of [1, -1]) {
@@ -371,10 +376,10 @@ export function buildCab() {
   group.add(column);
 
   // cabin light so the interior is readable with the sun outside
-  const light = new THREE.PointLight(0xffe8cc, 0.9, 6, 2);
+  const light = new THREE.PointLight(0xffe8cc, 1.35, 7, 2);
   light.position.set(0.30, 1.95, 0.10);
   group.add(light);
-  const light2 = new THREE.PointLight(0xffd9b0, 0.5, 4, 2);
+  const light2 = new THREE.PointLight(0xffd9b0, 0.8, 5, 2);
   light2.position.set(0.52, 1.05, 0.95);
   group.add(light2);
 

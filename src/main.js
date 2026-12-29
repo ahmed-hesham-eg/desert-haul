@@ -291,6 +291,7 @@ const settingsBtn = $('settingsBtn');
 settingsBtn.addEventListener('click', () => panel.classList.toggle('on'));
 function setCam(mode) {
   camMode = mode;
+  document.body.classList.toggle('cam-cockpit', mode === 'cockpit');
   applyCabVisibility();
   document.querySelectorAll('#panel [data-cam]').forEach((b) => b.classList.toggle('on', b.dataset.cam === mode));
   if (mode === 'chase') camera.up.set(0, 1, 0);
