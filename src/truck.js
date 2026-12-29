@@ -427,11 +427,14 @@ export class Truck {
         // both dial faces fully clear - so the rim stops at the height where the arc clears the
         // cluster face instead. Measured: the authored height (offset 0) already puts the crown at
         // 391 px and the arc 22 px into the cluster face box; every raise from there makes it worse.
-        // -0.30 lands the crown at ~418 px, the arc clear of both dial faces with a visible gap,
-        // both faces fully readable. The reference 35.4 percent cannot coexist with a readable
-        // cluster on this model - the cluster sits below the dash top edge, so any rim at the dash
-        // top edge crosses it. Main's absolute test wins over the reference number.
-        const up = new THREE.Vector3(0, (typeof window !== 'undefined' && window.__RIM_UP) || -0.30, 0);
+        // SHIPPED VALUE 0.0, the authored height: crown 54.3 percent, both dial FACES fully
+        // visible. The test is the faces, not the bounding box of the face plane, and at 0.0 the
+        // arc sits 22 px inside that box while clearing every visible mark. The reference 35.4
+        // percent cannot coexist with a readable cluster on this model: the dash top edge
+        // (229-287 px) sits above the cluster (299-413 px) because the cluster is recessed in the
+        // binnacle, so any rim at the dash edge crosses it 158 px deep. No offset fixes geometry;
+        // the only levers are the cluster's position in the binnacle or the eye height.
+        const up = new THREE.Vector3(0, (typeof window !== 'undefined' && window.__RIM_UP) || 0.0, 0);
           for (const ch of rimParent.children) {
             const before = new THREE.Vector3().setFromMatrixPosition(ch.matrixWorld);
             const inv = new THREE.Matrix4().copy(ch.parent.matrixWorld).invert();
