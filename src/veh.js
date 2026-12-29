@@ -99,7 +99,7 @@ export function buildVehicle() {
   // The shell is a frame with real openings, so the glass reads as glass and the
   // cockpit view sees through it instead of into a white box.
   const zf = 1.25, zb = -1.05, hw = 1.25;
-  const yFloor = -0.22, yBelt = 1.02, yHead = 2.34, yRoof = 2.48;
+  const yFloor = -0.22, yBelt = 0.80, yHead = 2.34, yRoof = 2.56;
   const h = yBelt - yFloor;
 
   // lower body, split around the front wheel arches
@@ -130,29 +130,29 @@ export function buildVehicle() {
     cb.plane('glass', 1.44, yHead - yBelt - 0.16, [s2 * (hw + 0.004), (yBelt + yHead) / 2 - 0.06, 0.42], [0, s2 * Math.PI / 2, 0]);
     // door shut line and handle
     cb.box('black', 0.02, yHead - yFloor, 0.03, [s2 * (hw + 0.004), (yFloor + yHead) / 2, -0.02]);
-    cb.box('chrome', 0.18, 0.055, 0.055, [s2 * (hw + 0.01), 1.12, 0.72]);
+    cb.box('chrome', 0.18, 0.055, 0.055, [s2 * (hw + 0.01), 0.66, 0.72]);
   }
   // windscreen, raked back, with a rubber surround
   cb.plane('glassClear', 2.16, yHead - yBelt - 0.04, [0, (yBelt + yHead) / 2, zf + 0.008], [-0.055, 0, 0]);
   cb.box('black', 2.20, 0.05, 0.07, [0, yBelt + 0.02, zf + 0.02]);
   for (const s2 of [-1, 1]) cb.box('black', 0.52, 0.030, 0.030, [s2 * 0.40, yBelt + 0.06, zf + 0.11], [0, 0, s2 * 0.10]);
   // grille: tall dark recess with chrome bars, full face
-  cb.box('black', 2.02, 0.72, 0.10, [0, 0.60, zf + 0.03]);
-  for (let i = 0; i < 4; i++) cb.box('chrome', 1.88, 0.055, 0.05, [0, 0.36 + i * 0.17, zf + 0.09]);
-  cb.box('accent', 0.34, 0.14, 0.05, [0, 0.80, zf + 0.10]);
+  cb.box('black', 2.02, 0.62, 0.10, [0, 0.28, zf + 0.03]);
+  for (let i = 0; i < 4; i++) cb.box('chrome', 1.88, 0.055, 0.05, [0, 0.06 + i * 0.15, zf + 0.09]);
+  cb.box('accent', 0.34, 0.12, 0.05, [0, 0.50, zf + 0.10]);
   // dark band along the lower body and a stripe along the door
   for (const s2 of [-1, 1]) {
-    cb.box('accent', 0.02, 0.30, 2.10, [s2 * (hw + 0.006), 0.20, 0.10]);
-    cb.box('accent', 0.02, 0.07, 2.10, [s2 * (hw + 0.006), 0.72, 0.10]);
+    cb.box('accent', 0.02, 0.26, 2.10, [s2 * (hw + 0.006), -0.02, 0.10]);
+    cb.box('accent', 0.02, 0.06, 2.10, [s2 * (hw + 0.006), 0.46, 0.10]);
   }
-  cb.box('accent', 2.02, 0.30, 0.02, [0, 0.20, zf + 0.005]);
+  cb.box('accent', 2.02, 0.26, 0.02, [0, -0.02, zf + 0.005]);
   // bumper: deep, with a chrome strip, a dark lower lip and headlamps
-  cb.box('paint', hw * 2, 0.56, 0.40, [0, 0.06, zf + 0.16]);
-  cb.box('black', hw * 2 - 0.14, 0.24, 0.09, [0, -0.06, zf + 0.37]);
-  cb.box('chrome', hw * 2 - 0.10, 0.055, 0.07, [0, 0.28, zf + 0.37]);
+  cb.box('paint', hw * 2, 0.52, 0.40, [0, -0.10, zf + 0.16]);
+  cb.box('black', hw * 2 - 0.14, 0.22, 0.09, [0, -0.22, zf + 0.37]);
+  cb.box('chrome', hw * 2 - 0.10, 0.05, 0.07, [0, 0.10, zf + 0.37]);
   for (const s2 of [-1, 1]) {
-    cb.box('lampW', 0.46, 0.17, 0.05, [s2 * 0.74, 0.10, zf + 0.37]);
-    cb.box('lampA', 0.13, 0.10, 0.05, [s2 * 1.03, 0.10, zf + 0.37]);
+    cb.box('lampW', 0.46, 0.17, 0.05, [s2 * 0.74, -0.06, zf + 0.37]);
+    cb.box('lampA', 0.13, 0.10, 0.05, [s2 * 1.03, -0.06, zf + 0.37]);
     // steps under the door
     cb.box('black', 0.38, 0.05, 0.24, [s2 * 1.03, -0.46, 0.80]);
     cb.box('black', 0.38, 0.05, 0.24, [s2 * 1.03, -0.82, 0.80]);
