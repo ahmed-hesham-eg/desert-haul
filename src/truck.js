@@ -425,7 +425,25 @@ export class Truck {
     this.steerLock = lockMax;
     this.steerTarget = steerTarget;
 
-    const yawRate = (this.speed * Math.tan(this.steer)) / WHEELBASE;
+    // --- grip: load transfer, traction limit, lateral limit ---
+    const HCG = 1.15;                       // centre of gravity height
+    const FRONT_SHARE = 0.34;               // static front axle share, laden tractor
+    const mu = this.offroad ? 0.55 : 0.85;  // dry asphalt vs sand shoulder
+    const Nf = Math.max(0, MASS * G * FRONT_SHARE - (MASS * this.accel * HCG) / WHEELBASE);
+    const Nr = Math.max(0, MASS * G * (1 - FRONT_SHARE) + (MASS * this.accel * HCG) / WHEELBASE);
+    const tractionMax = mu * Nr;            // rear axle does the driving
+    if (drive > tractionMax) { this.wheelSlip = (drive - tractionMax) / Math.max(1, tractionMax); drive = tractionMax; }
+    else this.wheelSlip = 0;
+
+    let yawRate = (this.speed * Math.tan(this.steer)) / WHEELBASE;
+    const latMax = mu * (Nf + Nr) / MASS;   // m/s^2 a tyre can hold
+    const vAbs = Math.max(Math.abs(this.speed), 0.5);
+    const yawMax = latMax / vAbs;
+    this.latDemand = Math.abs(this.speed * yawRate);
+    if (Math.abs(yawRate) > yawMax) {
+      yawRate = Math.sign(yawRate) * yawMax;
+      this.slide = Math.min(1, (this.latDemand - latMax) / Math.max(1, latMax));
+    } else this.slide = 0;
     this.yaw -= yawRate * h; // positive steer = to the driver's right on screen
 
     // --- position ---
