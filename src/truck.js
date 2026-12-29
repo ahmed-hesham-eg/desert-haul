@@ -74,9 +74,10 @@ export class Truck {
     const gltf = await new Promise((res, rej) =>
       loader.load('./assets/semi.glb', res, onProgress, rej));
     const model = gltf.scene;
+    const casters = /body|trailer_mesh|trailer_fittings|door_/;
     model.traverse((o) => {
       if (!o.isMesh) return;
-      o.castShadow = true;
+      o.castShadow = casters.test(o.name || '');
       o.receiveShadow = true;
       o.frustumCulled = false;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
