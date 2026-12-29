@@ -249,8 +249,11 @@ export class Truck {
         if (KEEP.includes(name)) kept++; else { o2.visible = false; hidden++; }
       });
       if (typeof console !== 'undefined') console.log('CAB keep: ' + kept + ' meshes kept, ' + hidden + ' hidden');
+      this.needleSpeed = root.getObjectByName('Needle_Speedo');
+      this.needleTacho = root.getObjectByName('Needle_Tacho');
       if (typeof window !== 'undefined') {
         window.__CAB_ROOT = root;
+        window.__NEEDLES = { s: this.needleSpeed, t: this.needleTacho };
         const names = [];
         root.traverse((o3) => { if (o3.isMesh) { let q = o3, nm = ''; while (q && !nm) { nm = q.name || ''; q = q.parent; }
           const b3 = new THREE.Box3().setFromObject(o3); const sz = b3.getSize(new THREE.Vector3());
@@ -268,6 +271,14 @@ export class Truck {
       holder.scale.setScalar(fit.scale);
       holder.position.set(fit.x, fit.y, fit.z);
       holder.rotation.y = fit.ry;
+      // the cab has to read as a lit cabin, not a hole: a soft fill at the driver's
+      // shoulder plus a dimmer one over the cluster
+      const cabFill = new THREE.PointLight(0xfff0dc, 0.55, 3.2, 2);
+      cabFill.position.set(0.30, 1.55, 6.35);
+      holder.add(cabFill);
+      const dashFill = new THREE.PointLight(0xffe9cc, 0.42, 1.9, 2);
+      dashFill.position.set(0.48, 1.28, 7.05);
+      holder.add(dashFill);
       const fullBody = !!(typeof window !== 'undefined' && window.__CAB_FULL);
       holder.visible = fullBody;
       // close the cab over the windscreen: roof plate, header and pillars
@@ -379,7 +390,7 @@ export class Truck {
     }
     this.cab = cab;
 
-    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: 2.437, z: 6.309, tx: 0.486, ty: -3.07, tz: 25.5 };
+    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: 2.50, z: 6.75, tx: 0.486, ty: -3.10, tz: 25.9 };
     this.eye = new THREE.Object3D();
     this.eye.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
     cabPivot.add(this.eye);
@@ -437,6 +448,21 @@ export class Truck {
         if (w.steer) w.pivot.rotation.y = -this.steer * 0.62;
         w.pivot.rotation.x = -this.wheelSpin * (WHEEL_R / w.r);
       }
+    }
+  }
+
+  // the two gauge needles live inside the cab GLB, each spinning about its own local Z
+  // on the dial normal. Speedo 0-120 km/h, tacho 0-2,100 rpm, both a 270 degree sweep.
+  applyNeedles() {
+    const cal = (typeof window !== 'undefined' && window.__NEEDLE_CAL) ||
+      { sBase: 2.356, sSpan: 4.712, tBase: 2.356, tSpan: 4.712 };
+    if (this.needleSpeed) {
+      const v = Math.min(1, Math.abs(this.speed) * 3.6 / 120);
+      this.needleSpeed.rotation.z = cal.sBase - v * cal.sSpan;
+    }
+    if (this.needleTacho) {
+      const v = Math.min(1, this.rpm / 2100);
+      this.needleTacho.rotation.z = cal.tBase - v * cal.tSpan;
     }
   }
 
@@ -575,6 +601,7 @@ export class Truck {
     this.pos.x += Math.sin(this.yaw) * this.speed * h;
     this.pos.z += Math.cos(this.yaw) * this.speed * h;
     this.collideBarriers(h);
+    this.applyNeedles();
     this.distance = Math.max(0, this.pos.z);
 
     // --- trailer as a second body at the fifth wheel ---
