@@ -61,7 +61,7 @@
   #settingsBtn:active{background:rgba(255,176,74,.24)}
   #panel{position:fixed;right:calc(14px + env(safe-area-inset-right));top:calc(102px + env(safe-area-inset-top));z-index:33;
     display:none;flex-direction:column;gap:11px;padding:13px 14px;border-radius:14px;border:1px solid rgba(244,237,226,.16);
-    background:rgba(14,12,10,.86);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);min-width:216px}
+    background:rgba(14,12,10,.86);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);min-width:216px;max-width:min(340px,calc(100vw - 28px))}
   #panel.on{display:flex}
   .prow{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:12px;color:rgba(244,237,226,.72)}
   .seg{display:flex;gap:6px}
