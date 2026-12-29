@@ -88,7 +88,18 @@ export class Truck {
       o.receiveShadow = true;
       o.frustumCulled = false;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) if (m) { m.envMapIntensity = 1.15; }
+      for (const m of mats) if (m) {
+        m.envMapIntensity = 1.15;
+        // glTF transmission makes three.js render the WHOLE scene a second time into a
+        // transmission buffer, which doubled every draw call and every triangle. Glass and
+        // beacons are the only users; plain transparency looks the same and costs nothing.
+        if (m.transmission !== undefined && m.transmission > 0) {
+          m.transmission = 0;
+          m.transparent = true;
+          m.opacity = Math.min(m.opacity === undefined ? 1 : m.opacity, 0.45);
+          m.needsUpdate = true;
+        }
+      }
     });
     const find = (n) => model.getObjectByName(n);
 

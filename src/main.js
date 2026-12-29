@@ -293,7 +293,7 @@ function frame(now) {
   };
 }
 renderer.setAnimationLoop(frame);
-window.__scene = scene; window.__camera = camera; window.__THREE = THREE;
+window.__scene = scene; window.__camera = camera; window.__THREE = THREE; window.__renderer = renderer;
 setTimeout(() => { window.__truck = truck; }, 300);
 
 window.__setCam = (px, py, pz, lx, ly, lz) => {
