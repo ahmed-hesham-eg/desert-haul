@@ -252,12 +252,14 @@ export function createAudio(opts) {
     if (!ctx || !engine) return;
     const t = (when === undefined) ? ctx.currentTime : when;
     const r = Math.min(1, Math.max(0, (rpm - 500) / 1700));
-    engine.playbackRate.setTargetAtTime(0.66 + r * 0.94, t, 0.10);
-    engineGain.gain.setTargetAtTime(0.20 + r * 0.15 + load * 0.10, t, 0.12);
+    // one real big-diesel recording (firing note ~33 Hz at its own pitch). Idle sits
+    // just above unity, the governor at 2.1x, so the note stays deep all the way up.
+    engine.playbackRate.setTargetAtTime(0.95 + r * 1.25, t, 0.10);
+    engineGain.gain.setTargetAtTime(0.27 + r * 0.20 + load * 0.13, t, 0.12);
     if (bodyF) bodyF.frequency.setTargetAtTime(560 + r * 1500, t, 0.15);
     if (pull) {
-      pull.s.playbackRate.setTargetAtTime(0.58 + r * 1.08, t, 0.10);
-      pull.g.gain.setTargetAtTime(0.015 + load * 0.24, t, 0.12);
+      pull.s.playbackRate.setTargetAtTime(0.85 + r * 1.25, t, 0.10);
+      pull.g.gain.setTargetAtTime(0.02 + load * 0.32, t, 0.12);
     }
     const sp = Math.min(1, Math.abs(speed) / 26);
     if (tyre) {

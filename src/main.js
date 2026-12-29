@@ -408,7 +408,7 @@ window.__renderSound = async (seconds) => {
   const a = createAudio({ makeContext: () => off });
   await a.start();
   const dt = 0.05;
-  const ratios = [7.0, 4.4, 3.0, 2.2, 1.6, 1.2];
+  const ratios = [7.00, 4.60, 3.02, 1.98, 1.30, 0.855, 0.558];
   let speed = 0, gear = 1, rpm = 700, throttle = 0;
   for (let i = 0; i * dt < seconds; i++) {
     const t = i * dt;
@@ -416,9 +416,9 @@ window.__renderSound = async (seconds) => {
     const ratio = ratios[gear - 1] * 4.3;
     const wheelRpm = (Math.abs(speed) / (2 * Math.PI * 0.52)) * 60;
     rpm = Math.min(2100, Math.max(700, wheelRpm * ratio + throttle * 700));
-    if (rpm > 1750 && gear < 6) gear++;
+    if (rpm > 1600 && gear < 7) gear++;
     const accel = throttle * (0.9 / gear) - 0.02;
-    speed = Math.max(0, Math.min(25, speed + accel * dt));
+    speed = Math.max(0, Math.min(33.33, speed + accel * dt));
     a.update(rpm, throttle, speed, t);
   }
   const buf = await off.startRendering();
