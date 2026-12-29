@@ -104,9 +104,26 @@ const camLook = new THREE.Vector3(0, 2, 10);
 const tmpA = new THREE.Vector3();
 const tmpB = new THREE.Vector3();
 let orbit = 0.66;
+let camMode = 'chase';
+const tmpQ = new THREE.Quaternion();
 
 function updateCamera(dt) {
   if (!truck) return;
+  if (camMode === 'cockpit' && started) {
+    truck.eye.getWorldPosition(tmpA);
+    truck.eyeTarget.getWorldPosition(tmpB);
+    camera.position.copy(tmpA);
+    truck.cabPivot.getWorldQuaternion(tmpQ);
+    camera.up.set(0, 1, 0).applyQuaternion(tmpQ);
+    camera.lookAt(tmpB);
+    const fovC = 66 + Math.min(1, truck.speed / 25) * 4;
+    if (Math.abs(camera.fov - fovC) > 0.05) {
+      camera.fov += (fovC - camera.fov) * Math.min(1, dt * 3);
+      camera.updateProjectionMatrix();
+    }
+    return;
+  }
+  camera.up.set(0, 1, 0);
   if (!started) {
     orbit += dt * 0.09;
     const r = 34;
@@ -159,6 +176,11 @@ function frame(now) {
     if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
     truck.update(dt, input);
     audio.update(truck.rpm, input.throttle, truck.speed);
+    if (truck.cab) {
+      const on = camMode === 'cockpit';
+      truck.cab.light.intensity += ((on ? 2.2 : 0) - truck.cab.light.intensity) * Math.min(1, dt * 4);
+      truck.cab.light2.intensity += ((on ? 1.4 : 0) - truck.cab.light2.intensity) * Math.min(1, dt * 4);
+    }
     world.update(truck.pos, camera.position);
   } else if (truck) {
     truck.update(dt, { throttle: 0, brake: 0, steer: 0 });
@@ -191,7 +213,8 @@ function frame(now) {
   window.__STATS = {
     fps: Math.round(fpsEMA), renderScale, speed: truck ? truck.speed : 0,
     distance: truck ? truck.distance : 0, gear: truck ? truck.gear : 0,
-    calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
+    camMode, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
+    x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
     dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer, keys: [...input.keys], pad: { ...input.pad }, started,
   };
 }
@@ -204,10 +227,29 @@ $('go').addEventListener('click', () => {
   $('hud').classList.add('on');
   $('ctl').classList.add('on');
   $('mute').classList.add('on');
+  $('settingsBtn').classList.add('on');
   audio.start();
   checkOrientation();
   try { document.documentElement.requestFullscreen?.(); } catch (_) {}
   try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch (_) {}
+});
+
+const panel = $('panel');
+const settingsBtn = $('settingsBtn');
+settingsBtn.addEventListener('click', () => panel.classList.toggle('on'));
+function setCam(mode) {
+  camMode = mode;
+  document.querySelectorAll('#panel [data-cam]').forEach((b) => b.classList.toggle('on', b.dataset.cam === mode));
+  if (mode === 'chase') camera.up.set(0, 1, 0);
+}
+document.querySelectorAll('#panel [data-cam]').forEach((b) => {
+  b.addEventListener('click', () => setCam(b.dataset.cam));
+});
+$('resetBtn').addEventListener('click', () => {
+  if (truck) { truck.reset(); camPos.set(0, 6, -12); input.reset(); }
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() === 'c') setCam(camMode === 'chase' ? 'cockpit' : 'chase');
 });
 
 $('mute').addEventListener('click', () => {

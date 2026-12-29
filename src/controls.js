@@ -1,15 +1,13 @@
 // Touch + keyboard input and a synthesised diesel engine sound.
 export function createInput(root) {
   const state = { throttle: 0, brake: 0, steer: 0 };
-  const pad = { gas: false, brake: false, left: false, right: false };
+  const pad = { gas: false, brake: false };
   const keys = new Set();
   const pointerPad = new Map();
 
   const els = {
     gas: root.querySelector('#gas'),
     brake: root.querySelector('#brake'),
-    left: root.querySelector('#left'),
-    right: root.querySelector('#right'),
   };
 
   function setPad(name, on) {
@@ -38,6 +36,38 @@ export function createInput(root) {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
+  // ---- steering wheel: drag it like a real wheel, it self-centres on release ----
+  const wheelEl = root.querySelector('#wheel');
+  const wheelInner = root.querySelector('#wheelInner');
+  const WHEEL_MAX = 1.9;               // radians of visual lock at full steer
+  let wheelAngle = 0;
+  let dragging = null, dragStartX = 0, dragStartAngle = 0;
+
+  if (wheelEl) {
+    wheelEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      dragging = e.pointerId;
+      dragStartX = e.clientX;
+      dragStartAngle = wheelAngle;
+      wheelEl.classList.add('hit');
+      try { wheelEl.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    wheelEl.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== dragging) return;
+      const dx = e.clientX - dragStartX;
+      wheelAngle = Math.max(-WHEEL_MAX, Math.min(WHEEL_MAX, dragStartAngle + dx * 0.0092));
+    });
+    const end = (e) => {
+      if (e.pointerId !== dragging) return;
+      dragging = null;
+      wheelEl.classList.remove('hit');
+    };
+    wheelEl.addEventListener('pointerup', end);
+    wheelEl.addEventListener('pointercancel', end);
+    wheelEl.addEventListener('lostpointercapture', end);
+    wheelEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
     const k = e.key.toLowerCase();
@@ -45,7 +75,7 @@ export function createInput(root) {
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-  window.addEventListener('blur', () => { keys.clear(); pointerPad.clear(); for (const n of Object.keys(pad)) setPad(n, false); });
+  window.addEventListener('blur', () => { keys.clear(); pointerPad.clear(); for (const n of Object.keys(pad)) setPad(n, false); dragging = null; });
 
   const has = (...ks) => ks.some((k) => keys.has(k));
 
@@ -54,21 +84,35 @@ export function createInput(root) {
   state.update = (dt) => {
     const tGas = pad.gas || has('arrowup', 'w') ? 1 : 0;
     const tBrk = pad.brake || has('arrowdown', 's') ? 1 : 0;
-    const tSteer = (pad.right || has('arrowright', 'd') ? 1 : 0) - (pad.left || has('arrowleft', 'a') ? 1 : 0);
+    const keySteer = (has('arrowright', 'd') ? 1 : 0) - (has('arrowleft', 'a') ? 1 : 0);
+
+    if (dragging === null) {
+      wheelAngle += (0 - wheelAngle) * Math.min(1, dt * 7.0);
+      if (Math.abs(wheelAngle) < 0.003) wheelAngle = 0;
+    }
+    if (wheelInner) wheelInner.style.transform = 'rotate(' + wheelAngle.toFixed(3) + 'rad)';
+
+    let tSteer = keySteer;
+    if (dragging !== null) tSteer = wheelAngle / WHEEL_MAX;
+    else if (keySteer === 0) tSteer = wheelAngle / WHEEL_MAX;
 
     // pedals ramp so the truck never feels like a switch
     thr += (tGas - thr) * Math.min(1, dt * (tGas ? 7 : 12));
     brk += (tBrk - brk) * Math.min(1, dt * (tBrk ? 9 : 14));
-    // steering rate is already limited in the physics; keep the raw axis crisp
-    str += (tSteer - str) * Math.min(1, dt * 10);
+    str += (tSteer - str) * Math.min(1, dt * 16);
 
     state.throttle = thr;
     state.brake = brk;
     state.steer = str;
+    state.wheelAngle = wheelAngle;
     state.handbrake = has(' ');
     return state;
   };
-  state.reset = () => { keys.clear(); pointerPad.clear(); for (const n of Object.keys(pad)) setPad(n, false); };
+  state.reset = () => {
+    keys.clear(); pointerPad.clear(); dragging = null;
+    for (const n of Object.keys(pad)) setPad(n, false);
+    wheelAngle = 0;
+  };
   state.has = has;
   state.keys = keys;
   state.pad = pad;

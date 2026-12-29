@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { buildCab, buildDetails } from './interior.js';
 
 const MASS = 36000;
 const G = 9.81;
@@ -105,9 +106,23 @@ export class Truck {
       this.wheels.push({ node, mesh, steer: n === 'wheel_FL' || n === 'wheel_FR' });
     }
 
+    const cab = buildCab();
+    cabPivot.add(cab.group);
+    this.cab = cab;
+    this.details = buildDetails(model, trailerPivot);
+
     this.model = model;
     this.cabPivot = cabPivot;
     this.trailerPivot = trailerPivot;
+
+    // driver's eye and a look-ahead point, both riding on the cab so they roll with it
+    this.eye = new THREE.Object3D();
+    this.eye.position.set(0.56, 1.70, 1.34);
+    cabPivot.add(this.eye);
+    this.eyeTarget = new THREE.Object3D();
+    this.eyeTarget.position.set(0.34, 1.52, 45);
+    cabPivot.add(this.eyeTarget);
+
     this.root.add(model);
     this.root.position.copy(this.pos);
     return this;
@@ -134,8 +149,14 @@ export class Truck {
       this.cabPivot.rotation.x = this.pitch;
     }
     if (this.trailerPivot) this.trailerPivot.rotation.y = this.trailerYaw - this.yaw;
+    if (this.cab) {
+      this.cab.wheel.rotation.z = -this.steer * 4.2;
+      const kmh = this.speed * 3.6;
+      this.cab.rpmNeedle.rotation.z = 1.2 - (this.rpm / 2100) * 2.4;
+      this.cab.spdNeedle.rotation.z = 1.2 - (kmh / 120) * 2.4;
+    }
     for (const w of this.wheels) {
-      if (w.steer) w.node.rotation.y = this.steer;
+      if (w.steer) w.node.rotation.y = -this.steer;
       w.mesh.rotation.x = -this.wheelSpin;
     }
   }
@@ -190,7 +211,7 @@ export class Truck {
     this.steer += THREE.MathUtils.clamp(target - this.steer, -rate * h, rate * h);
 
     const yawRate = (this.speed * Math.tan(this.steer)) / WHEELBASE;
-    this.yaw += yawRate * h;
+    this.yaw -= yawRate * h; // positive steer = to the driver's right on screen
 
     // --- position ---
     this.pos.x += Math.sin(this.yaw) * this.speed * h;
