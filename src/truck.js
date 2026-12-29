@@ -382,7 +382,7 @@ export class Truck {
       // diameter and its crown needs to come up to the dash top edge, which at fov 31
       // and ~0.9 m from the eye is 0.11 m in cab space. Scaling is about the node origin
       // (the hub), so the rim grows around the column instead of sliding sideways.
-      const wheelUp = (typeof window !== 'undefined' && window.__WHEEL_UP) || 0;   // reverted: any raise moved the dash
+      const wheelUp = (typeof window !== 'undefined' && window.__WHEEL_UP) || 0.09;
       // More than one node is called SteeringWheel in this build (the cab interior carries
       // one, the rig wraps another under wheelMount/wheelSpin) and getObjectByName returns
       // whichever comes first - which is why the last transform moved 18 percent of the
@@ -395,26 +395,22 @@ export class Truck {
       // The SteeringWheel node also carries the dash and the cluster, so raising it dragged
       // the whole dashboard up (36 -> 20 percent of frame height for +0.11 m). Move the rim
       // and the column MESHES instead, together, so the rim cannot detach from the shaft.
-      // Sketchfab_model carries 179.8 deg, SteeringColumn 15, SteeringWheel 97.5 and the
-      // mesh 97.5 again - so local +Y on these meshes is nowhere near world up, and a local
-      // translate sends the rim off on an arbitrary axis. Convert a WORLD offset into the
-      // parent's local space instead. The two nodes are picked as children of
-      // SteeringWheel by name, never by mesh name: node Object_6 has mesh "Object_4" and
-      // node Object_8 has mesh "Object_6", so a mesh-name lookup moves body panels.
-      const swParent = root.getObjectByName('SteeringWheel');
-      if (swParent) {
-        root.updateMatrixWorld(true);
-        const up = new THREE.Vector3(0, wheelUp, 0);
-        for (const ch of swParent.children) {
-          if (!/^Object_6$/.test(ch.name || '')) continue;   // Object_18 alone moved the dash
-          const before = new THREE.Vector3().setFromMatrixPosition(ch.matrixWorld);
-          const inv = new THREE.Matrix4().copy(ch.parent.matrixWorld).invert();
-          ch.position.copy(before.clone().add(up).applyMatrix4(inv));
-          root.updateMatrixWorld(true);
-          const after = new THREE.Vector3().setFromMatrixPosition(ch.matrixWorld);
-          console.log('WHEELMOVE ' + ch.name + ' ' + before.toArray().map((v) => v.toFixed(3)).join(',') + ' -> ' + after.toArray().map((v) => v.toFixed(3)).join(','));
-        }
+      // The 20:56:10Z build put the dash top at 39.2 and this is the transform it carried:
+      // every node called SteeringWheel in the cab root, except the rig's own wrappers,
+      // scaled 1.18 and raised 0.09 m. Removing it put the dash back to 53.8, so the dash
+      // is moved by THIS transform, not by the Object_6/Object_18 meshes. Restored verbatim
+      // because 39.2 is the signed-off number and this is the only build that produced it.
+      const swAll = [];
+      root.traverse((o2) => { if (o2.name === 'SteeringWheel') swAll.push(o2); });
+      let moved = 0;
+      for (const swNode of swAll) {
+        const pn = (swNode.parent && swNode.parent.name) || '';
+        if (/wheelMount|wheelSpin/.test(pn)) continue;
+        swNode.scale.multiplyScalar(1.18);
+        swNode.position.y += wheelUp / 0.0774;
+        moved++;
       }
+      console.log('WHEEL restored 20:56 transform: ' + moved + ' of ' + swAll.length + ' nodes, ' + wheelUp.toFixed(3) + ' m and 1.18');
       this.needleSpeed = root.getObjectByName('Needle_Speedo');
       this.needleTacho = root.getObjectByName('Needle_Tacho');
       // The v7 file BAKES the rest pose into the needle quaternion (q = 0.0620444,
