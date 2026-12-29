@@ -60,6 +60,12 @@
     const down = (e) => {
       e.preventDefault();
       e.stopPropagation();
+      // the chevrons are a steering method of their own. In Wheel mode they must not
+      // drive the truck - the tester held the left arrow with the gas on, in Wheel mode,
+      // and drove it off the shoulder.
+      let mode = 'wheel';
+      try { mode = (JSON.parse(localStorage.getItem('dh.ctrl') || '{}').mode) || 'wheel'; } catch (_) {}
+      if (mode === 'wheel') return;
       CH()[k] = true;
       el.classList.add('hit');
     };
