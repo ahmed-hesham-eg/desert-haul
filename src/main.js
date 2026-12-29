@@ -265,7 +265,7 @@ function frame(now) {
     let n = 0;
     while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); simAcc -= FIXED_DT; n++; }
     if (n >= 15) simAcc = 0;
-    audio.update(truck.rpm, input.throttle, truck.speed);
+    audio.update(truck.rpm, input.throttle * truck.shiftLoad, truck.speed);
     world.update(truck.pos, camera.position);
   } else if (truck) {
     truck.update(dt, { throttle: 0, brake: 0, steer: 0 });

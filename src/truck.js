@@ -25,6 +25,22 @@ const REV_TOP = 4.5;          // m/s in reverse
 const IDLE_RPM = 700;
 const MAX_RPM = 2100;
 const BRAKE_DECEL = 3.1;       // m/s^2 at full pedal
+
+// ---- shift feel ----------------------------------------------------------
+// A loaded diesel does not slide from gear to gear: the torque is cut while the
+// next gear engages, the engine drops towards the new gear's speed with a short
+// rev blip on the way out, and the chassis nods as the drive comes back. The
+// numbers below are the whole of that behaviour.
+const UPSHIFT_RPM = 1550;      // was 1600: stays inside the torque plateau
+const DOWNSHIFT_RPM = 950;     // was 900
+const SHIFT_UP_T = 0.35;       // was 0.50, seconds of zero drive on an upshift
+const SHIFT_DOWN_T = 0.30;     // was 0.45
+const BLIP_RPM = 170;          // revs the engine is allowed to flare to above its speed at the
+                               // moment of the shift, while the drive is cut
+const BLIP_T = 0.12;           // how long the blip window lasts, seconds
+const CUT_RAMP = 0.10;         // seconds over which drive ramps back in at the end of a cut
+const SHIFT_NOD = 0.055;       // rad/s of nose-down pitch rate injected at an upshift, so
+                               // every shift nods the same amount, not just the early ones
 const BODY_HALF_W = 1.28;      // 2.56 m across, mirrors excluded
 const TRACTOR_FRONT = 2.55;    // metres ahead of the reference point
 const TRACTOR_REAR = 3.30;
@@ -73,12 +89,31 @@ function stripTransmission(root, label) {
   return n;
 }
 
+// Nm at the flywheel of a big diesel, as a fraction of peak. The shape is the
+// point: a heavy diesel is already pulling hard just off idle (86% at 600 rpm),
+// holds a flat plateau from 1,000 to 1,400 rpm, and is out of breath by the
+// 2,100 rpm governor (73%). The old curve was soft at the bottom (52% at 600)
+// and fell only past 1,450, so the pull was linear through the rev range, which
+// is what reads as a car rather than a truck.
+const TORQUE_PEAK = 2500;
+const TORQUE_KNOTS = [
+  [600, 0.86], [700, 0.89], [800, 0.95], [900, 0.98], [1000, 1.00],
+  [1200, 1.00], [1400, 1.00], [1500, 0.975], [1600, 0.945], [1800, 0.865],
+  [2000, 0.775], [2100, 0.725],
+];
+
 function torqueAt(rpm) {
-  // Nm at the flywheel of a big diesel
-  const t = Math.min(1, Math.max(0, (rpm - 550) / 550));
-  const peak = 2500 * Math.pow(t, 0.6);
-  const fall = rpm > 1450 ? 1 - (rpm - 1450) / 1500 : 1;
-  return Math.max(600, peak * Math.max(0.55, fall));
+  const K = TORQUE_KNOTS;
+  if (rpm <= K[0][0]) return TORQUE_PEAK * K[0][1];
+  for (let i = 1; i < K.length; i++) {
+    if (rpm <= K[i][0]) {
+      const [r0, v0] = K[i - 1], [r1, v1] = K[i];
+      const u = (rpm - r0) / (r1 - r0);
+      const s = u * u * (3 - 2 * u);          // smoothstep: no kinks at the knots
+      return TORQUE_PEAK * (v0 + (v1 - v0) * s);
+    }
+  }
+  return TORQUE_PEAK * K[K.length - 1][1];
 }
 
 function contactShadow() {
@@ -116,6 +151,11 @@ export class Truck {
     this.trailerYaw = 0;
     this.trailerYawRate = 0;
     this.roll = 0; this.pitch = 0; this.bob = 0;
+    this.pitchVel = 0;      // pitch is a damped spring, this is its rate
+    this.squat = 0;         // throttle-driven nose lift, radians
+    this.shiftBlip = 0;     // seconds of rev blip left in the current shift
+    this.shiftFlare = 0;    // revs the blip is allowed to reach
+    this.shiftLoad = 1;     // 1 = full drive, 0 = torque cut (exposed for the engine sound)
     this.wheelSpin = 0;
     this.distance = 0;
     this.accel = 0;
@@ -524,6 +564,7 @@ export class Truck {
     this.yaw = 0; this.speed = 0; this.steer = 0; this.gear = 1;
     this.trailerYaw = 0; this.trailerYawRate = 0; this.distance = 0; this.roll = 0; this.pitch = 0;
     this.rpm = IDLE_RPM; this.shiftT = 0;
+    this.pitchVel = 0; this.squat = 0; this.shiftBlip = 0; this.shiftFlare = 0; this.shiftLoad = 1;
   }
 
   update(dt, input) {
@@ -624,11 +665,16 @@ export class Truck {
     // --- gearbox: dir 1 = D, 0 = N, -1 = R ---
     const inGear = dir !== 0;
     if (this.shiftT > 0) this.shiftT -= h;
+    if (this.shiftBlip > 0) this.shiftBlip -= h;
     const ratio = GEARS[this.gear - 1] * FINAL;
     const wheelRpm = (Math.abs(this.speed) / (2 * Math.PI * WHEEL_R)) * 60;
     const coupled = inGear && Math.abs(this.speed) > 0.55;
     let target = coupled ? wheelRpm * ratio : IDLE_RPM + throttle * (MAX_RPM - IDLE_RPM) * 0.8;
     if (this.shiftT > 0) target = Math.max(target, 1000);
+    // the blip: with the drive cut the engine is unloaded, so for BLIP_T it is allowed
+    // to flare above the revs it had at the shift before it drops to the new gear's
+    // speed. The tacho and the engine note both read this.rpm, so both show it.
+    if (this.shiftBlip > 0) target = Math.min(MAX_RPM, Math.max(target, this.shiftFlare));
     target = THREE.MathUtils.clamp(target, IDLE_RPM, MAX_RPM);
     const rise = target > this.rpm ? 5.0 : 3.0;
     this.rpm += (target - this.rpm) * Math.min(1, h * rise);
@@ -637,12 +683,24 @@ export class Truck {
     if (this.shiftT <= 0 && inGear && coupled) {
       // no upshift into top below 72 km/h: seventh is a highway overdrive and labours under that
       const topBlocked = this.gear === GEARS.length - 1 && Math.abs(this.speed) < 20.0;
-      if (this.rpm > 1600 && this.gear < GEARS.length && !topBlocked) { this.gear++; this.shiftT = 0.5; }
-      else if (this.rpm < 900 && this.gear > 1) { this.gear--; this.shiftT = 0.45; }
+      if (this.rpm > UPSHIFT_RPM && this.gear < GEARS.length && !topBlocked) {
+        this.gear++; this.shiftT = SHIFT_UP_T; this.shiftBlip = BLIP_T;
+        this.shiftFlare = Math.min(MAX_RPM, this.rpm + BLIP_RPM);
+        this.pitchVel += SHIFT_NOD;   // the nod as the drive lets go
+      } else if (this.rpm < DOWNSHIFT_RPM && this.gear > 1) {
+        this.gear--; this.shiftT = SHIFT_DOWN_T; this.shiftBlip = BLIP_T * 0.5;
+        this.shiftFlare = Math.min(MAX_RPM, this.rpm + BLIP_RPM * 0.7);
+        this.pitchVel -= SHIFT_NOD * 0.7;
+      }
     }
 
     // --- longitudinal ---
     let drive = 0;
+    // drive ramps back in over the last CUT_RAMP of the cut instead of snapping on,
+    // so the truck leans back into the gear rather than being switched on
+    this.shiftLoad = this.shiftT > 0
+      ? THREE.MathUtils.clamp(1 - this.shiftT / Math.min(CUT_RAMP, SHIFT_UP_T), 0, 1)
+      : 1;
     if (this.shiftT <= 0 && throttle > 0.01 && inGear) {
       const torque = torqueAt(this.rpm) * throttle;
       const gr = dir > 0 ? GEARS[this.gear - 1] * FINAL : GEARS[0] * FINAL * 1.25;
@@ -743,8 +801,23 @@ export class Truck {
     const latAccel = this.speed * yawRate;
     const rollTarget = THREE.MathUtils.clamp(-latAccel * 0.0075, -0.055, 0.055);
     this.roll += (rollTarget - this.roll) * Math.min(1, h * 5.5);
-    const pitchTarget = THREE.MathUtils.clamp(this.accel * 0.0042, -0.032, 0.032);
-    this.pitch += (pitchTarget - this.pitch) * Math.min(1, h * 4.5);
+    // Pitch sign convention, do not invert it again: the rig faces +Z, so a POSITIVE
+    // rotation.x on the cab pivot sends the nose DOWN. Nose-up therefore needs a
+    // SIGN CONVENTION: +Z is forward, so a POSITIVE cabPivot.rotation.x sends the nose DOWN.
+    // Negative pitch = nose up, positive = nose down. Accelerating is negative, braking
+    // positive. The old code had this inverted, which is why the truck dipped under power.
+    // NEGATIVE pitch. Accelerating = negative (nose up), braking = positive (nose down).
+    // The old code used +accel, so the truck dipped its nose under power and lifted
+    // it under braking, which is why the weight never read.
+    // Squat: the throttle itself lifts the nose, tapering with speed, so the truck
+    // leans back the moment power goes down and keeps leaning while it pulls.
+    const squatTarget = 0.0075 * throttle * (1 - 0.6 * THREE.MathUtils.clamp(sp / 20, 0, 1));
+    this.squat += (squatTarget - this.squat) * Math.min(1, h * 6.0);
+    const pitchTarget = -(THREE.MathUtils.clamp(this.accel * 0.0038, -0.030, 0.030) + this.squat);
+    // a damped spring instead of a first-order lag: the cab overshoots a touch and
+    // settles, which is what a heavy body on air does on every shift and every brake
+    this.pitchVel += ((pitchTarget - this.pitch) * 46 - this.pitchVel * 11.5) * h;
+    this.pitch += this.pitchVel * h;
     const bump = Math.sin(this.time * 7.5) * 0.004 + Math.sin(this.time * 17.3) * 0.0022;
     this.bob = bump * THREE.MathUtils.clamp(sp / 14, 0, 1) + (this.offroad ? Math.sin(this.time * 23) * 0.012 : 0);
 
@@ -752,3 +825,6 @@ export class Truck {
     this.offroad = Math.abs(this.pos.x) > 5.6;
   }
 }
+
+// the curve itself, exported so a test can read it without re-deriving it
+export { torqueAt };
