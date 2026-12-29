@@ -176,13 +176,13 @@ export class Truck {
       cab = { group: holder, wheel: wheelNode, rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
         glb: true, bbox: { size: size.toArray(), centre: centre.toArray() } };
       console.log('CAB glb bbox ' + JSON.stringify(cab.bbox));
-      } catch (e) { console.warn('cab glb failed: ' + (e && e.message)); cab = null; }
       root.traverse((o) => {
         if (!o.isMesh) return;
         const b = new THREE.Box3().setFromObject(o);
         const c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
         console.log('CAB part ' + (o.name || '?') + ' c=' + c.toArray().map(v => v.toFixed(2)).join(',') + ' s=' + sz.toArray().map(v => v.toFixed(2)).join(','));
       });
+      } catch (e) { console.warn('cab glb failed: ' + (e && e.message)); cab = null; }
     }
     if (!cab) {
       cab = buildCab();
