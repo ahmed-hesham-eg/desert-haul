@@ -1,9 +1,29 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
+function grainTexture() {
+  const S = 256;
+  const cv = document.createElement('canvas');
+  cv.width = S; cv.height = S;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#808080';
+  c.fillRect(0, 0, S, S);
+  for (let i = 0; i < 9000; i++) {
+    const x = Math.random() * S, y = Math.random() * S;
+    const v = 110 + Math.random() * 70;
+    c.fillStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.35)';
+    c.fillRect(x, y, 1.6, 1.6);
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(6, 6);
+  return t;
+}
+const GRAIN = grainTexture();
+
 const MATS = {
-  dash: new THREE.MeshStandardMaterial({ color: 0x4a4139, roughness: 0.90, metalness: 0.04 }),
-  trim: new THREE.MeshStandardMaterial({ color: 0x6b6055, roughness: 0.72, metalness: 0.10 }),
+  dash: new THREE.MeshStandardMaterial({ color: 0x4a4139, roughness: 0.92, metalness: 0.04, map: GRAIN, bumpMap: GRAIN, bumpScale: 0.004 }),
+  trim: new THREE.MeshStandardMaterial({ color: 0x6b6055, roughness: 0.74, metalness: 0.10, map: GRAIN, bumpMap: GRAIN, bumpScale: 0.003 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xd3d6da, roughness: 0.24, metalness: 1.0 }),
   seat: new THREE.MeshStandardMaterial({ color: 0x33302c, roughness: 0.97, metalness: 0.0 }),
   skin: new THREE.MeshStandardMaterial({ color: 0x9c6f4f, roughness: 0.78, metalness: 0.0 }),
@@ -190,6 +210,11 @@ export function buildCab() {
   col.box('dash', 0.64, 0.44, 0.16, [-0.32, 0.99, 1.02]);
   for (let i = 0; i < 3; i++) col.box('rubber', 0.10, 0.06, 0.04, [-0.48 + i * 0.16, 1.13, 1.11]);
   col.box('dash', 2.38, 0.30, 0.20, [0, 0.98, 1.10]);
+  // stitched seam across the dash top and a passenger-side vent strip
+  col.box('trim', 2.26, 0.012, 0.03, [0, 0.87, 0.60]);
+  for (let i = 0; i < 7; i++) col.box('rubber', 0.055, 0.035, 0.02, [-0.95 + i * 0.09, 0.90, 0.44]);
+  col.box('trim', 0.34, 0.20, 0.03, [-0.86, 0.70, 0.50]);
+  col.box('chrome', 0.10, 0.03, 0.02, [-0.86, 0.70, 0.52]);
   // centre stack with vents and a switch strip
   col.box('trim', 0.42, 0.34, 0.12, [-0.24, 0.66, 1.02]);
   for (let i = 0; i < 3; i++) col.box('rubber', 0.09, 0.05, 0.03, [-0.38 + i * 0.14, 0.72, 1.09]);
