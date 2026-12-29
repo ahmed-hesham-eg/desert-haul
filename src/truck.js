@@ -134,11 +134,12 @@ export class Truck {
     // cab centre, so it needs a scale and an origin move before it can stand in for
     // the rig: 0.062 puts it at 2.5 m wide, 3.4 m tall, 5.1 m long, wheels on y = 0.
     if (/scania/.test((typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url)) {
-      const sc = 0.062;
-      const bb0 = new THREE.Box3().setFromObject(model);
-      const c0 = bb0.getCenter(new THREE.Vector3());
+      // measured off the file by the sourcing lane: 12.91 units per metre, rear axle
+      // centre at (0, 0, -29.32), model forward +Z, which matches the rig's forward.
+      // placement = translate(rig rear axle) * rotateY(0) * scale(0.07746) * translate(0,0,+29.32)
+      const sc = 0.07746;
       model.scale.setScalar(sc);
-      model.position.set(-c0.x * sc, -bb0.min.y * sc, -c0.z * sc);
+      model.position.set(0, 0, 29.32 * sc);
     }
     const casters = /body|trailer_mesh|trailer_fittings|door_/;
     model.traverse((o) => {
