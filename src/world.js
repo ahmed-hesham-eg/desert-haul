@@ -70,16 +70,16 @@ export async function buildWorld(scene, renderer, onProgress) {
   scene.add(group);
 
   const rr = [ROAD_W / TILE_ROAD, (ROAD_LEN + 120) / TILE_ROAD];
-  const [sky, aspD, aspN, aspR, sandD, sandN, sandR] = await Promise.all([
+  const [sky, aspD, aspN, aspA, sandD, sandN, sandR] = await Promise.all([
     loadTex(loader, './assets/sky.jpg', { srgb: true, aniso, onLoad: onProgress }),
     loadTex(loader, './assets/asp_d.webp', { srgb: true, aniso, repeat: rr, onLoad: onProgress }),
     loadTex(loader, './assets/asp_n.webp', { aniso, repeat: rr, onLoad: onProgress }),
-    loadTex(loader, './assets/asp_r.webp', { aniso, repeat: rr, onLoad: onProgress }),
+    loadTex(loader, './assets/asp_a.webp', { aniso, repeat: rr, onLoad: onProgress }),
     loadTex(loader, './assets/sand_d.webp', { srgb: true, aniso, onLoad: onProgress }),
     loadTex(loader, './assets/sand_n.webp', { aniso, onLoad: onProgress }),
     loadTex(loader, './assets/sand_r.webp', { aniso, onLoad: onProgress }),
   ]);
-  const assets = { sky, aspD, aspN, aspR, sandD, sandN, sandR };
+  const assets = { sky, aspD, aspN, aspA, sandD, sandN, sandR };
   assets.sky.mapping = THREE.EquirectangularReflectionMapping;
   assets.sky.colorSpace = THREE.SRGBColorSpace;
 
@@ -91,8 +91,29 @@ export async function buildWorld(scene, renderer, onProgress) {
   let hRowV = 0.5;
   {
     const info = analyseSky(assets.sky.image);
-    sunDir = info.dir; horizon = info.horizon; hRowV = info.hRow / 128;
-    if (sunDir.y < 0.30) { sunDir.y = 0.30; sunDir.normalize(); }
+    horizon = info.horizon; hRowV = info.hRow / 128;
+    // Re-aim the sun: rotate the panorama so the painted sun lands at a
+    // flattering azimuth (behind-left of the driving direction), then light
+    // the scene from that same direction so the sky and the shading agree.
+    const srcTheta = Math.atan2(info.dir.z, info.dir.x);
+    const targetTheta = -0.55;
+    let shift = (srcTheta - targetTheta) / (Math.PI * 2);
+    shift = shift - Math.floor(shift);
+    assets.sky.dispose();
+    const img = assets.sky.image;
+    const cv = document.createElement('canvas');
+    cv.width = img.width; cv.height = img.height;
+    const c2 = cv.getContext('2d');
+    const off = Math.round(shift * img.width);
+    c2.drawImage(img, -off, 0);
+    c2.drawImage(img, img.width - off, 0);
+    const rot = new THREE.CanvasTexture(cv);
+    rot.colorSpace = THREE.SRGBColorSpace;
+    rot.mapping = THREE.EquirectangularReflectionMapping;
+    rot.wrapS = THREE.RepeatWrapping;
+    assets.sky = rot;
+    const el = 0.34;
+    sunDir.set(Math.cos(el) * Math.cos(targetTheta), Math.sin(el), Math.cos(el) * Math.sin(targetTheta)).normalize();
   }
   scene.environment = pmrem.fromEquirectangular(assets.sky).texture;
   scene.environmentIntensity = 1.0;
@@ -156,7 +177,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   // ---- ground ----
   const sandMat = new THREE.MeshStandardMaterial({
     map: assets.sandD, normalMap: assets.sandN, roughnessMap: assets.sandR,
-    roughness: 1, metalness: 0, envMapIntensity: 0.7,
+    roughness: 1, metalness: 0, envMapIntensity: 0.7, color: 0xd9c6a6,
   });
   const GSIZE = 4000, GSEG = 200;
   const gRepeat = GSIZE / TILE_SAND;
@@ -187,8 +208,9 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   // ---- road ----
   const roadMat = new THREE.MeshStandardMaterial({
-    map: assets.aspD, normalMap: assets.aspN, roughnessMap: assets.aspR,
-    roughness: 1, metalness: 0, envMapIntensity: 0.75,
+    map: assets.aspD, normalMap: assets.aspN,
+    roughnessMap: assets.aspA, metalnessMap: assets.aspA,
+    roughness: 1, metalness: 1, envMapIntensity: 0.5, color: 0xc9c6c2,
   });
   const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_W, ROAD_LEN + 120), roadMat);
   road.rotation.x = -Math.PI / 2;
@@ -209,26 +231,58 @@ export async function buildWorld(scene, renderer, onProgress) {
     group.add(sh);
   }
 
-  // lane markings
-  const paint = new THREE.MeshStandardMaterial({ color: 0xd9d2c2, roughness: 0.62, metalness: 0, envMapIntensity: 0.4 });
-  const dashGeo = new THREE.PlaneGeometry(0.15, 3.2);
-  dashGeo.rotateX(-Math.PI / 2);
-  const dashCount = Math.floor(ROAD_LEN / 12);
-  const dashes = new THREE.InstancedMesh(dashGeo, paint, dashCount);
+  // lane markings painted onto one long strip: worn edges, uneven coverage,
+  // plus the darker polished bands where the wheels run
+  const markTex = (() => {
+    const W = 256, H = 1024;                 // 8.4 m wide, 32 m long per tile
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    const px = (xm) => ((xm + ROAD_W / 2) / ROAD_W) * W;
+    const band = (xm, wm, style) => {
+      const w = (wm / ROAD_W) * W;
+      c.fillStyle = style;
+      c.fillRect(px(xm) - w / 2, 0, w, H);
+    };
+    for (const x of [-3.0, -1.2, 1.2, 3.0]) band(x, 0.62, 'rgba(0,0,0,0.16)');
+    const paint = (xm, wm, y0, y1) => {
+      const w = Math.max(2, (wm / ROAD_W) * W);
+      c.fillStyle = 'rgba(232,226,210,0.95)';
+      c.fillRect(px(xm) - w / 2, y0, w, y1 - y0);
+    };
+    const mToPx = H / 32;
+    paint(-(ROAD_W / 2 - 0.30), 0.13, 0, H);
+    paint(ROAD_W / 2 - 0.30, 0.13, 0, H);
+    for (const st of [0, 12, 24]) paint(0, 0.15, st * mToPx, (st + 3.2) * mToPx);
+    // wear: nibble the paint so the lines look laid down, not drawn
+    c.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 5200; i++) {
+      c.globalAlpha = Math.random() * 0.5;
+      c.beginPath();
+      c.arc(Math.random() * W, Math.random() * H, Math.random() * 1.6 + 0.2, 0, 6.283);
+      c.fill();
+    }
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = 'source-over';
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = aniso;
+    t.repeat.set(1, (ROAD_LEN + 120) / 32);
+    return t;
+  })();
+  const marks = new THREE.Mesh(
+    new THREE.PlaneGeometry(ROAD_W, ROAD_LEN + 120),
+    new THREE.MeshStandardMaterial({
+      map: markTex, transparent: true, roughness: 0.7, metalness: 0,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    })
+  );
+  marks.rotation.x = -Math.PI / 2;
+  marks.position.set(0, 0.026, ROAD_LEN / 2 - 40);
+  marks.renderOrder = 1;
+  group.add(marks);
   const m = new THREE.Matrix4();
-  for (let i = 0; i < dashCount; i++) {
-    m.makeTranslation(0, 0.028, i * 12 + 2);
-    dashes.setMatrixAt(i, m);
-  }
-  dashes.instanceMatrix.needsUpdate = true;
-  group.add(dashes);
-
-  for (const s of [-1, 1]) {
-    const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.12, ROAD_LEN + 120), paint);
-    edge.rotation.x = -Math.PI / 2;
-    edge.position.set(s * (ROAD_W / 2 - 0.28), 0.028, ROAD_LEN / 2 - 40);
-    group.add(edge);
-  }
 
   // ---- roadside posts (every 100 m, both sides) ----
   const postGeo = new THREE.BoxGeometry(0.11, 0.9, 0.11);

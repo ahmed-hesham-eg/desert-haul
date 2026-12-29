@@ -120,85 +120,90 @@ export function createInput(root) {
 }
 
 export function createAudio() {
-  let ctx = null, master = null, engineGain = null, lp = null;
-  let osc1 = null, osc2 = null, sub = null, windGain = null, windFilter = null;
+  let ctx = null, master = null;
+  const buffers = {};
+  let engine = null, engineGain = null, tyre = null, tyreGain = null;
   let started = false, muted = false;
 
-  function start() {
+  async function start() {
     if (started) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    ctx = new AC();
     started = true;
-
+    ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = 0.0;
+    master.gain.value = 0;
     master.connect(ctx.destination);
 
-    lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 420;
-    lp.Q.value = 0.9;
-
-    engineGain = ctx.createGain();
-    engineGain.gain.value = 0.5;
-    engineGain.connect(lp);
-    lp.connect(master);
-
-    osc1 = ctx.createOscillator(); osc1.type = 'sawtooth'; osc1.frequency.value = 34;
-    osc2 = ctx.createOscillator(); osc2.type = 'sawtooth'; osc2.frequency.value = 34.6;
-    sub = ctx.createOscillator(); sub.type = 'square'; sub.frequency.value = 17;
-    const g1 = ctx.createGain(); g1.gain.value = 0.45;
-    const g2 = ctx.createGain(); g2.gain.value = 0.35;
-    const g3 = ctx.createGain(); g3.gain.value = 0.28;
-    osc1.connect(g1).connect(engineGain);
-    osc2.connect(g2).connect(engineGain);
-    sub.connect(g3).connect(engineGain);
-    osc1.start(); osc2.start(); sub.start();
-
-    // wind + tyre noise
-    const len = ctx.sampleRate * 2;
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1;
-      last = 0.97 * last + 0.03 * w;
-      data[i] = last * 3.2;
+    const load = async (name, url) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('audio ' + url);
+      buffers[name] = await ctx.decodeAudioData(await res.arrayBuffer());
+    };
+    try {
+      await Promise.all([
+        load('idle', './assets/idle.ogg'),
+        load('tyre', './assets/tyre.ogg'),
+        load('air', './assets/air.ogg'),
+      ]);
+    } catch (e) {
+      return;
     }
-    const noise = ctx.createBufferSource();
-    noise.buffer = buf; noise.loop = true;
-    windFilter = ctx.createBiquadFilter();
-    windFilter.type = 'bandpass';
-    windFilter.frequency.value = 620;
-    windFilter.Q.value = 0.6;
-    windGain = ctx.createGain();
-    windGain.gain.value = 0.0;
-    noise.connect(windFilter).connect(windGain).connect(master);
-    noise.start();
 
-    master.gain.setTargetAtTime(muted ? 0 : 0.16, ctx.currentTime, 1.2);
+    engine = ctx.createBufferSource();
+    engine.buffer = buffers.idle;
+    engine.loop = true;
+    engineGain = ctx.createGain();
+    engineGain.gain.value = 0;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1100;
+    lp.Q.value = 0.6;
+    engine.connect(lp).connect(engineGain).connect(master);
+    engine.start();
+
+    tyre = ctx.createBufferSource();
+    tyre.buffer = buffers.tyre;
+    tyre.loop = true;
+    tyreGain = ctx.createGain();
+    tyreGain.gain.value = 0;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 700;
+    bp.Q.value = 0.5;
+    tyre.connect(bp).connect(tyreGain).connect(master);
+    tyre.start();
+
+    master.gain.setTargetAtTime(muted ? 0 : 0.42, ctx.currentTime, 0.9);
   }
 
   function update(rpm, load, speed) {
-    if (!ctx) return;
+    if (!ctx || !engine) return;
     const t = ctx.currentTime;
-    const f = Math.max(12, (rpm / 60) * 3);
-    osc1.frequency.setTargetAtTime(f, t, 0.06);
-    osc2.frequency.setTargetAtTime(f * 1.007, t, 0.06);
-    sub.frequency.setTargetAtTime(f * 0.5, t, 0.08);
-    lp.frequency.setTargetAtTime(260 + load * 900 + Math.min(1, speed / 26) * 500, t, 0.1);
-    engineGain.gain.setTargetAtTime(0.35 + load * 0.5, t, 0.1);
-    windGain.gain.setTargetAtTime(Math.min(0.5, speed / 26 * 0.42), t, 0.2);
-    windFilter.frequency.setTargetAtTime(420 + speed * 30, t, 0.2);
+    engine.playbackRate.setTargetAtTime(0.74 + (rpm / 2100) * 0.75, t, 0.14);
+    engineGain.gain.setTargetAtTime(0.34 + load * 0.36, t, 0.16);
+    const sp = Math.min(1, speed / 26);
+    tyre.playbackRate.setTargetAtTime(0.8 + sp * 0.55, t, 0.25);
+    tyreGain.gain.setTargetAtTime(sp * 0.42, t, 0.3);
+  }
+
+  function airBrake() {
+    if (!ctx || !buffers.air) return;
+    const s = ctx.createBufferSource();
+    s.buffer = buffers.air;
+    const g = ctx.createGain();
+    g.gain.value = 0.5;
+    s.connect(g).connect(master);
+    s.start();
   }
 
   return {
     start,
     update,
+    airBrake,
     toggleMute() {
       muted = !muted;
-      if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.16, ctx.currentTime, 0.08);
+      if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.42, ctx.currentTime, 0.08);
       return muted;
     },
     get muted() { return muted; },

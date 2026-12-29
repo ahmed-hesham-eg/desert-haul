@@ -133,13 +133,13 @@ function updateCamera(dt) {
     camLook.lerp(tmpB, 1 - Math.exp(-dt * 3));
   } else {
     const speedN = Math.min(1, truck.speed / 25);
-    const back = 21.0 + speedN * 3.0;
-    const side = truck.steer * 3.0;
-    tmpA.set(-Math.sin(truck.yaw) * back + Math.cos(truck.yaw) * side, 6.4 + speedN * 0.9,
+    const back = 15.5 + speedN * 2.2;
+    const side = truck.steer * 2.2;
+    tmpA.set(-Math.sin(truck.yaw) * back + Math.cos(truck.yaw) * side, 4.9 + speedN * 0.7,
              -Math.cos(truck.yaw) * back - Math.sin(truck.yaw) * side).add(truck.pos);
     tmpA.y = Math.max(tmpA.y, 1.6);
     camPos.lerp(tmpA, 1 - Math.exp(-dt * 6.0));
-    tmpB.set(Math.sin(truck.yaw) * 25, 3.0, Math.cos(truck.yaw) * 25).add(truck.pos);
+    tmpB.set(Math.sin(truck.yaw) * 14, 2.9, Math.cos(truck.yaw) * 14).add(truck.pos);
     camLook.lerp(tmpB, 1 - Math.exp(-dt * 6));
   }
   camera.position.copy(camPos);
@@ -164,6 +164,7 @@ let slowCount = 0;
 const hud = { spd: $('spd'), gear: $('gear').querySelector('b'), rpm: $('rpm').querySelector('i'),
   fps: $('fps').querySelector('b'), scale: $('scale'), track: $('track').querySelector('i'), lbl: $('tracklbl') };
 let hudT = 0;
+let prevBrake = 0;
 
 function frame(now) {
   const raw = now - last;
@@ -176,6 +177,8 @@ function frame(now) {
     if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
     truck.update(dt, input);
     audio.update(truck.rpm, input.throttle, truck.speed);
+    if (input.brake > 0.5 && prevBrake <= 0.5 && truck.speed > 0.6) audio.airBrake();
+    prevBrake = input.brake;
     if (truck.cab) {
       const on = camMode === 'cockpit';
       truck.cab.light.intensity += ((on ? 2.2 : 0) - truck.cab.light.intensity) * Math.min(1, dt * 4);
@@ -185,7 +188,7 @@ function frame(now) {
   } else if (truck) {
     truck.update(dt, { throttle: 0, brake: 0, steer: 0 });
   }
-  updateCamera(dt);
+  if (!window.__FREEZE) updateCamera(dt);
 
   // adaptive resolution
   scaleCheckT += dt;
@@ -220,9 +223,21 @@ function frame(now) {
 }
 renderer.setAnimationLoop(frame);
 
+window.__setCam = (px, py, pz, lx, ly, lz) => {
+  window.__FREEZE = true;
+  camera.position.set(px, py, pz);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(lx, ly, lz);
+};
+window.__release = () => { window.__FREEZE = false; };
+
 // ---------------- start ----------------
 $('go').addEventListener('click', () => {
   started = true;
+  if (truck) {
+    camPos.set(-Math.sin(truck.yaw) * 22 + truck.pos.x, 6.6, -Math.cos(truck.yaw) * 22 + truck.pos.z);
+    camLook.set(Math.sin(truck.yaw) * 20 + truck.pos.x, 3.2, Math.cos(truck.yaw) * 20 + truck.pos.z);
+  }
   $('start').classList.remove('on');
   $('hud').classList.add('on');
   $('ctl').classList.add('on');

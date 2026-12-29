@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { buildCab, buildDetails } from './interior.js';
+import { buildCab } from './interior.js';
+import { buildVehicle } from './veh.js';
 
 const MASS = 36000;
 const G = 9.81;
@@ -20,6 +21,28 @@ function torqueAt(rpm) {
   const peak = 1900 * Math.pow(t, 0.6);
   const fall = rpm > 1450 ? 1 - (rpm - 1450) / 1500 : 1;
   return Math.max(600, peak * Math.max(0.55, fall));
+}
+
+function contactShadow() {
+  const S = 256;
+  const cv = document.createElement('canvas');
+  cv.width = S; cv.height = S;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  g.addColorStop(0, 'rgba(0,0,0,0.62)');
+  g.addColorStop(0.5, 'rgba(0,0,0,0.30)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(cv);
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.8, 25),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.85 })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(0, 0.038, -2.0);
+  mesh.renderOrder = 2;
+  return mesh;
 }
 
 export class Truck {
@@ -43,87 +66,30 @@ export class Truck {
   }
 
   async load(renderer, onProgress) {
-    const ktx2 = new KTX2Loader()
-      .setTranscoderPath('./assets/basis/')
-      .detectSupport(renderer);
-    const loader = new GLTFLoader();
-    loader.setKTX2Loader(ktx2);
-    loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.loadAsync('./assets/truck.glb', onProgress);
-    const model = gltf.scene;
-
-    model.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = false;
-        o.frustumCulled = true;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const mat of mats) {
-          if (!mat) continue;
-          if (mat.name === 'glass') {
-            o.material = new THREE.MeshPhysicalMaterial({
-              color: 0x101a1e, metalness: 0, roughness: 0.07,
-              transparent: true, opacity: 0.62, envMapIntensity: 2.0,
-              clearcoat: 1, clearcoatRoughness: 0.05,
-            });
-          } else {
-            mat.envMapIntensity = 1.0;
-            if (mat.name === 'chrome' || mat.name === 'mirror') mat.envMapIntensity = 1.35;
-            if (mat.name === 'tyre') mat.envMapIntensity = 0.35;
-            if (mat.transmission !== undefined && mat.transmission > 0) mat.transmission = 0;
-          }
-        }
-      }
-    });
-
-    const get = (n) => model.getObjectByName(n);
-
-    // cab pivot so the body can roll on its springs while the wheels stay flat
-    const cabPivot = new THREE.Group();
-    cabPivot.position.set(0, 0.95, 5.6);
-    model.add(cabPivot);
-    model.updateMatrixWorld(true);
-    for (const n of ['body', 'door_L', 'door_R', 'fittings']) {
-      const o = get(n);
-      if (o) cabPivot.attach(o);
-    }
-
-    // trailer hinge at the kingpin
-    const trailerPivot = new THREE.Group();
-    trailerPivot.position.set(0, 0.9, 2.0);
-    model.add(trailerPivot);
-    model.updateMatrixWorld(true);
-    const trailerNode = get('trailer');
-    if (trailerNode) trailerPivot.attach(trailerNode);
-
-    for (const n of ['wheel_FL', 'wheel_FR', 'wheel_ML', 'wheel_MR', 'wheel_RL', 'wheel_RR',
-                     'trailer_wheel_1L', 'trailer_wheel_1R', 'trailer_wheel_2L', 'trailer_wheel_2R',
-                     'trailer_wheel_3L', 'trailer_wheel_3R']) {
-      const node = get(n);
-      if (!node) continue;
-      const mesh = node.children.find((c) => c.isMesh) || node;
-      node.rotation.order = 'YXZ';
-      this.wheels.push({ node, mesh, steer: n === 'wheel_FL' || n === 'wheel_FR' });
-    }
+    const v = buildVehicle();
+    const cabPivot = v.cabPivot;
+    const trailerPivot = v.trailerPivot;
+    this.wheels = v.wheels;
+    this.model = v.root;
 
     const cab = buildCab();
+    cab.group.scale.set(1.0, 0.96, 0.62);
+    cab.group.position.set(0, -0.06, -0.42);
     cabPivot.add(cab.group);
     this.cab = cab;
-    this.details = buildDetails(model, trailerPivot);
 
-    this.model = model;
     this.cabPivot = cabPivot;
     this.trailerPivot = trailerPivot;
 
-    // driver's eye and a look-ahead point, both riding on the cab so they roll with it
     this.eye = new THREE.Object3D();
-    this.eye.position.set(0.56, 1.70, 1.34);
+    this.eye.position.set(0.58, 1.42, 0.36);
     cabPivot.add(this.eye);
     this.eyeTarget = new THREE.Object3D();
-    this.eyeTarget.position.set(0.34, 1.52, 45);
+    this.eyeTarget.position.set(0.34, 1.12, 40);
     cabPivot.add(this.eyeTarget);
 
-    this.root.add(model);
+    this.root.add(this.model);
+    this.root.add(contactShadow());
     this.root.position.copy(this.pos);
     return this;
   }
