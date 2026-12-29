@@ -224,7 +224,7 @@ export function buildCab() {
   col.box('dash', 0.76, 0.46, 0.30, [0.52, 1.06, 1.02]);
   col.box('trim', 0.78, 0.04, 0.12, [0.52, 1.30, 0.90]);
   // rounded hood and dash leading edges so nothing reads as a flat slab
-  col.cyl('dash', 0.115, 0.115, 0.78, 14, [0.52, 1.33, 0.94], [0, 0, Math.PI / 2]);
+  col.cyl('rubber', 0.072, 0.072, 0.80, 14, [0.52, 1.30, 0.96], [0, 0, Math.PI / 2]);
   col.cyl('dash', 0.055, 0.055, 2.38, 12, [0, 0.99, 1.19], [0, 0, Math.PI / 2]);
   col.cyl('dash', 0.045, 0.045, 2.38, 10, [0, 0.965, 0.56], [0, 0, Math.PI / 2]);
   col.cyl('dash', 0.05, 0.05, 2.42, 10, [0, 0.75, 1.05], [0, 0, Math.PI / 2]);
