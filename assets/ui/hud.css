@@ -415,9 +415,6 @@ body.cam-cockpit .dh-mission {
   background: linear-gradient(90deg, rgba(54, 9, 16, .70), rgba(16, 9, 11, .62));
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .08);
 }
-body.cam-cockpit .dh-mission__flag,
-body.cam-cockpit .dh-mission__row--sub { display: none; }
-body.cam-cockpit .dh-mission__row b { font-size: 11px; }
 
 
 /* ---- HUD lane round two: numbers on the dial faces (selectors copied from their
