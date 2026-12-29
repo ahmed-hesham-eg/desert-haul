@@ -53,11 +53,11 @@ const HITCH_BACK = 2.20;       // reference point to the fifth wheel
 // means changing this object and the file it points at, not the physics.
 export const TRUCK_MODEL = {
   url: './assets/semi.glb',
-  cab: './assets/scania-v7.glb',
+  cab: './assets/scania-v8.glb',
   // The trailer is a NODE named 'trailer' in semi.glb (23 nodes, 17,286 tris), not a mesh
   // name, which is why an earlier mesh-name probe missed it. So the old tractor can be
   // hidden by node name and the trailer stays behind the Scania with nothing moved.
-  body: './assets/scania-v7.glb',
+  body: './assets/scania-v8.glb',
   bodyNodes: ['body', 'door_L', 'door_R', 'fittings'],
   trailerNode: 'trailer',
   steerWheels: ['wheel_FL', 'wheel_FR'],
@@ -409,6 +409,22 @@ export class Truck {
         swNode.scale.multiplyScalar(1.18);
         swNode.position.y += wheelUp / 0.0774;
         moved++;
+      }
+      // then raise the rim itself, by DIRECT REFERENCE, with a WORLD-space offset: the
+      // meshes sit under 179.8 + 15 + 97.5 + 97.5 degrees of rotation, so local +Y is not
+      // up. Nothing here is looked up by name.
+      {
+        const rimParent = swAll.find((n2) => !/wheelMount|wheelSpin/.test((n2.parent && n2.parent.name) || ''));
+        if (rimParent) {
+          const up = new THREE.Vector3(0, 0.158, 0);
+          for (const ch of rimParent.children) {
+            const before = new THREE.Vector3().setFromMatrixPosition(ch.matrixWorld);
+            const inv = new THREE.Matrix4().copy(ch.parent.matrixWorld).invert();
+            ch.position.copy(before.clone().add(up).applyMatrix4(inv));
+          }
+          root.updateMatrixWorld(true);
+          console.log('RIM raised 0.158 m world on ' + rimParent.children.map((c) => c.name).join(',') + ' uuid ' + rimParent.uuid);
+        }
       }
       console.log('WHEEL restored 20:56 transform: ' + moved + ' of ' + swAll.length + ' nodes, ' + wheelUp.toFixed(3) + ' m and 1.18');
       this.needleSpeed = root.getObjectByName('Needle_Speedo');

@@ -1,8 +1,8 @@
-const CACHE = 'desert-haul-v12';
+const CACHE = 'desert-haul-v13';
 const CORE = [
   './', './index.html', './bundle.js', './manifest.webmanifest',
   './assets/icon-192.png', './assets/icon-512.png', './assets/sky.jpg',
-  './assets/semi.glb', './assets/cab-interior.glb', './assets/scania-v7.glb',
+  './assets/semi.glb', './assets/cab-interior.glb', './assets/scania-v8.glb',
   './assets/engine.ogg', './assets/tyre.ogg', './assets/air.ogg',
   './assets/asp_d.webp', './assets/asp_n.webp', './assets/asp_a.webp',
   './assets/sand_d.webp', './assets/sand_n.webp', './assets/sand_r.webp'
