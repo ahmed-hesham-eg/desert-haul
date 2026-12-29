@@ -359,3 +359,8 @@
   #gR { right: calc(env(safe-area-inset-right) + 44vh); }
   #gearsel { right: calc(20px + env(safe-area-inset-right) + 19vh); }
 }
+
+/* the wheel must be the hit target for a finger: no child element on top of it,
+   and no browser gesture (scroll, zoom, pull-to-refresh) allowed to claim the drag */
+#wheel, #wheel * { touch-action: none; -webkit-user-select: none; user-select: none; }
+#wheelInner, #wheelInner svg { pointer-events: none; }

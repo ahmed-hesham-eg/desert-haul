@@ -29,7 +29,11 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.98;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+// the shadow map does not need rebuilding every frame: 15 Hz is invisible at speed
+// and it takes half the draw calls off three frames in four
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.4, 4000);
@@ -185,6 +189,7 @@ let fpsEMA = 60;
 const FIXED_DT = 1 / 60;
 let simAcc = 0;
 let dbgT = 0;
+let shadowT = 0;
 let scaleCheckT = 0;
 let slowCount = 0;
 const hud = { spd: $('spd'), rpmval: $('rpmval'), needleSpd: $('needleSpd'), needleRpm: $('needleRpm'),
@@ -238,6 +243,8 @@ function frame(now) {
   } else if (truck) {
     truck.update(dt, { throttle: 0, brake: 0, steer: 0 });
   }
+  shadowT += dtRaw;
+  if (shadowT >= 0.066) { shadowT = 0; renderer.shadowMap.needsUpdate = true; }
   if (!window.__FREEZE) updateCamera(dt);
 
   // adaptive resolution

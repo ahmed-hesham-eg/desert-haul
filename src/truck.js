@@ -6,13 +6,14 @@ import { buildCab } from './interior.js';
 import { installWheelSpin } from './wheel.js';
 
 
-const MASS = 36000;
+const MASS_LOADED = 36000;   // kg, tractor + loaded trailer
+const MASS_EMPTY = 16000;    // kg, tractor + empty trailer
 const G = 9.81;
 const WHEEL_R = 0.52;
 const WHEELBASE = 5.45;
 const TRAILER_LEN = 7.4;
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
-const GEARS = [5.6, 3.5, 2.4, 1.75, 1.3, 1.0];
+const GEARS = [7.0, 4.4, 3.0, 2.2, 1.6, 1.2];
 const FINAL = 4.3;
 const DRIVE_TOP = 25.0;        // m/s, governor
 const REV_TOP = 4.5;          // m/s in reverse
@@ -23,7 +24,7 @@ const BRAKE_DECEL = 3.1;       // m/s^2 at full pedal
 function torqueAt(rpm) {
   // Nm at the flywheel of a big diesel
   const t = Math.min(1, Math.max(0, (rpm - 550) / 550));
-  const peak = 1900 * Math.pow(t, 0.6);
+  const peak = 2500 * Math.pow(t, 0.6);
   const fall = rpm > 1450 ? 1 - (rpm - 1450) / 1500 : 1;
   return Math.max(600, peak * Math.max(0.55, fall));
 }
@@ -68,6 +69,7 @@ export class Truck {
     this.offroad = false;
     this.wheels = [];
     this.time = 0;
+    this.mass = MASS_LOADED;
   }
 
   async load(renderer, onProgress) {
@@ -390,14 +392,14 @@ export class Truck {
       drive = (torque * gr * 0.92) / WHEEL_R * (dir > 0 ? 1 : -1);
     }
     const drag = 0.5 * 1.2 * 0.62 * 8.9 * this.speed * Math.abs(this.speed);
-    const rollRes = (this.offroad ? 0.032 : 0.0072) * MASS * G * Math.sign(this.speed);
-    const engineBrake = inGear && throttle < 0.02 && Math.abs(this.speed) > 0.4 ? 0.045 * MASS * G * Math.sign(this.speed) : 0;
-    const brakeForce = brake * BRAKE_DECEL * MASS * Math.sign(this.speed);
+    const rollRes = (this.offroad ? 0.032 : 0.0072) * this.mass * G * Math.sign(this.speed);
+    const engineBrake = inGear && throttle < 0.02 && Math.abs(this.speed) > 0.4 ? 0.045 * this.mass * G * Math.sign(this.speed) : 0;
+    const brakeForce = brake * BRAKE_DECEL * this.mass * Math.sign(this.speed);
     // neutral holds the truck at rest once it is nearly stopped, like a park brake
-    const hold = (!inGear && Math.abs(this.speed) < 1.6) ? 0.10 * MASS * G * Math.sign(this.speed) : 0;
+    const hold = (!inGear && Math.abs(this.speed) < 1.6) ? 0.10 * this.mass * G * Math.sign(this.speed) : 0;
 
     let net = drive - drag - rollRes - engineBrake - brakeForce - hold;
-    const accel = net / MASS;
+    const accel = net / this.mass;
     const prev = this.speed;
     this.speed += accel * h;
     if (prev !== 0 && Math.sign(this.speed) !== Math.sign(prev) && (brake > 0 || !inGear || Math.abs(drive) < 1)) this.speed = 0;
@@ -429,14 +431,14 @@ export class Truck {
     const HCG = 1.15;                       // centre of gravity height
     const FRONT_SHARE = 0.34;               // static front axle share, laden tractor
     const mu = this.offroad ? 0.55 : 0.85;  // dry asphalt vs sand shoulder
-    const Nf = Math.max(0, MASS * G * FRONT_SHARE - (MASS * this.accel * HCG) / WHEELBASE);
-    const Nr = Math.max(0, MASS * G * (1 - FRONT_SHARE) + (MASS * this.accel * HCG) / WHEELBASE);
+    const Nf = Math.max(0, this.mass * G * FRONT_SHARE - (this.mass * this.accel * HCG) / WHEELBASE);
+    const Nr = Math.max(0, this.mass * G * (1 - FRONT_SHARE) + (this.mass * this.accel * HCG) / WHEELBASE);
     const tractionMax = mu * Nr;            // rear axle does the driving
     if (drive > tractionMax) { this.wheelSlip = (drive - tractionMax) / Math.max(1, tractionMax); drive = tractionMax; }
     else this.wheelSlip = 0;
 
     let yawRate = (this.speed * Math.tan(this.steer)) / WHEELBASE;
-    const latMax = mu * (Nf + Nr) / MASS;   // m/s^2 a tyre can hold
+    const latMax = mu * (Nf + Nr) / this.mass;   // m/s^2 a tyre can hold
     const vAbs = Math.max(Math.abs(this.speed), 0.5);
     const yawMax = latMax / vAbs;
     this.latDemand = Math.abs(this.speed * yawRate);
