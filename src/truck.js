@@ -21,6 +21,44 @@ const IDLE_RPM = 700;
 const MAX_RPM = 2100;
 const BRAKE_DECEL = 3.1;       // m/s^2 at full pedal
 
+// ---- the model seam ---------------------------------------------------------
+// Everything the simulation needs from a truck model, in one place. Swapping to
+// the sourced Scania (one GLB with exterior and interior from the same author)
+// means changing this object and the file it points at, not the physics.
+export const TRUCK_MODEL = {
+  url: './assets/semi.glb',
+  cab: './assets/cab-interior.glb',
+  bodyNodes: ['body', 'door_L', 'door_R', 'fittings'],
+  trailerNode: 'trailer',
+  steerWheels: ['wheel_FL', 'wheel_FR'],
+  driveWheels: ['wheel_ML', 'wheel_MR', 'wheel_RL', 'wheel_RR'],
+  trailerWheels: ['trailer_wheel_1L', 'trailer_wheel_1R', 'trailer_wheel_2L',
+                  'trailer_wheel_2R', 'trailer_wheel_3L', 'trailer_wheel_3R'],
+  steeringWheel: 'truck-cabin-interior_steering_wheel',
+};
+
+// Any material that asks for transmission makes three.js render the whole scene a
+// second time into a transmission buffer. That single flag doubled every draw call
+// and every triangle in this build, so it is stripped from every model that loads.
+function stripTransmission(root, label) {
+  let n = 0;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (m && m.transmission !== undefined && m.transmission > 0) {
+        m.transmission = 0;
+        m.transparent = true;
+        m.opacity = Math.min(m.opacity === undefined ? 1 : m.opacity, 0.45);
+        m.needsUpdate = true;
+        n++;
+      }
+    }
+  });
+  if (n && typeof console !== 'undefined') console.log('transmission stripped from ' + label + ': ' + n + ' material(s)');
+  return n;
+}
+
 function torqueAt(rpm) {
   // Nm at the flywheel of a big diesel
   const t = Math.min(1, Math.max(0, (rpm - 550) / 550));
@@ -79,7 +117,7 @@ export class Truck {
     ktx2.detectSupport(renderer);
     loader.setKTX2Loader(ktx2);
     const gltf = await new Promise((res, rej) =>
-      loader.load('./assets/semi.glb', res, onProgress, rej));
+      loader.load((typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url, res, onProgress, rej));
     const model = gltf.scene;
     const casters = /body|trailer_mesh|trailer_fittings|door_/;
     model.traverse((o) => {
@@ -90,17 +128,9 @@ export class Truck {
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) if (m) {
         m.envMapIntensity = 1.15;
-        // glTF transmission makes three.js render the WHOLE scene a second time into a
-        // transmission buffer, which doubled every draw call and every triangle. Glass and
-        // beacons are the only users; plain transparency looks the same and costs nothing.
-        if (m.transmission !== undefined && m.transmission > 0) {
-          m.transmission = 0;
-          m.transparent = true;
-          m.opacity = Math.min(m.opacity === undefined ? 1 : m.opacity, 0.45);
-          m.needsUpdate = true;
-        }
       }
     });
+    stripTransmission(model, 'truck model');
     const find = (n) => model.getObjectByName(n);
 
     // The tractor's bodywork sits under a pivot so it can roll and pitch.
@@ -132,7 +162,7 @@ export class Truck {
     this.cabBody = bodyParts;   // hidden from the driver's seat
 
     let cab;
-    const cabUrl = (typeof window !== 'undefined' && window.__CAB_URL) || './assets/cab-interior.glb';
+    const cabUrl = (typeof window !== 'undefined' && window.__CAB_URL) || TRUCK_MODEL.cab;
     if (cabUrl) {
       try {
       const g = await new Promise((res, rej) => loader.load(cabUrl, res, undefined, rej));
@@ -195,6 +225,7 @@ export class Truck {
           if (o) o.visible = false;
         }
       }
+      stripTransmission(root, 'cab interior');
       const box = new THREE.Box3().setFromObject(root);
       const size = box.getSize(new THREE.Vector3());
       const centre = box.getCenter(new THREE.Vector3());
