@@ -326,20 +326,23 @@
 
 /* ---- bottom icon row ---- */
 .dh-icons {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(var(--dh-edge) + env(safe-area-inset-bottom));
+  position: fixed;
+  right: calc(14px + env(safe-area-inset-right));
+  top: calc(76px + env(safe-area-inset-top));
   display: flex;
-  gap: clamp(5px, 1.2vh, 9px);
+  flex-direction: column;
+  gap: 10px;
+  z-index: 34;
   pointer-events: auto;
 }
 .dh-ico {
-  width: clamp(24px, 6.8vh, 38px);
-  height: clamp(24px, 6.8vh, 38px);
-  border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, .22);
-  background: rgba(10, 8, 8, .50);
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .72);
+  background: rgba(10, 9, 8, .90);
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .55);
   color: rgba(255, 255, 255, .84);
   display: grid;
   place-items: center;
@@ -371,20 +374,32 @@
    on screen, impossible to tap. */
 .dh-top {
   position: fixed; z-index: 34;
-  right: calc(58px + env(safe-area-inset-right));
+  right: calc(14px + env(safe-area-inset-right));
   top: calc(8px + env(safe-area-inset-top));
   display: flex; gap: 8px;
 }
 .dh-rnd {
-  width: 44px; height: 44px; padding: 0; border-radius: 50%;
+  width: 56px; height: 56px; padding: 0; border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  border: 1px solid rgba(244, 237, 226, .22);
-  background: rgba(18, 15, 12, .42);
-  color: rgba(244, 237, 226, .88);
+  border: 2px solid rgba(255, 255, 255, .55);
+  background: rgba(10, 9, 8, .86);
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .55);
   touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
-.dh-rnd svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.dh-rnd svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .dh-rnd:active, .dh-rnd.hit { background: rgba(255, 176, 74, .30); border-color: rgba(255, 176, 74, .8); }
+
+/* #hud button is an id-level rule that strips border and background from every
+   button inside the HUD, so it beat .dh-rnd and the camera/settings buttons
+   rendered as bare white glyphs on the sky. Restate them at id level. */
+#hud .dh-rnd {
+  border: 2px solid rgba(255, 255, 255, .78);
+  background: rgba(10, 9, 8, .92);
+  color: #fff;
+}
+#hud .dh-rnd svg { stroke: #fff; }
+#hud .dh-rnd:active, #hud .dh-rnd.hit { background: rgba(255, 176, 74, .38); border-color: rgba(255, 176, 74, .95); }
 
 /* ---- in cockpit the mission card must not sit over the wheel or the cluster ----
    He switches to cockpit to look at the dash; a card across it defeats the point. */

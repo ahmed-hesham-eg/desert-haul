@@ -14,9 +14,13 @@ const WHEELBASE = 5.45;
 const TRAILER_LEN = 7.4;
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
 const PUSH_GAIN = 0.55;                 // rad/s of yaw the trailer can pull back at full hinge
-const GEARS = [7.0, 4.4, 3.0, 2.2, 1.6, 0.85];
+// seven evenly spaced gears, final drive 4.30. Top is a tall overdrive so 120 km/h
+// lands at 1,469 rpm instead of the 1,600 redline; first gear is unchanged, so
+// launch and 0-60 are unchanged. Steps are all 1.52-1.53, so an upshift at 1,750
+// lands near 1,150 rpm and nothing hunts.
+const GEARS = [7.00, 4.60, 3.02, 1.98, 1.30, 0.855, 0.558];
 const FINAL = 4.3;
-const DRIVE_TOP = 25.0;        // m/s, governor
+const DRIVE_TOP = 33.333;      // m/s, governor = 120 km/h (the speedo's full scale)
 const REV_TOP = 4.5;          // m/s in reverse
 const IDLE_RPM = 700;
 const MAX_RPM = 2100;
@@ -424,9 +428,9 @@ export class Truck {
 
     if (!inGear || dir < 0) this.gear = 1;
     if (this.shiftT <= 0 && inGear && coupled) {
-      // no upshift into top below 55 km/h: sixth is a highway gear and labours under that
-      const topBlocked = this.gear === GEARS.length - 1 && Math.abs(this.speed) < 15.3;
-      if (this.rpm > 1750 && this.gear < GEARS.length && !topBlocked) { this.gear++; this.shiftT = 0.5; }
+      // no upshift into top below 72 km/h: seventh is a highway overdrive and labours under that
+      const topBlocked = this.gear === GEARS.length - 1 && Math.abs(this.speed) < 20.0;
+      if (this.rpm > 1600 && this.gear < GEARS.length && !topBlocked) { this.gear++; this.shiftT = 0.5; }
       else if (this.rpm < 900 && this.gear > 1) { this.gear--; this.shiftT = 0.45; }
     }
 
@@ -462,10 +466,10 @@ export class Truck {
     // usable lock shrinks with speed: 42 deg of road wheel parked, 6 deg at 94 km/h
     const lockMax = THREE.MathUtils.lerp(0.733, 0.105, Math.pow(spN, 0.6));
     // input deadzone 3% of travel, then a gentle-centre curve (45% linear + 55% cubic)
-    const DEAD = 0.03;
+    const DEAD = 0.01;
     const raw = THREE.MathUtils.clamp(input.steer || 0, -1, 1);
     const u = Math.abs(raw) <= DEAD ? 0 : (raw - Math.sign(raw) * DEAD) / (1 - DEAD);
-    const shaped = 0.45 * u + 0.55 * u * u * u;
+    const shaped = 0.25 * u + 0.75 * u * u * u;
     const steerTarget = shaped * lockMax;
     // wheel travel is rate limited: 28 deg/s of road wheel at rest, 14 deg/s at speed
     const rate = THREE.MathUtils.lerp(28, 14, spN) * Math.PI / 180;

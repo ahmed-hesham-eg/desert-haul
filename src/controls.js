@@ -44,7 +44,8 @@ export function createInput(root) {
   const wheelEl = root.querySelector('#wheel');
   const wheelInner = root.querySelector('#wheelInner');
   const WHEEL_LOCK = Math.PI;          // travel each way: a full turn in total
-  const DRAG_PER_PX = WHEEL_LOCK / 240; // 240 px of drag = full lock
+  const DRAG_PER_PX = WHEEL_LOCK / 300; // 300 px of finger travel = full lock
+  const DEAD_PX = 20;                   // 20 px (~3 mm on his phone) does nothing at all
   let steerAngle = 0;
   let dragging = null, dragStartX = 0, dragStartAngle = 0;
 
@@ -60,7 +61,8 @@ export function createInput(root) {
     wheelEl.addEventListener('pointermove', (e) => {
       if (e.pointerId !== dragging) return;
       const dx = e.clientX - dragStartX;
-      steerAngle = Math.max(-WHEEL_LOCK, Math.min(WHEEL_LOCK, dragStartAngle + dx * DRAG_PER_PX));
+      const eff = Math.sign(dx) * Math.max(0, Math.abs(dx) - DEAD_PX);
+      steerAngle = Math.max(-WHEEL_LOCK, Math.min(WHEEL_LOCK, dragStartAngle + eff * DRAG_PER_PX));
     });
     const end = (e) => {
       if (e.pointerId !== dragging) return;
@@ -133,7 +135,7 @@ export function createInput(root) {
         // keys turn the same wheel the finger does, at a hand-over-hand rate
         steerAngle += keySteer * (WHEEL_LOCK / 0.85) * dt;
       } else {
-        steerAngle += (0 - steerAngle) * Math.min(1, dt * 7.0);
+        steerAngle += (0 - steerAngle) * Math.min(1, dt * 2.8);
         if (Math.abs(steerAngle) < 0.004) steerAngle = 0;
       }
       steerAngle = Math.max(-WHEEL_LOCK, Math.min(WHEEL_LOCK, steerAngle));

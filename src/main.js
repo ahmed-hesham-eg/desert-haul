@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildWorld, ROAD_LEN } from './world.js';
 import { Truck } from './truck.js';
 import { createInput, createAudio } from './controls.js';
+import { BUILD_STAMP } from './version.js';
 
 const $ = (id) => document.getElementById(id);
 const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || Math.min(screen.width, screen.height) < 600;
@@ -291,6 +292,16 @@ function frame(now) {
     x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
     dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer, steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
   };
+}
+// the build stamp goes into the settings panel so he can always say what he is running
+{
+  const el = $('ver');
+  if (el) {
+    el.textContent = 'build ' + BUILD_STAMP;
+    el.style.fontSize = '12px';
+    el.style.letterSpacing = '0';
+    el.style.opacity = '0.95';
+  }
 }
 renderer.setAnimationLoop(frame);
 window.__scene = scene; window.__camera = camera; window.__THREE = THREE; window.__renderer = renderer;

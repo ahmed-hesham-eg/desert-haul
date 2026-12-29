@@ -68,6 +68,9 @@
   .seg button{font:inherit;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;padding:8px 12px;border-radius:9px;
     border:1px solid rgba(244,237,226,.18);background:rgba(244,237,226,.05);color:rgba(244,237,226,.66)}
   .seg button.on{background:rgba(255,176,74,.22);border-color:rgba(255,176,74,.6);color:#fff}
+  .buildrow{display:flex;flex-direction:column;gap:3px;padding-bottom:10px;border-bottom:1px solid rgba(244,237,226,.14)}
+  .buildrow .blabel{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:rgba(244,237,226,.55)}
+  #ver{font-size:15px;font-weight:600;letter-spacing:.01em;color:#fff;white-space:nowrap}
 
   /* ---------- rotate hint ---------- */
   #rotate{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;align-items:center;justify-content:center;
@@ -242,9 +245,10 @@
   <svg viewBox="0 0 24 24" width="19" height="19"><path fill="currentColor" d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.9 3.5c0-.5-.1-1-.2-1.5l1.9-1.4-1.9-3.3-2.2.9a7.3 7.3 0 0 0-2.6-1.5L15.5 3h-3.9l-.4 2.2c-1 .3-1.9.8-2.6 1.5l-2.2-.9L4.5 9.1l1.9 1.4a7.7 7.7 0 0 0 0 3l-1.9 1.4 1.9 3.3 2.2-.9c.7.7 1.6 1.2 2.6 1.5l.4 2.2h3.9l.4-2.2c1-.3 1.9-.8 2.6-1.5l2.2.9 1.9-3.3-1.9-1.4c.1-.5.2-1 .2-1.5z"/></svg>
 </div>
 <div id="panel">
+  <div class="buildrow"><span class="blabel">Build</span><span id="ver" class="mono">v1.0</span></div>
   <div class="prow"><span>Camera</span><div class="seg"><button data-cam="chase" class="on">Outside</button><button data-cam="orbit">Orbit</button><button data-cam="cockpit">Cockpit</button></div></div>
   <div class="prow"><span>Truck</span><div class="seg"><button id="resetBtn">Reset</button></div></div>
-  <div class="prow stats mono"><span id="fps"><b>--</b> FPS</span><span id="scale">--x</span><span id="ver">v1.0</span></div>
+  <div class="prow stats mono"><span id="fps"><b>--</b> FPS</span><span id="scale">--x</span></div>
 </div>
 
 <div id="rotate"><div class="ph"></div><p>Turn your phone sideways to drive.</p></div>
