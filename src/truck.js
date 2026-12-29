@@ -130,6 +130,16 @@ export class Truck {
     const gltf = await new Promise((res, rej) =>
       loader.load((typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url, res, onProgress, rej));
     const model = gltf.scene;
+    // The Scania GLB is in its own units (about 40 x 55 x 82) with the origin at the
+    // cab centre, so it needs a scale and an origin move before it can stand in for
+    // the rig: 0.062 puts it at 2.5 m wide, 3.4 m tall, 5.1 m long, wheels on y = 0.
+    if (/scania/.test((typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url)) {
+      const sc = 0.062;
+      const bb0 = new THREE.Box3().setFromObject(model);
+      const c0 = bb0.getCenter(new THREE.Vector3());
+      model.scale.setScalar(sc);
+      model.position.set(-c0.x * sc, -bb0.min.y * sc, -c0.z * sc);
+    }
     const casters = /body|trailer_mesh|trailer_fittings|door_/;
     model.traverse((o) => {
       if (!o.isMesh) return;
