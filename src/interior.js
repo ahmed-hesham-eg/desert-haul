@@ -38,6 +38,7 @@ const MATS = {
 function collector() {
   const buckets = new Map();
   const push = (key, geo, pos, rot) => {
+    if (geo.index) geo = geo.toNonIndexed();
     if (rot) geo.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rot[0], rot[1], rot[2])));
     if (pos) geo.translate(pos[0], pos[1], pos[2]);
     if (!buckets.has(key)) buckets.set(key, []);
@@ -208,13 +209,13 @@ export function buildCab() {
   col.box('dash', 2.38, 0.34, 0.50, [0, 0.58, 0.80]);
   {
     const prof = new THREE.Shape();
-    prof.moveTo(0.44, 0.44);
-    prof.lineTo(0.44, 0.88);
-    prof.quadraticCurveTo(0.52, 0.98, 0.72, 1.00);
-    prof.quadraticCurveTo(1.02, 1.02, 1.18, 1.10);
-    prof.lineTo(1.26, 1.13);
-    prof.lineTo(1.26, 0.62);
-    prof.lineTo(0.44, 0.44);
+    prof.moveTo(0.92, 0.44);
+    prof.lineTo(0.92, 0.84);
+    prof.quadraticCurveTo(0.98, 0.94, 1.08, 0.97);
+    prof.quadraticCurveTo(1.18, 0.99, 1.25, 1.09);
+    prof.lineTo(1.28, 1.12);
+    prof.lineTo(1.28, 0.60);
+    prof.lineTo(0.92, 0.44);
     const geo = new THREE.ExtrudeGeometry(prof, { depth: 2.38, bevelEnabled: true, bevelSize: 0.025, bevelThickness: 0.025, bevelSegments: 2, curveSegments: 6 });
     geo.rotateY(-Math.PI / 2);
     geo.translate(1.19, 0, 0);
