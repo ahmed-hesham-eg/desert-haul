@@ -37,7 +37,7 @@ const HITCH_BACK = 2.20;       // reference point to the fifth wheel
 // means changing this object and the file it points at, not the physics.
 export const TRUCK_MODEL = {
   url: './assets/semi.glb',
-  cab: './assets/cab-interior.glb',
+  cab: './assets/scania-final.glb',
   bodyNodes: ['body', 'door_L', 'door_R', 'fittings'],
   trailerNode: 'trailer',
   steerWheels: ['wheel_FL', 'wheel_FR'],
@@ -237,10 +237,30 @@ export class Truck {
         }
       }
       stripTransmission(root, 'cab interior');
+      // The Scania GLB is the whole truck, not just the cab. In the driver's seat we
+      // only want the interior: keep the cabin shell, the wheel, the column and the
+      // two needles, hide the body, glass, chassis and wheels.
+      const KEEP = ['Object_17', 'Object_18', 'Object_6', 'SteeringWheel', 'SteeringColumn', 'Needle_Speedo', 'Needle_Tacho', 'Gauge_Faces'];
+      let kept = 0, hidden = 0;
+      root.traverse((o2) => {
+        if (!o2.isMesh) return;
+        let n2 = o2, name = '';
+        while (n2 && !name) { name = n2.name || ''; n2 = n2.parent; }
+        if (KEEP.includes(name)) kept++; else { o2.visible = false; hidden++; }
+      });
+      if (typeof console !== 'undefined') console.log('CAB keep: ' + kept + ' meshes kept, ' + hidden + ' hidden');
+      if (typeof window !== 'undefined') {
+        window.__CAB_ROOT = root;
+        const names = [];
+        root.traverse((o3) => { if (o3.isMesh) { let q = o3, nm = ''; while (q && !nm) { nm = q.name || ''; q = q.parent; }
+          const b3 = new THREE.Box3().setFromObject(o3); const sz = b3.getSize(new THREE.Vector3());
+          names.push(nm + '|' + sz.toArray().map(v => v.toFixed(2)).join(',') + '|' + (o3.visible ? 1 : 0)); } });
+        console.log('CABMESH ' + names.join(' ; '));
+      }
       const box = new THREE.Box3().setFromObject(root);
       const size = box.getSize(new THREE.Vector3());
       const centre = box.getCenter(new THREE.Vector3());
-      const fit = Object.assign({ scale: 1, x: 0, y: 1.176, z: 7.10, ry: 0 }, window.__CAB_FIT || {});
+      const fit = Object.assign({ scale: 0.062, x: 0, y: 0.36, z: 5.10, ry: 0 }, window.__CAB_FIT || {});
       root.position.set(-centre.x, -box.min.y, -centre.z);
       const holder = new THREE.Group();
       holder.name = 'cabInterior';
@@ -359,7 +379,7 @@ export class Truck {
     }
     this.cab = cab;
 
-    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.42, y: 2.44, z: 6.30, tx: 0.42, ty: 1.98, tz: 10.9 };
+    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: 2.437, z: 6.309, tx: 0.486, ty: -3.07, tz: 25.5 };
     this.eye = new THREE.Object3D();
     this.eye.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
     cabPivot.add(this.eye);
