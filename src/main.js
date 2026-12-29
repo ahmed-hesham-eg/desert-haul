@@ -388,6 +388,52 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 
 boot();
+// Offline render of the game's own audio graph, for a sound sample: the same nodes and
+// the same curves, driven by a scripted drive trace instead of live input.
+window.__renderSound = async (seconds) => {
+  seconds = seconds || 12;
+  const sr = 44100;
+  const off = new OfflineAudioContext(2, Math.floor(sr * seconds), sr);
+  const a = createAudio({ makeContext: () => off });
+  await a.start();
+  const dt = 0.05;
+  const ratios = [7.0, 4.4, 3.0, 2.2, 1.6, 1.2];
+  let speed = 0, gear = 1, rpm = 700, throttle = 0;
+  for (let i = 0; i * dt < seconds; i++) {
+    const t = i * dt;
+    throttle = (t >= 1 && t < 8) ? 1 : 0;
+    const ratio = ratios[gear - 1] * 4.3;
+    const wheelRpm = (Math.abs(speed) / (2 * Math.PI * 0.52)) * 60;
+    rpm = Math.min(2100, Math.max(700, wheelRpm * ratio + throttle * 700));
+    if (rpm > 1750 && gear < 6) gear++;
+    const accel = throttle * (0.9 / gear) - 0.02;
+    speed = Math.max(0, Math.min(25, speed + accel * dt));
+    a.update(rpm, throttle, speed, t);
+  }
+  const buf = await off.startRendering();
+  const ch0 = buf.getChannelData(0), ch1 = buf.getChannelData(1);
+  const n = buf.length;
+  const ab = new ArrayBuffer(44 + n * 4);
+  const out = new DataView(ab);
+  const wr = (o, str) => { for (let i = 0; i < str.length; i++) out.setUint8(o + i, str.charCodeAt(i)); };
+  wr(0, 'RIFF'); out.setUint32(4, 36 + n * 4, true); wr(8, 'WAVE'); wr(12, 'fmt ');
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 2, true);
+  out.setUint32(24, sr, true); out.setUint32(28, sr * 4, true); out.setUint16(32, 4, true);
+  out.setUint16(34, 16, true); wr(36, 'data'); out.setUint32(40, n * 4, true);
+  let o = 44;
+  for (let i = 0; i < n; i++) {
+    for (const c of [ch0, ch1]) {
+      const v = Math.max(-1, Math.min(1, c[i]));
+      out.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+      o += 2;
+    }
+  }
+  const bytes = new Uint8Array(ab);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+};
+
 window.__applyCabVisibility = applyCabVisibility;
 
 if ('serviceWorker' in navigator) {

@@ -164,18 +164,20 @@ export function createInput(root) {
   return state;
 }
 
-export function createAudio() {
+export function createAudio(opts) {
+  opts = opts || {};
   let ctx = null, master = null;
   const buffers = {};
   let engine = null, engineGain = null, tyre = null, tyreGain = null, pull = null, bodyF = null;
+  let wind = null, road = null, turbo = null, turboGain = null;
   let started = false, muted = false;
 
   async function start() {
     if (started) return;
     const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
+    if (!AC && !opts.makeContext) return;
     started = true;
-    ctx = new AC();
+    ctx = opts.makeContext ? opts.makeContext() : new AC();
     master = ctx.createGain();
     master.gain.value = 0;
     master.connect(ctx.destination);
@@ -215,12 +217,38 @@ export function createAudio() {
     const tyreL = mkLoop(buffers.tyre, 'bandpass', 700, 0.5, 0, 0);
     engine = body.s; engineGain = body.g; bodyF = body.f; pull = pull_; tyre = tyreL;
 
+    // road and wind are generated here, so they cost no download and scale with speed
+    const noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 2), ctx.sampleRate);
+    const nd = noiseBuf.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    const mkNoise = (type, freq, q) => {
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      src.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = type; f.frequency.value = freq; f.Q.value = q;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(f).connect(g).connect(master);
+      src.start();
+      return { s: src, f, g };
+    };
+    wind = mkNoise('highpass', 1100, 0.6);
+    road = mkNoise('bandpass', 420, 0.5);
+    turbo = ctx.createOscillator();
+    turbo.type = 'sine';
+    turbo.frequency.value = 1800;
+    turboGain = ctx.createGain();
+    turboGain.gain.value = 0;
+    turbo.connect(turboGain).connect(master);
+    turbo.start();
+
     master.gain.setTargetAtTime(muted ? 0 : 0.26, ctx.currentTime, 0.9);
   }
 
-  function update(rpm, load, speed) {
+  function update(rpm, load, speed, when) {
     if (!ctx || !engine) return;
-    const t = ctx.currentTime;
+    const t = (when === undefined) ? ctx.currentTime : when;
     const r = Math.min(1, Math.max(0, (rpm - 500) / 1700));
     engine.playbackRate.setTargetAtTime(0.66 + r * 0.94, t, 0.10);
     engineGain.gain.setTargetAtTime(0.20 + r * 0.15 + load * 0.10, t, 0.12);
@@ -229,10 +257,16 @@ export function createAudio() {
       pull.s.playbackRate.setTargetAtTime(0.58 + r * 1.08, t, 0.10);
       pull.g.gain.setTargetAtTime(0.015 + load * 0.24, t, 0.12);
     }
+    const sp = Math.min(1, Math.abs(speed) / 26);
     if (tyre) {
-      const sp = Math.min(1, speed / 26);
       tyre.s.playbackRate.setTargetAtTime(0.8 + sp * 0.55, t, 0.25);
-      tyre.g.gain.setTargetAtTime(sp * 0.40, t, 0.3);
+      tyre.g.gain.setTargetAtTime(sp * 0.34, t, 0.3);
+    }
+    if (road) road.g.gain.setTargetAtTime(sp * 0.13, t, 0.25);
+    if (wind) wind.g.gain.setTargetAtTime(sp * sp * 0.12, t, 0.30);
+    if (turbo && turboGain) {
+      turbo.frequency.setTargetAtTime(1500 + r * 2700, t, 0.12);
+      turboGain.gain.setTargetAtTime(Math.max(0, r - 0.22) * (0.010 + load * 0.028), t, 0.15);
     }
   }
 
