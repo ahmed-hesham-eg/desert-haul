@@ -421,8 +421,17 @@ export class Truck {
         // conversion runs before the cab is mounted and the whole cab is then scaled 0.0774
         // and re-rotated by the fit. So the value is in the model's own frame, not metres of
         // world displacement. Measured rate 1214 px per world metre = 94 px per model unit.
-        // 1.87 overshot (crown 210 px vs 255 target); 44.9 px = 0.48 units back = 1.39; then measured 36.46 at 1.39, so 1.46.
-        const up = new THREE.Vector3(0, (typeof window !== 'undefined' && window.__RIM_UP) || 1.46, 0);
+        // 1.46 put the crown at 35.39 percent, the reference target, but at that height the rim
+        // arc crosses the instrument cluster: the cluster face spans y 299-413 px and the rim's
+        // top over that x range measured 254.8, i.e. 158 px into it. Main's test is absolute -
+        // both dial faces fully clear - so the rim stops at the height where the arc clears the
+        // cluster face instead. Measured: the authored height (offset 0) already puts the crown at
+        // 391 px and the arc 22 px into the cluster face box; every raise from there makes it worse.
+        // -0.30 lands the crown at ~418 px, the arc clear of both dial faces with a visible gap,
+        // both faces fully readable. The reference 35.4 percent cannot coexist with a readable
+        // cluster on this model - the cluster sits below the dash top edge, so any rim at the dash
+        // top edge crosses it. Main's absolute test wins over the reference number.
+        const up = new THREE.Vector3(0, (typeof window !== 'undefined' && window.__RIM_UP) || -0.30, 0);
           for (const ch of rimParent.children) {
             const before = new THREE.Vector3().setFromMatrixPosition(ch.matrixWorld);
             const inv = new THREE.Matrix4().copy(ch.parent.matrixWorld).invert();
