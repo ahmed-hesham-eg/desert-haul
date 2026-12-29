@@ -309,6 +309,12 @@ export class Truck {
         if (KEEP.includes(name)) kept++; else { o2.visible = false; hidden++; }
       });
       if (typeof console !== 'undefined') console.log('CAB keep: ' + kept + ' meshes kept, ' + hidden + ' hidden');
+      // balance, not undo: the column drop was 0.14 m; lifting the wheel 0.07 m of it
+      // back puts the rim and hub boss in frame, and the rest of the cluster clearance
+      // comes from a 2 degree camera tilt instead of a wider fov.
+      const wheelUp = (typeof window !== 'undefined' && window.__WHEEL_UP) || 0.07;
+      const swNode = root.getObjectByName('SteeringWheel');
+      if (swNode && wheelUp) swNode.position.y += wheelUp / 0.062;
       this.needleSpeed = root.getObjectByName('Needle_Speedo');
       this.needleTacho = root.getObjectByName('Needle_Tacho');
       if (typeof window !== 'undefined') {
@@ -457,7 +463,7 @@ export class Truck {
     }
     this.cab = cab;
 
-    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: 2.50, z: 6.75, tx: 0.486, ty: -3.10, tz: 25.9 };
+    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: 2.50, z: 6.75, tx: 0.486, ty: -3.70, tz: 25.9 };
     this.eye = new THREE.Object3D();
     this.eye.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
     cabPivot.add(this.eye);
