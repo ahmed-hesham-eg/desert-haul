@@ -420,7 +420,7 @@ export class Truck {
         }
         console.log('SCANIA wheels ' + JSON.stringify(this.scaniaWheels.map((w) => ({ r: +w.r.toFixed(3), steer: w.steer, n: w.pivot.children.length }))));
       }
-      const wheelNode = root.getObjectByName('truck-cabin-interior_steering_wheel') || root.getObjectByName('steering_wheel')
+      const wheelNode = root.getObjectByName('SteeringWheel') || root.getObjectByName('truck-cabin-interior_steering_wheel') || root.getObjectByName('steering_wheel')
         || (window.__CAB_WHEEL && root.getObjectByName(window.__CAB_WHEEL)) || new THREE.Object3D();
       // pivot the wheel on its own hub axis, so the rim turns flat in its plane
       const wheelRig = installWheelSpin(wheelNode);

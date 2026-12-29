@@ -131,7 +131,8 @@ function updateCamera(dt) {
     truck.cabPivot.getWorldQuaternion(tmpQ);
     camera.up.set(0, 1, 0).applyQuaternion(tmpQ);
     camera.lookAt(tmpB);
-    const fovC = (typeof window !== 'undefined' && window.__CAB_FOV) || 58;
+    // 62 degrees HORIZONTAL; at this viewport's 2.16 aspect that is 31 degrees vertical
+    const fovC = (typeof window !== 'undefined' && window.__CAB_FOV) || 31;
     if (Math.abs(camera.fov - fovC) > 0.05) {
       camera.fov += (fovC - camera.fov) * Math.min(1, dt * 3);
       camera.updateProjectionMatrix();
