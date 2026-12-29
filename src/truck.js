@@ -138,6 +138,39 @@ export class Truck {
         }
         o.castShadow = false; o.receiveShadow = true;
       });
+      // repaint the coral piping baked into the textures: shift warm pixels to grey
+      const fixTex = (tex) => {
+        const img = tex && tex.image;
+        if (!img || !img.width || tex.__fixed) return tex;
+        const cv = document.createElement('canvas');
+        cv.width = img.width; cv.height = img.height;
+        const c = cv.getContext('2d');
+        c.drawImage(img, 0, 0);
+        try {
+          const d = c.getImageData(0, 0, cv.width, cv.height);
+          const a = d.data;
+          for (let i = 0; i < a.length; i += 4) {
+            const r = a[i], g = a[i + 1], b = a[i + 2];
+            if (r > 70 && r - g > 26 && r - b > 34) {
+              const v = Math.round(0.30 * r + 0.55 * g + 0.15 * b);
+              a[i] = v; a[i + 1] = v; a[i + 2] = v;
+            }
+          }
+          c.putImageData(d, 0, 0);
+        } catch (e) { /* cross-origin or tainted canvas: leave the texture alone */ }
+        const t = new THREE.CanvasTexture(cv);
+        t.colorSpace = tex.colorSpace; t.flipY = tex.flipY;
+        t.wrapS = tex.wrapS; t.wrapT = tex.wrapT;
+        t.__fixed = true;
+        return t;
+      };
+      root.traverse((o) => {
+        if (!o.isMesh || !o.material) return;
+        if (o.material.map) { o.material.map = fixTex(o.material.map); o.material.needsUpdate = true; }
+        if (o.material.emissive && (o.material.emissive.r - o.material.emissive.b) > 0.05) {
+          o.material.emissive.setRGB(0.08, 0.08, 0.09);
+        }
+      });
       const box = new THREE.Box3().setFromObject(root);
       const size = box.getSize(new THREE.Vector3());
       const centre = box.getCenter(new THREE.Vector3());
@@ -175,6 +208,22 @@ export class Truck {
       wheelNode.rotation.order = 'YXZ';
       cab = { group: holder, wheel: wheelNode, rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
         glb: true, bbox: { size: size.toArray(), centre: centre.toArray() } };
+      // live needles sitting on the painted dial faces
+      const mkNeedle = (x, y, z, col) => {
+        const g = new THREE.Group();
+        g.position.set(x, y, z);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.0035, 0.048, 0.0015),
+          new THREE.MeshBasicMaterial({ color: col }));
+        m.position.y = 0.020;
+        g.add(m);
+        const hub = new THREE.Mesh(new THREE.CircleGeometry(0.004, 10),
+          new THREE.MeshBasicMaterial({ color: col }));
+        g.add(hub);
+        holder.add(g);
+        return g;
+      };
+      cab.rpmNeedle = mkNeedle(0.395, 0.795, 0.448, 0xff3b2f);
+      cab.spdNeedle = mkNeedle(0.585, 0.795, 0.448, 0xffb347);
       console.log('CAB glb bbox ' + JSON.stringify(cab.bbox));
       root.traverse((o) => {
         if (!o.isMesh) return;
