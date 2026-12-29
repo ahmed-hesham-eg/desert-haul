@@ -80,7 +80,15 @@ export function createInput(root) {
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-  window.addEventListener('blur', () => { keys.clear(); pointerPad.clear(); for (const n of Object.keys(pad)) setPad(n, false); dragging = null; });
+  const dropAllInput = () => {
+    keys.clear(); pointerPad.clear(); dragging = null;
+    for (const n of Object.keys(pad)) setPad(n, false);
+    if (typeof window !== 'undefined' && window.__chevron) { window.__chevron.l = 0; window.__chevron.r = 0; }
+  };
+  window.addEventListener('blur', dropAllInput);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) dropAllInput(); });
+  window.addEventListener('pointerup', (e) => { if (dragging !== null && e.pointerId === dragging) dragging = null; });
+  window.addEventListener('pointercancel', (e) => { if (dragging !== null && e.pointerId === dragging) dragging = null; });
 
   const has = (...ks) => ks.some((k) => keys.has(k));
 
@@ -89,7 +97,9 @@ export function createInput(root) {
   state.update = (dt) => {
     const tGas = pad.gas || has('arrowup', 'w') ? 1 : 0;
     const tBrk = pad.brake || has('arrowdown', 's') ? 1 : 0;
-    const keySteer = (has('arrowright', 'd') ? 1 : 0) - (has('arrowleft', 'a') ? 1 : 0);
+    const chev = (typeof window !== 'undefined' && window.__chevron) || null;
+    const keySteer = (has('arrowright', 'd') ? 1 : 0) - (has('arrowleft', 'a') ? 1 : 0)
+      + (chev && chev.r ? 1 : 0) - (chev && chev.l ? 1 : 0);
 
     if (dragging === null) {
       if (keySteer !== 0) {

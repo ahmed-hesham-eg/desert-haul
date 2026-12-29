@@ -31,30 +31,37 @@
   if (rpmEl) tick();
 
   /* ---- 2. steering chevrons ------------------------------------------- */
-  const KEY_L = 'ArrowLeft', KEY_R = 'ArrowRight';
-  function key(type, k) {
-    window.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true }));
-  }
-  for (const [id, k] of [['dhLeft', KEY_L], ['dhRight', KEY_R]]) {
+  // Chevrons write a flag that controls.js reads, instead of faking key events.
+  // A synthesised keydown whose keyup goes missing (finger dragged off the button,
+  // pointer capture refused, app backgrounded) leaves a key held down for ever,
+  // and the truck then steers itself. A flag cleared by a window-level pointerup,
+  // pointercancel, blur and visibilitychange cannot get stuck.
+  const chev = window.__chevron = window.__chevron || { l: 0, r: 0 };
+  const releaseChevrons = () => {
+    chev.l = 0; chev.r = 0;
+    for (const id of ['dhLeft', 'dhRight']) { const e = $(id); if (e) e.classList.remove('hit'); }
+  };
+  for (const [id, side] of [['dhLeft', 'l'], ['dhRight', 'r']]) {
     const el = $(id);
     if (!el) continue;
     const down = (e) => {
       e.preventDefault(); e.stopPropagation();
       el.classList.add('hit');
-      key('keydown', k);
+      chev[side] = 1;
       try { el.setPointerCapture(e.pointerId); } catch (_) {}
     };
-    const up = (e) => {
-      e.preventDefault(); e.stopPropagation();
-      el.classList.remove('hit');
-      key('keyup', k);
-    };
+    const up = (e) => { e.preventDefault(); e.stopPropagation(); chev[side] = 0; el.classList.remove('hit'); };
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerleave', up);
     el.addEventListener('lostpointercapture', up);
     el.addEventListener('contextmenu', (e) => e.preventDefault());
   }
+  window.addEventListener('pointerup', releaseChevrons);
+  window.addEventListener('pointercancel', releaseChevrons);
+  window.addEventListener('blur', releaseChevrons);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseChevrons(); });
 
   /* ---- 3. camera / settings / sound / reset / fullscreen ---------------- */
   const CAMS = ['chase', 'orbit', 'cockpit'];
