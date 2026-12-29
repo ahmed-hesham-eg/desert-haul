@@ -423,3 +423,14 @@ body.cam-cockpit .dh-mission__row b { font-size: 11px; }
 /* ---- HUD lane round two: numbers on the dial faces (selectors copied from their
    hud.css and appended so they win over the white-plate rules above) ---- */
 
+
+/* ---- HUD addendum: in cockpit the two dials come off the glass ----
+   The cab has its own cluster now, so the HUD dials are hidden in cockpit only;
+   the minimap, mission card, wheel, buttons and gear selector stay in every view.
+   Keyed off body.cam-cockpit, which setCam() already maintains. */
+body.cam-cockpit #gL,
+body.cam-cockpit #gR {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}

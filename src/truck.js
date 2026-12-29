@@ -287,6 +287,12 @@ export class Truck {
       const cabFill = new THREE.PointLight(0xfff0dc, 0.55, 3.2, 2);
       cabFill.position.set(0.30, 1.55, 6.35);
       holder.add(cabFill);
+      // the pillar's inner face points inboard and rearward and catches no direct sun,
+      // so no fill light can lift it: it needs something to reflect. A hemisphere
+      // light (sky above, warm ground below) does that for the whole interior at
+      // zero per-frame cost - one light, no shadow, no texture work.
+      const cabEnv = new THREE.HemisphereLight(0xdfe9f5, 0x6b563c, 0.85);
+      holder.add(cabEnv);
       const dashFill = new THREE.PointLight(0xffe9cc, 0.42, 1.9, 2);
       dashFill.position.set(0.48, 1.28, 7.05);
       holder.add(dashFill);
