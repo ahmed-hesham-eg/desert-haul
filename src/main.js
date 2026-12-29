@@ -131,6 +131,7 @@ function updateCamera(dt) {
     truck.cabPivot.getWorldQuaternion(tmpQ);
     camera.up.set(0, 1, 0).applyQuaternion(tmpQ);
     camera.lookAt(tmpB);
+    if (truck.scaniaBody) truck.scaniaBody.visible = false;
     // 62 degrees HORIZONTAL; at this viewport's 2.16 aspect that is 31 degrees vertical
     const fovC = (typeof window !== 'undefined' && window.__CAB_FOV) || 31;
     if (Math.abs(camera.fov - fovC) > 0.05) {
@@ -140,6 +141,7 @@ function updateCamera(dt) {
     return;
   }
   camera.up.set(0, 1, 0);
+  if (truck.scaniaBody) truck.scaniaBody.visible = true;
   if (camMode === 'orbit') {
     tmpB.set(truck.pos.x, 2.3, truck.pos.z);
     const cp = Math.cos(orbPitch);

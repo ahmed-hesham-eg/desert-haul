@@ -37,11 +37,11 @@ const HITCH_BACK = 2.20;       // reference point to the fifth wheel
 // means changing this object and the file it points at, not the physics.
 export const TRUCK_MODEL = {
   url: './assets/semi.glb',
-  cab: './assets/scania-v2.glb',
-  // the Scania tractor body is mounted only when the harness sets __BODY_URL: mounting it
-  // by default removes the trailer from outside view, because this model's trailer meshes
-  // carry no 'trailer' name and live inside 'body'. Not shipping that regression.
-  body: null,
+  cab: './assets/scania-v4.glb',
+  // The trailer is a NODE named 'trailer' in semi.glb (23 nodes, 17,286 tris), not a mesh
+  // name, which is why an earlier mesh-name probe missed it. So the old tractor can be
+  // hidden by node name and the trailer stays behind the Scania with nothing moved.
+  body: './assets/scania-v4.glb',
   bodyNodes: ['body', 'door_L', 'door_R', 'fittings'],
   trailerNode: 'trailer',
   steerWheels: ['wheel_FL', 'wheel_FR'],
@@ -199,25 +199,28 @@ export class Truck {
       // hide the old TRACTOR bodywork only. The trailer lives inside the same model
       // (its meshes are named 'body' under a 'trailer' node), so hiding by name alone
       // took the trailer with it: walk the ancestors and never touch anything trailer.
-      model.traverse((o2) => {
-        if (!o2.isMesh) return;
-        const nm = (o2.name || '').toLowerCase();
-        let anc = o2.parent, inTrailer = /trailer/.test(nm);
-        while (anc && !inTrailer) { inTrailer = /trailer/.test((anc.name || '').toLowerCase()); anc = anc.parent; }
-        if (inTrailer) return;
-        // the trailer is not named 'trailer' in this model - it is part of 'body' - so
-        // hide by position instead: the tractor sits forward of the rig's origin, the
-        // trailer behind it.
-        const bb = new THREE.Box3().setFromObject(o2);
-        const cz = (bb.min.z + bb.max.z) / 2;
-        if (cz > 0.5 && /^(body|door_l|door_r|fittings)/.test(nm)) o2.visible = false;
-      });
+      // hide the old TRACTOR by node name. 'trailer' is its own node and keeps every
+      // child, so the haul survives; only the tractor's body, doors, fittings and
+      // wheels go. Names below are the node names in semi.glb, verified by reading
+      // the file's JSON chunk.
+      const kill = ['body', 'door_L', 'door_R', 'fittings', 'wheel_FL', 'wheel_FR',
+                    'wheel_ML', 'wheel_MR', 'wheel_RL', 'wheel_RR'];
+      let killed = 0;
+      for (const nm of kill) {
+        const nd = model.getObjectByName(nm);
+        if (!nd) continue;
+        nd.visible = false;
+        nd.traverse((o2) => { if (o2.isMesh) { o2.visible = false; killed++; } });
+        killed++;
+      }
+      console.log('SCANIA old tractor hidden: ' + killed + ' nodes/meshes; trailer kept');
       cabPivot.add(bm);
       this.scaniaBody = bm;
       // the sourcing lane measured it: every wheel node's origin is already on that
       // wheel's geometric centre, so these spin on their own axis with no pivot work.
       this.scaniaWheels = [];
-      for (const pair of [['Object_32', true], ['Object_25', true], ['Object_30', false], ['Object_24', false]]) {
+      for (const pair of [['FrontWheel_R', true], ['Object_32', true], ['Object_25', false],
+                          ['FrontHub_R', false], ['FrontHub_L', false], ['Object_30', false], ['Object_24', false]]) {
         const node = bm.getObjectByName(pair[0]);
         if (!node) continue;
         node.rotation.order = 'YXZ';
@@ -329,8 +332,37 @@ export class Truck {
       const box = new THREE.Box3().setFromObject(root);
       const size = box.getSize(new THREE.Vector3());
       const centre = box.getCenter(new THREE.Vector3());
+      // CAB PLACEMENT NOTE (Gate 1 open item): the cockpit lane's set is eye(-0.71,2.139,1.668),
+      // hub(-0.71,1.91,2.61), dial(-0.87,2.08,2.30) at fov 62 h. It cannot be transplanted to this
+      // model: their cluster sits 0.31 m BEHIND the hub, this one sits 0.33 m AHEAD of it, so their
+      // eye-to-dial 0.653 m becomes 1.27 m here and the dial reads ~53 px at 1568 instead of 190.
+      // Anchoring on the hub put the eye outside the back of this cab (frame showed the shell, no
+      // road); anchoring on the eye put it at the windscreen. The 0.062 fit below is the only one
+      // that has framed correctly so far. Scale, not camera, is what still has to be solved.
       const fit = Object.assign({ scale: 0.062, x: 0, y: 0.36, z: 5.10, ry: 0 }, window.__CAB_FIT || {});
       root.position.set(-centre.x, -box.min.y, -centre.z);
+      // Derive the placement from the hub, not from numbers tuned for another scale.
+      // The cockpit lane gives the hub at truck (-0.71, 1.91, 2.61); whatever scale the
+      // cab is fitted at, the hub must land there, so solve for the holder offset.
+      {
+        const swHub = root.getObjectByName('SteeringWheel');
+        if (false && swHub && !(window.__CAB_FIT)) {  // derivation off: see CAB PLACEMENT note above
+          const keep = root.position.clone();
+          root.position.set(0, 0, 0);
+          root.updateMatrixWorld(true);
+          const hubLocal = swHub.getWorldPosition(new THREE.Vector3());
+          root.position.copy(keep);
+          const off = { x: -centre.x, y: -box.min.y, z: -centre.z };
+          // model-space point the driver's eye sat at when the frame read correctly at
+          // scale 0.062 (eye 0.486,2.50,6.75 with fit 0,0.36,5.10)
+          const EYE_MODEL = { x: 7.84, y: 34.52, z: 26.61 };
+          fit.x = -0.71 - (EYE_MODEL.x + off.x) * fit.scale;
+          fit.y = 2.139 - (EYE_MODEL.y + off.y) * fit.scale;
+          fit.z = 1.668 - (EYE_MODEL.z + off.z) * fit.scale;
+          console.log('CAB hub fit ' + JSON.stringify({ s: fit.scale, x: +fit.x.toFixed(3), y: +fit.y.toFixed(3), z: +fit.z.toFixed(3),
+            hubModel: [hubLocal.x, hubLocal.y, hubLocal.z].map((v) => +v.toFixed(2)) }));
+        }
+      }
       const holder = new THREE.Group();
       holder.name = 'cabInterior';
       holder.add(root);
@@ -463,7 +495,11 @@ export class Truck {
     }
     this.cab = cab;
 
-    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: 2.50, z: 6.75, tx: 0.486, ty: -3.70, tz: 25.9 };
+    // the cockpit lane's set: eye 0.97 m behind the hub at 13.7 deg above it, tilt 9 deg down
+    // driver eye: 0.78 m behind the wheel hub measured in world space (hub lands at
+    // z 12.933 with this fit), 0.45 m above it, 9 deg down. The hub distance is the one
+    // number that decides whether the wheel reads as a wheel or sits on the lens.
+    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: 2.47, z: 6.15, tx: 0.486, ty: 2.47 - 20 * Math.sin(9 * Math.PI / 180), tz: 6.15 + 20 * Math.cos(9 * Math.PI / 180) };
     this.eye = new THREE.Object3D();
     this.eye.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
     cabPivot.add(this.eye);
@@ -509,8 +545,10 @@ export class Truck {
       const wa = (input && typeof input.steerAngle === 'number') ? input.steerAngle : 0;
       if (this.cab.wheelSpin) this.cab.wheelSpin.rotation.z = wa;
       const kmh = this.speed * 3.6;
-      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = 2.356 - (this.rpm / 2100) * 4.712;
-      if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = 2.356 - (kmh / 120) * 4.712;
+      // rest pose is baked into the v4 file (0 on zero), so NO base offset: the wiring is
+      // rotateZ(-(value/max) * 3pi/2) because the scale sweeps 270 deg clockwise from zero.
+      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = -(this.rpm / 2100) * 4.712;
+      if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = -(kmh / 120) * 4.712;
     }
     for (const w of this.wheels) {
       if (w.steer) w.node.rotation.y = -this.steer;
@@ -528,7 +566,7 @@ export class Truck {
   // on the dial normal. Speedo 0-120 km/h, tacho 0-2,100 rpm, both a 270 degree sweep.
   applyNeedles() {
     const cal = (typeof window !== 'undefined' && window.__NEEDLE_CAL) ||
-      { sBase: 2.356, sSpan: 4.712, tBase: 2.356, tSpan: 4.712 };
+      { sBase: 0, sSpan: 4.712, tBase: 0, tSpan: 4.712 };
     if (this.needleSpeed) {
       const v = Math.min(1, Math.abs(this.speed) * 3.6 / 120);
       this.needleSpeed.rotation.z = cal.sBase - v * cal.sSpan;
