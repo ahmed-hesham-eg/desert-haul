@@ -729,6 +729,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   step();
 
   // ---- scrub, tufts, rocks ------------------------------------------------
+  const contactSpots = [];
   const m4 = new THREE.Matrix4();
   const q4 = new THREE.Quaternion();
   const v3 = new THREE.Vector3();
@@ -753,6 +754,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       s3.set(s, s * (0.55 + hash(i * 11.3) * 0.6), s);
       m4.compose(v3, q4, s3);
       bushes.setMatrixAt(i, m4);
+      contactSpots.push({ x, z, r: s * 1.15 });
       tint.setHSL(0.13 + hash(i * 17.3) * 0.05, 0.20 + hash(i * 19.1) * 0.16, 0.24 + hash(i * 23.7) * 0.12);
       bushes.setColorAt(i, tint);
     }
@@ -844,6 +846,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       s3.set(s * (0.8 + hash(i * 18.1) * 0.5), s * (0.5 + hash(i * 20.3) * 0.5), s * (0.8 + hash(i * 22.9) * 0.5));
       m4.compose(v3, q4, s3);
       rocks.setMatrixAt(i, m4);
+      contactSpots.push({ x, z, r: s * 1.35 });
       tint.setHSL(0.085 + hash(i * 41.3) * 0.03, 0.16 + hash(i * 43.1) * 0.09, 0.15 + hash(i * 47.9) * 0.09);
       rocks.setColorAt(i, tint);
     }
@@ -945,6 +948,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (hash(i * 9.1) - 0.5) * 0.16);
       m4.compose(new THREE.Vector3(poleX, 0, poleZ[i]), q4, new THREE.Vector3(1, poleS[i], 1));
       poles.setMatrixAt(i, m4);
+      contactSpots.push({ x: poleX, z: poleZ[i], r: 0.85 });
     }
     poles.instanceMatrix.needsUpdate = true;
     group.add(poles);
@@ -1144,6 +1148,37 @@ export async function buildWorld(scene, renderer, onProgress) {
   const sunWorld = new THREE.Vector3();
 
   killPropShadows(group);
+
+  // ---- contact: a soft dark patch under each prop so it sits in the dirt ----
+  if (contactSpots.length) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const cx = cv.getContext('2d');
+    const g = cx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(58,46,30,0.55)');
+    g.addColorStop(0.55, 'rgba(58,46,30,0.28)');
+    g.addColorStop(1, 'rgba(58,46,30,0)');
+    cx.fillStyle = g;
+    cx.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const quad = new THREE.PlaneGeometry(2, 2);
+    quad.rotateX(-Math.PI / 2);
+    const decals = new THREE.InstancedMesh(
+      quad,
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.85, fog: true }),
+      contactSpots.length
+    );
+    decals.renderOrder = 2;
+    for (let i = 0; i < contactSpots.length; i++) {
+      const c = contactSpots[i];
+      const y = terrainH(c.x, c.z) + 0.025;
+      m4.compose(new THREE.Vector3(c.x, y, c.z), new THREE.Quaternion(), new THREE.Vector3(c.r, 1, c.r));
+      decals.setMatrixAt(i, m4);
+    }
+    decals.instanceMatrix.needsUpdate = true;
+    group.add(decals);
+  }
 
   // measurement hook for QA: base-geometry triangles per mesh, shadow casters, world total.
   // call window.__worldStats() in the page console; __worldGroup is the group itself.
