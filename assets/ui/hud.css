@@ -71,12 +71,11 @@
   stroke: #ff4a3d; stroke-width: 2.8; stroke-linecap: round;
   transform-origin: 50px 50px;
   filter: drop-shadow(0 0 3px rgba(255, 74, 61, .75));
-  /* main.js spins the needle by 135deg + v/max*270, which parks 0 at the
-     bottom-RIGHT. A gauge needs 225deg + v/max*270 (0 at bottom-left, sweep
-     over the top). The individual `rotate` property composes with the inline
-     transform, so +90deg lands it correctly. If main.js is ever fixed to the
-     225deg origin, delete this line. */
-  rotate: 90deg;
+  /* NO individual rotate here. main.js sets the whole angle itself -
+     rotate(225deg + v/max*270) - so a CSS rotate composes on top and lands the
+     needle at 315deg at 0 km/h, one label step out. Measured by the lens tester:
+     rendered 315-326 at zero speed, sitting on the "40" label. */
+  rotate: none;
 }
 .g-hub { fill: #fff; opacity: .95; }
 .g-hidden { display: none; }

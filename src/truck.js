@@ -569,8 +569,8 @@ export class Truck {
     // 0.887 m from the hub, not 0.969: at 0.969 the wheel rendered 38.6 percent of width
     // against a 42.2 spec, and width goes inversely with distance, so 0.969*38.6/42.2.
     // Moved along the view axis (9 deg down), so the hub's angle off the axis is unchanged.
-    const EY = 2.251 - 0.082 * Math.sin(9 * Math.PI / 180), EZ = 5.964 + 0.082 * Math.cos(9 * Math.PI / 180);
-    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: EY, z: EZ, tx: 0.486, ty: EY - 20 * Math.sin(9 * Math.PI / 180), tz: EZ + 20 * Math.cos(9 * Math.PI / 180) };
+    const EY = 2.358, EZ = 6.045, TILT = 4.5;
+    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: EY, z: EZ, tx: 0.486, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     this.eye = new THREE.Object3D();
     this.eye.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
     cabPivot.add(this.eye);
