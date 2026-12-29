@@ -92,7 +92,7 @@ export class Truck {
     const bodyParts = [find('body'), find('door_L'), find('door_R')].filter(Boolean);
     for (const n of bodyParts) { if (n.parent) n.parent.remove(n); cabPivot.add(n); }
     const fittings = find('fittings');
-    if (fittings && fittings.parent) { fittings.parent.remove(fittings); cabPivot.add(fittings); }
+    if (fittings && fittings.parent) { fittings.parent.remove(fittings); cabPivot.add(fittings); bodyParts.push(fittings); }
 
     this.wheels = [];
     const addWheel = (name, steer) => {
@@ -121,10 +121,10 @@ export class Truck {
     this.cab = cab;
 
     this.eye = new THREE.Object3D();
-    this.eye.position.set(0.374, 2.487, 7.114);
+    this.eye.position.set(0.374, 2.46, 6.95);
     cabPivot.add(this.eye);
     this.eyeTarget = new THREE.Object3D();
-    this.eyeTarget.position.set(0.288, 1.875, 10.023);
+    this.eyeTarget.position.set(0.288, 1.90, 10.60);
     cabPivot.add(this.eyeTarget);
 
     this.root.add(this.model);

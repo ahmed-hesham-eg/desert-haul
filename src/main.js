@@ -259,6 +259,7 @@ function frame(now) {
   };
 }
 renderer.setAnimationLoop(frame);
+window.__scene = scene; window.__camera = camera; window.__THREE = THREE;
 
 window.__setCam = (px, py, pz, lx, ly, lz) => {
   window.__FREEZE = true;

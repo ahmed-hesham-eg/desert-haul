@@ -22,8 +22,8 @@ function grainTexture() {
 const GRAIN = grainTexture();
 
 const MATS = {
-  dash: new THREE.MeshStandardMaterial({ color: 0x4a4139, roughness: 0.92, metalness: 0.04, map: GRAIN, bumpMap: GRAIN, bumpScale: 0.004 }),
-  trim: new THREE.MeshStandardMaterial({ color: 0x6b6055, roughness: 0.74, metalness: 0.10, map: GRAIN, bumpMap: GRAIN, bumpScale: 0.003 }),
+  dash: new THREE.MeshStandardMaterial({ color: 0x5b5045, roughness: 0.92, metalness: 0.04, map: GRAIN, bumpMap: GRAIN, bumpScale: 0.004, emissive: 0x241c15, emissiveIntensity: 0.55 }),
+  trim: new THREE.MeshStandardMaterial({ color: 0x7d7064, roughness: 0.74, metalness: 0.10, map: GRAIN, bumpMap: GRAIN, bumpScale: 0.003, emissive: 0x2b241c, emissiveIntensity: 0.45 }),
   chrome: new THREE.MeshStandardMaterial({ color: 0xd3d6da, roughness: 0.24, metalness: 1.0 }),
   seat: new THREE.MeshStandardMaterial({ color: 0x33302c, roughness: 0.97, metalness: 0.0 }),
   skin: new THREE.MeshStandardMaterial({ color: 0x9c6f4f, roughness: 0.78, metalness: 0.0 }),
@@ -32,6 +32,7 @@ const MATS = {
   amber: new THREE.MeshStandardMaterial({ color: 0xffb24a, emissive: 0xff8a1e, emissiveIntensity: 1.6, roughness: 0.5 }),
   red: new THREE.MeshStandardMaterial({ color: 0xd02a1c, emissive: 0x7a0f06, emissiveIntensity: 1.0, roughness: 0.6 }),
   plate: new THREE.MeshStandardMaterial({ color: 0xe9e4d6, roughness: 0.6 }),
+  head: new THREE.MeshStandardMaterial({ color: 0x9a938a, roughness: 0.96, metalness: 0.0, map: GRAIN, bumpMap: GRAIN, bumpScale: 0.002, emissive: 0x24211d, emissiveIntensity: 0.5 }),
 };
 
 function collector() {
@@ -205,10 +206,24 @@ export function buildCab() {
 
   // dashboard: lower fascia, main pad, front lip under the screen
   col.box('dash', 2.38, 0.34, 0.50, [0, 0.58, 0.80]);
+  {
+    const prof = new THREE.Shape();
+    prof.moveTo(0.44, 0.44);
+    prof.lineTo(0.44, 0.88);
+    prof.quadraticCurveTo(0.52, 0.98, 0.72, 1.00);
+    prof.quadraticCurveTo(1.02, 1.02, 1.18, 1.10);
+    prof.lineTo(1.26, 1.13);
+    prof.lineTo(1.26, 0.62);
+    prof.lineTo(0.44, 0.44);
+    const geo = new THREE.ExtrudeGeometry(prof, { depth: 2.38, bevelEnabled: true, bevelSize: 0.025, bevelThickness: 0.025, bevelSegments: 2, curveSegments: 6 });
+    geo.rotateY(-Math.PI / 2);
+    geo.translate(1.19, 0, 0);
+    col.push('dash', geo, [0, 0, 0]);
+  }
   col.box('trim', 2.40, 0.11, 0.58, [0, 0.81, 0.78]);
   // centre console screen housing and vents
   col.box('dash', 0.64, 0.44, 0.16, [-0.32, 0.99, 1.02]);
-  for (let i = 0; i < 3; i++) col.box('rubber', 0.10, 0.06, 0.04, [-0.48 + i * 0.16, 1.13, 1.11]);
+  for (let i = 0; i < 3; i++) col.box('rubber', 0.10, 0.05, 0.035, [-0.48 + i * 0.16, 1.13, 1.10]);
   col.box('dash', 2.38, 0.30, 0.20, [0, 0.98, 1.10]);
   // stitched seam across the dash top and a passenger-side vent strip
   col.box('trim', 2.26, 0.012, 0.03, [0, 0.87, 0.60]);
@@ -251,15 +266,24 @@ export function buildCab() {
     col.box('dash', 0.07, 0.10, 1.90, [s * 1.19, 0.98, 0.10]);
   }
 
-  // A-pillars, header over the screen, headlining, back wall
-  for (const s of [-1, 1]) col.box('rubber', 0.15, 1.38, 0.19, [s * 1.13, 1.64, 1.12], [0, 0, s * 0.03]);
-  col.box('rubber', 2.34, 0.20, 0.24, [0, 2.26, 1.06]);
-  col.box('trim', 2.30, 0.07, 0.30, [0, 2.14, 1.00]);
-  col.box('trim', 2.36, 0.05, 2.18, [0, 2.40, 0.06]);
+  // --- cab shell: the frame the glass sits in ---
+  for (const s of [-1, 1]) {
+    col.box('rubber', 0.16, 1.46, 0.20, [s * 1.13, 1.62, 1.12], [0, 0, s * 0.03]);  // A-pillar
+    col.box('rubber', 0.15, 1.44, 0.18, [s * 1.15, 1.66, -0.78]);                    // B-pillar
+    col.box('trim', 0.14, 0.12, 2.08, [s * 1.18, 1.00, 0.04]);                       // window sill
+    col.box('head', 0.16, 0.16, 2.24, [s * 1.16, 2.18, 0.03]);                       // roof side rail
+    col.box('trim', 0.09, 0.30, 0.16, [s * 1.18, 0.84, -0.64]);                      // door frame rear
+  }
+  // header across the top of the windscreen, filled all the way to the roof
+  col.box('head', 2.36, 0.30, 0.30, [0, 2.27, 1.10]);
+  col.box('head', 2.32, 0.08, 0.34, [0, 2.09, 1.02]);
+  // roof: structural panel with a soft headliner under it
+  col.box('head', 2.62, 0.10, 2.70, [0, 2.46, 0.14]);
+  col.box('head', 2.44, 0.06, 2.50, [0, 2.37, 0.12]);
   col.box('dash', 2.30, 1.70, 0.06, [0, 1.52, -1.02]);
   // sun visors and the interior mirror
-  for (const s of [-1, 1]) col.box('trim', 0.92, 0.06, 0.30, [s * 0.56, 2.20, 1.02], [0.30, 0, 0]);
-  col.box('rubber', 0.26, 0.10, 0.05, [0, 2.14, 1.06]);
+  for (const s of [-1, 1]) col.box('head', 0.88, 0.045, 0.22, [s * 0.56, 2.03, 1.04], [0.24, 0, 0]);
+  col.box('rubber', 0.26, 0.10, 0.05, [0, 1.90, 1.06]);
 
   col.build(group);
 
@@ -327,45 +351,83 @@ export function buildCab() {
   wheel.rotation.order = 'YXZ';
   wheel.rotation.y = Math.PI;
   wheel.rotation.x = 0.26;
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.034, 12, 40), MATS.rubber);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.042, 16, 56), MATS.rubber);
   rim.castShadow = true;
   wheel.add(rim);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.05, 18), MATS.trim);
-  hub.rotation.x = Math.PI / 2;
-  wheel.add(hub);
+  // a slightly flattened grip band around the rim reads as a real truck wheel
+  const gripBand = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.047, 10, 48), MATS.trim);
+  gripBand.scale.set(1, 1, 0.55);
+  wheel.add(gripBand);
+  const hubPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.11, 0.055, 22), MATS.trim);
+  hubPlate.rotation.x = Math.PI / 2;
+  wheel.add(hubPlate);
+  // four tapered spokes, thick at the hub and narrowing into the rim
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.05, 0.024), MATS.trim);
-    spoke.position.set(Math.cos(a) * 0.115, Math.sin(a) * 0.115, -0.012);
+    const len = 0.175;
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(len, 0.072, 0.035), MATS.trim);
+    spoke.position.set(Math.cos(a) * (0.10 + len / 2), Math.sin(a) * (0.10 + len / 2), -0.004);
     spoke.rotation.z = a;
     wheel.add(spoke);
+    const taper = new THREE.Mesh(new THREE.BoxGeometry(len * 0.55, 0.042, 0.030), MATS.trim);
+    taper.position.set(Math.cos(a) * (0.10 + len * 0.80), Math.sin(a) * (0.10 + len * 0.80), -0.004);
+    taper.rotation.z = a;
+    wheel.add(taper);
   }
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.008, 6, 28), MATS.chrome);
-  ring.position.z = -0.016;
-  wheel.add(ring);
-  const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.022, 16), MATS.chrome);
-  badge.rotation.x = Math.PI / 2;
-  badge.position.z = 0.032;
-  wheel.add(badge);
-
-  // driver's hands on the rim, with forearms running back out of frame
+  // spoke button pods (left and right spokes)
   for (const sgn of [-1, 1]) {
-    const hand = new THREE.Group();
-    hand.position.set(sgn * 0.215, -0.045, 0.03);
-    hand.rotation.z = -sgn * 0.6;
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.058, 12, 10), MATS.skin);
-    palm.scale.set(1.0, 0.78, 1.25);
-    hand.add(palm);
-    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.019, 0.05, 4, 8), MATS.skin);
-    thumb.position.set(-sgn * 0.045, 0.035, 0.02);
-    thumb.rotation.z = sgn * 0.5;
-    hand.add(thumb);
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.34, 4, 10), MATS.sleeve);
-    arm.position.set(sgn * 0.03, -0.22, 0.10);
-    arm.rotation.x = 0.55;
-    arm.rotation.z = -sgn * 0.10;
-    hand.add(arm);
-    wheel.add(hand);
+    const pod = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.062, 0.030), MATS.rubber);
+    pod.position.set(sgn * 0.165, -0.055, 0.020);
+    pod.rotation.z = sgn * 0.35;
+    wheel.add(pod);
+    for (let i = 0; i < 2; i++) {
+      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 10), MATS.chrome);
+      btn.rotation.x = Math.PI / 2;
+      btn.position.set(sgn * (0.145 + i * 0.042), -0.055 + (i ? 0.012 : -0.012), 0.038);
+      wheel.add(btn);
+    }
+  }
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.010, 8, 32), MATS.chrome);
+  ring.position.z = 0.020;
+  wheel.add(ring);
+  const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.026, 20), MATS.chrome);
+  badge.rotation.x = Math.PI / 2;
+  badge.position.z = 0.038;
+  wheel.add(badge);
+  const badgeFace = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.030, 0.012, 18), MATS.rubber);
+  badgeFace.rotation.x = Math.PI / 2;
+  badgeFace.position.z = 0.050;
+  wheel.add(badgeFace);
+
+  // driver's hands gripping the rim, forearms running back out of frame
+  for (const a of [-0.30, Math.PI + 0.30]) {
+    const cx = Math.cos(a), cy = Math.sin(a);
+    // fingers wrap the rim as a short arc of skin over the torus
+    for (let f = 0; f < 4; f++) {
+      const fa = a - 0.24 + f * 0.155;
+      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0155, 0.045, 4, 8), MATS.skin);
+      finger.position.set(Math.cos(fa) * 0.252, Math.sin(fa) * 0.252, 0.030);
+      finger.rotation.set(0, 0, fa + Math.PI / 2);
+      wheel.add(finger);
+      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 6), MATS.skin);
+      knuckle.position.set(Math.cos(fa) * 0.258, Math.sin(fa) * 0.258, 0.048);
+      wheel.add(knuckle);
+    }
+    // palm sits just behind the rim, on the driver's side
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.050, 14, 10), MATS.skin);
+    palm.position.set(cx * 0.248, cy * 0.248, 0.052);
+    palm.scale.set(1.0, 0.82, 0.92);
+    wheel.add(palm);
+    // thumb laid over the top of the rim
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, 0.045, 4, 8), MATS.skin);
+    thumb.position.set(cx * 0.232, cy * 0.232 + 0.042, 0.050);
+    thumb.rotation.set(0.45, 0, a - Math.PI / 2);
+    wheel.add(thumb);
+    // forearm and sleeve running back and down out of frame
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.050, 0.32, 5, 12), MATS.sleeve);
+    arm.position.set(cx * 0.262, cy * 0.262 - 0.205, 0.135);
+    arm.rotation.set(0.42, 0, a - Math.PI / 2);
+    wheel.add(arm);
   }
   group.add(wheel);
 
@@ -376,14 +438,17 @@ export function buildCab() {
   group.add(column);
 
   // cabin light so the interior is readable with the sun outside
-  const light = new THREE.PointLight(0xffe8cc, 1.35, 7, 2);
-  light.position.set(0.30, 1.95, 0.10);
+  const light = new THREE.PointLight(0xffe8cc, 1.0, 6, 2);
+  light.position.set(0.30, 1.70, 0.22);
   group.add(light);
-  const light2 = new THREE.PointLight(0xffd9b0, 0.8, 5, 2);
+  const light2 = new THREE.PointLight(0xffd9b0, 1.5, 6, 2);
   light2.position.set(0.52, 1.05, 0.95);
   group.add(light2);
+  const light3 = new THREE.PointLight(0xfff0dd, 1.0, 6, 2);
+  light3.position.set(-0.30, 1.55, -0.30);
+  group.add(light3);
 
-  return { group, wheel, rpmNeedle, spdNeedle, light, light2 };
+  return { group, wheel, rpmNeedle, spdNeedle, light, light2, light3 };
 }
 
 // Extras that make the rig read as a heavy truck from outside.
