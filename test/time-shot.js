@@ -17,13 +17,14 @@ const serve = () => new Promise((res) => { const s = http.createServer((q, r) =>
   const mode = process.argv[4] || 'chase';
   const along = +(process.argv[5] || 700);
   const hlOff = process.argv[6] === 'off';
+  const track = process.argv[7] === 'track';
   const srv = await serve(); const port = srv.address().port;
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome',
     args: ['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--window-size=844,390'] });
   const page = await b.newPage();
   await page.setViewport({ width: 844, height: 390 });
   const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
-  await page.goto('http://127.0.0.1:' + port + '/', { waitUntil: 'load', timeout: 60000 });
+  await page.goto('http://127.0.0.1:' + port + '/?track=' + (track ? '1' : '0'), { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction('window.__READY === true', { timeout: 60000 });
   await page.click('#go'); await new Promise(r => setTimeout(r, 400));
   const info = await page.evaluate((preset, mode, along, hlOff) => {

@@ -19,9 +19,11 @@ const info=await p.evaluate(async ()=>{
   return {calls:R.info.render.calls, tris:R.info.render.triangles, programs:R.info.programs?R.info.programs.length:null,
           hasLamps:!!T.lamps, headlights:!!T.headlights, trailerWrap:!!T.trailerWrap};
 });
-await p.screenshot({path:'/downloads/v64-night-rear-off.png'});
+await p.evaluate(()=>{ for (const id of ['hud','ctl']) { const e=document.getElementById(id); if(e) e.style.display='none'; } document.querySelectorAll('.dh-map,.dh-top,.dh-strip,#gearsel,#hitch,.dh-mission').forEach(e=>e.style.display='none'); });
+await new Promise(r=>setTimeout(r,300));
+await p.screenshot({path:'/downloads/v65-rear-off.png'});
 await p.evaluate(()=>{ const T=window.__truck; if(T.lamps) T.lamps.setBrake(true); });
 await new Promise(r=>setTimeout(r,500));
-await p.screenshot({path:'/downloads/v64-night-rear-on.png'});
+await p.screenshot({path:'/downloads/v65-rear-on.png'});
 console.log(JSON.stringify(info));
 await b.close(); srv.close();
