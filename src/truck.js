@@ -234,7 +234,12 @@ export class Truck {
           if (n === 0) { attempt(1); return; }
           finish(reject, new Error('model timed out: ' + url));
         }, n === 0 ? Math.min(FIRST_MS, left) : left);
-        loader.load(url, (g) => finish(resolve, g), onProgress, (err) => {
+        loader.load(url, (g) => finish(resolve, g), (ev) => {
+          // a model that is still downloading is making progress, and the boot watchdog has to
+          // hear about it or a slow connection looks exactly like a hang
+          if (typeof window !== 'undefined' && window.__noteProgress) window.__noteProgress();
+          if (onProgress) onProgress(ev);
+        }, (err) => {
           if (n === 0) { attempt(1); return; }
           finish(reject, err || new Error('model failed: ' + url));
         });

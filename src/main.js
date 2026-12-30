@@ -90,6 +90,7 @@ function checkOrientation() {
 const LOAD_STEPS = 9;
 let loadedSteps = 0;
 function bump(n = 1) {
+  if (window.__noteProgress) window.__noteProgress();
   loadedSteps = Math.min(LOAD_STEPS, loadedSteps + n);
   const pct = Math.round((loadedSteps / LOAD_STEPS) * 100);
   $('bar').style.width = pct + '%';
@@ -113,6 +114,10 @@ let truck = null;
 let tapsReceived = 0;
 let pendingStart = false;
 window.__BOOT = { stage: 'idle', t0: 0, err: null };
+// progress hook, defined before boot() runs: the watchdog below asks whether anything has moved
+// recently, and every bump() and every model progress event answers it.
+let lastProgressAt = performance.now();
+window.__noteProgress = () => { lastProgressAt = performance.now(); };
 
 async function boot() {
   window.__BOOT.stage = 'world'; window.__BOOT.t0 = performance.now();
@@ -125,7 +130,7 @@ async function boot() {
   if (world && world.centreQuery) truck.setCentreQuery(world.centreQuery);
   try {
     window.__BOOT.stage = 'model';
-    await truck.load(renderer, () => {});
+    await truck.load(renderer, () => { if (window.__noteProgress) window.__noteProgress(); });
     bump(1);
   } catch (err) {
     window.__BOOT.stage = 'failed'; window.__BOOT.err = 'model: ' + err.message;
@@ -619,13 +624,19 @@ window.addEventListener('unhandledrejection', (e) => {
 
 // a boot that throws must land in fail(), not in a silent unhandled rejection
 boot().catch((err) => { console.error(err); fail('Startup failed.\n' + (err && err.message ? err.message : err)); });
-// and if it never finishes, say so instead of leaving the bar at 100 percent forever
-setTimeout(() => {
-  if (!window.__READY && window.__BOOT.stage !== 'failed') {
-    fail('Startup stalled at "' + window.__BOOT.stage + '".');
+// The watchdog used to be one 20 s timer from script start, which is the wrong question: a
+// cold load pulls 11.4 MB, and on a slow connection that is 45 s of perfectly healthy download.
+// It fired mid-transfer, showed RETRY, and the player started again from zero - which is the
+// hang he reported. It now asks "has anything moved recently", and only gives up after 20 s of
+// NO progress. Every bump() and every model progress event counts as movement.
+setInterval(() => {
+  if (window.__READY || window.__BOOT.stage === 'failed' || window.__BOOT.stage === 'stalled') return;
+  const idle = performance.now() - lastProgressAt;
+  if (idle > 20000) {
+    fail('Startup stalled at "' + window.__BOOT.stage + '" after ' + Math.round(idle / 1000) + ' s with no progress.');
     window.__BOOT.stage = 'stalled';
   }
-}, 20000);
+}, 1000);
 // Offline render of the game's own audio graph, for a sound sample: the same nodes and
 // the same curves, driven by a scripted drive trace instead of live input.
 window.__renderSound = async (seconds) => {
