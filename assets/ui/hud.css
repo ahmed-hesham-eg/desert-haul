@@ -342,8 +342,10 @@
 .dh-steer {
   position: absolute;
   top: 1%;
-  width: clamp(26px, 7.6vh, 42px);
-  height: clamp(26px, 7.6vh, 42px);
+  /* 44px: the 48 px minimum scaled for a 390 px-tall viewport, and the same size the gear
+     buttons already ship. At clamp(26px, 7.6vh, 42px) these were 30x30 on his screen. */
+  width: clamp(44px, 11vh, 56px);
+  height: clamp(44px, 11vh, 56px);
   border-radius: 50%;
   border: 1px solid transparent;
   background: transparent;
@@ -656,3 +658,8 @@ body:not(.cam-cockpit) #gL, body:not(.cam-cockpit) #gR, body:not(.cam-cockpit) #
    as a header while driving and as a collision when the panel is up. While the panel is showing
    they are hidden: the panel carries the run, and nothing is invented in their place. */
 body.route-done .dh-mission, body.route-done #dhStrip { display: none !important; }
+
+/* Buttons steering: the wheel graphic is inert in that mode, so hide it rather than leave a
+   live-looking control that does nothing. The chevrons become the steering. */
+body.ctrl-buttons #wheel { opacity: 0; pointer-events: none; }
+body.ctrl-buttons .dh-steer { opacity: 1; }

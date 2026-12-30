@@ -67,11 +67,15 @@ const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerH
 
 let renderScale = isMobile ? 0.9 : 1.0;
 const DPR_MAX = 2.0;
+// The Quality row caps the device pixel ratio. It used to call setPixelRatio() itself, and the
+// adaptive scaler below rewrote it on the very next applySize() - which is why switching High,
+// Medium and Low moved nothing at all. The cap now lives here and applySize() honours it.
+let qCap = DPR_MAX;
 
 function applySize() {
   const w = window.innerWidth, h = window.innerHeight;
   const dpr = Math.min(window.devicePixelRatio || 1, DPR_MAX);
-  renderer.setPixelRatio(dpr * renderScale);
+  renderer.setPixelRatio(Math.min(dpr, qCap) * renderScale);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -353,8 +357,11 @@ function hitchLabel() {
   const on = truck ? truck.coupled : true;
   let text = 'ON', near = false;
   if (!on) {
-    const kx = truck.pos.x - Math.sin(truck.yaw) * 2.20;
-    const kz = truck.pos.z - Math.cos(truck.yaw) * 2.20;
+    // the fifth wheel's offset, from the truck, not a number typed here: this said 2.20 while
+    // HITCH_BACK is -0.444, so the hook range was being measured 2.64 m behind the real kingpin
+    const hb = (typeof truck.hitchBack === 'number') ? truck.hitchBack : 0;
+    const kx = truck.pos.x - Math.sin(truck.yaw) * hb;
+    const kz = truck.pos.z - Math.cos(truck.yaw) * hb;
     const p = truck.parkedTrailer;
     const px = p ? p.elements[12] : kx, pz = p ? p.elements[14] : kz;
     const gap = Math.hypot(kx - px, kz - pz);
@@ -504,7 +511,7 @@ function frame(now) {
     if (!routeDone && truck.distance >= ROAD_LEN - 1) finishRoute();
     const fe = $('fps'), se = $('scale'), te = $('ftime');
     if (fe && fe.querySelector('b')) fe.querySelector('b').textContent = Math.round(fpsEMA);
-    if (se) se.textContent = renderScale.toFixed(2) + 'x';
+    if (se) se.textContent = renderScale.toFixed(2) + 'x' + (renderScale <= 0.7 && qCap > 1 ? ' (floor)' : '');
     if (te) te.textContent = ftStats.n ? ('p95 ' + ftStats.p95 + ' ms  p99 ' + ftStats.p99 + '  >33ms ' + ftStats.long + '%') : 'p95 --';
   }
   window.__STATS = {
@@ -627,6 +634,13 @@ window.__release = () => { window.__FREEZE = false; };
 
 // ---------------- start ----------------
 document.querySelectorAll('#loadMode button').forEach((b) => b.addEventListener('click', () => {
+  // A dropped trailer stays dropped: this row used to re-couple silently, which is a second
+  // recovery path nobody wrote down and it undid a deliberate drop.
+  if (truck && truck.coupled === false) {
+    const gn = document.getElementById('gearnote');
+    if (gn) { gn.hidden = false; gn.textContent = 'COUPLE THE TRAILER FIRST'; clearTimeout(gn.__t); gn.__t = setTimeout(() => { gn.hidden = true; gn.__t = null; }, 2000); }
+    return;
+  }
   loadMode = b.dataset.load === 'bobtail' ? 'bobtail' : 'loaded';
   document.querySelectorAll('#loadMode button').forEach((x) => x.classList.toggle('on', x === b));
   if (truck) {
@@ -734,8 +748,8 @@ try {
   qseg?.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     qseg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-    const cap = Number(b.dataset.q) || 2;
-    try { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap)); renderer.setSize(innerWidth, innerHeight, false); } catch (_) {}
+    qCap = Number(b.dataset.q) || 2;
+    applySize();
   });
 } catch (_) {}
 // ---- steering: control mode and sensitivity (persisted in localStorage) ----
@@ -745,6 +759,7 @@ try {
   const note = $('tiltNote');
   const cur = (input.ctrl && input.ctrl.mode) || 'wheel';
   mark(cur);
+  document.body.classList.toggle('ctrl-buttons', cur === 'buttons');
   if (note) note.style.display = cur === 'tilt' ? 'block' : 'none';
   if (seg) seg.addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -755,6 +770,7 @@ try {
     // keep showing Wheel rather than claiming a mode that is not running
     const real = (applied && applied.mode) || 'wheel';
     mark(real);
+    document.body.classList.toggle('ctrl-buttons', real === 'buttons');
     if (note) {
       note.style.display = mode === 'tilt' ? 'block' : 'none';
       if (mode === 'tilt') note.textContent = 'Tilt: not available yet on this build - steering stays on the wheel.';

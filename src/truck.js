@@ -1012,6 +1012,7 @@ export class Truck {
   setCentreQuery(fn) { this.centreQuery = typeof fn === 'function' ? fn : null; }
   // the world's skid-mark sink: {emit({id,x,z,yaw,halfWidth,slip,surface}), flush()}
   setMarks(m) { this.marks = (m && typeof m.emit === 'function') ? m : null; }
+  get hitchBack() { return HITCH_BACK; }   // so a distance test cannot hardcode a stale offset
 
   // Fit an engine part by id. 'stock' restores the truck the project was audited against,
   // so the reference is always one call away and never a code change.
