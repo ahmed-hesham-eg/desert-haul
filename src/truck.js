@@ -836,6 +836,17 @@ export class Truck {
       addPart(matDark, 0.12, 0.95, 0.16, 1.10, 2.29, 2.80);       // left A-pillar
       addPart(matDark, 0.12, 0.95, 0.16, -1.10, 2.29, 2.80);      // right A-pillar
       addPart(matDark, 0.11, 1.60, 0.11, 1.16, 1.90, 0.80);       // rear corner posts, z 11.4
+      // ---- the door top and the sill: they finish the side aperture -----------------------
+      // Probed on v57 with a raycast down the left window: above the belt line the first hit is
+      // the tint quad at world z 15.05, and below it the body (Object_17) at world y 2.0, so the
+      // aperture's bottom edge is y 2.0 at trim x 1.09 (trim x = world x - 0.098). The opening
+      // runs in z from the rear post (trim 0.80) to the A-pillar (trim 2.80). Two parts per side:
+      // the door top, a rail along the belt line whose upper face is the edge you look over, and
+      // the sill, a ledge just inboard and below it - the surface an arm rests on.
+      addPart(matDark, 0.14, 0.09, 2.00, 1.09, 2.00, 1.80);      // door top, driver's side
+      addPart(matDark, 0.14, 0.09, 2.00, -1.09, 2.00, 1.80);     // door top, passenger side
+      addPart(matDark, 0.26, 0.05, 1.92, 0.97, 1.93, 1.80);      // sill, driver's side
+      addPart(matDark, 0.26, 0.05, 1.92, -0.97, 1.93, 1.80);     // sill, passenger side
       addPart(matDark, 0.11, 1.60, 0.11, -1.16, 1.90, 0.80);
       const cabLight = new THREE.PointLight(0xffe6c8, 0.16, 4.0, 2);
       cabLight.position.set(0.30, 1.05, 0.10);
