@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v45';   // v45: the header's bottom edge matches his frames - 18.2 percent at x 0.36 rising to 19.2 at 0.94 against his 18.1 to 19.6, and near-black
+const CACHE = 'desert-haul-v46';   // v46: the headliner and header are unlit so their value cannot drift with exposure, and one 0.75 m cluster light is the cabin's only source - header/dash 0.048 against his 0.056
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

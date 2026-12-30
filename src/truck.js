@@ -792,14 +792,35 @@ export class Truck {
       // y 2.461, z 12.045 to the header at z 13.4, 9 degrees is 0.215 m of rise, so the edge is at
       // 2.676 and a 0.14 m header box is centred at 2.746. The first cut put it at 2.64, which is
       // 4.6 degrees - a shelf at 36 percent of the frame.
-      addPart(matGrey, 2.34, 0.05, 2.30, 0, 2.950, 1.90);         // roof / headliner
+      // The headliner is interior, in shadow: unlit, like the header, or it catches the sun and
+      // the top of the frame goes grey while the header below it is black.
+      addPart(new THREE.MeshBasicMaterial({ color: 0x000203 }), 2.34, 0.05, 2.30, 0, 2.950, 1.90);
       // Header edge: his frame measures 18.1 percent of frame height at x 0.36 rising to 19.6 at
       // x 0.94 - a gentle tilt, thicker on the right, not a curve to both pillars. 3.5 points below
       // our old 14.9 at this pitch and FOV is 0.026 m, and 1.5 points across the width is a
       // 0.52 degree tilt. Near-black: his header is luminance 3.
-      const hdrMat = new THREE.MeshStandardMaterial({ color: 0x030308, roughness: 0.95, metalness: 0.03 });
-      const hdrBox = addPart(hdrMat, 2.34, 0.16, 0.18, 0, 2.789, 2.80);
-      hdrBox.rotation.z = 0.0091;   // the RIGHT side is the thicker one: his edge rises from 18.1 to 19.6 to the right
+      // The header is UNLIT: a headliner sits in shadow and a real truck's header is near-black
+      // against a bright sky at noon, so its value must not move when the scene exposure does.
+      // His header is 2.2 at dusk and 0.2 at night; ours was 11 in daylight because it was a lit
+      // standard material catching the sun. Basic material plus vertex colours, so the gradient
+      // the eye lane asked for is baked into the mesh and cannot drift.
+      {
+        const hg = new THREE.PlaneGeometry(2.34, 0.16, 24, 1);
+        const hp = hg.attributes.position;
+        const cols = new Float32Array(hp.count * 3);
+        for (let i = 0; i < hp.count; i++) {
+          const t = (hp.getY(i) / 0.08 + 1) / 2;          // 0 at the bottom edge, 1 at the top
+          const v = 0.0042 + 0.0016 * (1 - t);          // linear: ~3 of 255 in sRGB at the bottom edge
+          cols[i*3] = v; cols[i*3+1] = v * 1.05; cols[i*3+2] = v * 1.35;
+        }
+        hg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+        const hdrMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+        const hdr = new THREE.Mesh(hg, hdrMat);
+        hdr.position.set(0, 2.789, 2.80);
+        hdr.rotation.y = Math.PI;
+        hdr.rotation.z = 0.0091;   // the RIGHT side is the thicker one: his edge rises 18.1 -> 19.6
+        trim.add(hdr);
+      }
       addPart(matDark, 0.12, 0.95, 0.16, 1.10, 2.29, 2.80);       // left A-pillar
       addPart(matDark, 0.12, 0.95, 0.16, -1.10, 2.29, 2.80);      // right A-pillar
       addPart(matDark, 0.11, 1.60, 0.11, 1.16, 1.90, 0.80);       // rear corner posts, z 11.4
@@ -934,6 +955,19 @@ export class Truck {
         cab.centreDisplay = disp;
         cab.gaugeDia = +dia.toFixed(4);
 
+        // The cluster is the only light in his cabin: header 2.2, dash 36, rim 34, wheel interior
+        // 10 at dusk. One small warm light at the cluster centre, range 0.6 m and decay 2, so it
+        // reaches the hub and the dash face and dies before the header 1.7 m above. Range, not
+        // intensity, is what keeps it off the roof - a 1.4 m light washed the whole cab earlier.
+        {
+          const cLight = new THREE.PointLight(0xfff0d0, 0.90, 0.75, 2);
+          const gp = new THREE.Vector3();
+          gaugeMesh.getWorldPosition(gp);
+          cLight.position.copy(gp);
+          holder.add(cLight);
+          cLight.position.sub(holder.getWorldPosition(new THREE.Vector3())).applyMatrix4(
+            new THREE.Matrix4().copy(holder.matrixWorld).invert());
+        }
         // --- live needles -----------------------------------------------------------
         // The GLB's own needle nodes pivot on their spindles, so rotate them and rebuild
         // nothing. The marks were placed from the sheet's own geometry (canvas angle
