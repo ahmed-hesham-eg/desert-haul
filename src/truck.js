@@ -980,7 +980,12 @@ export class Truck {
     // camera fit: lowered 2.05 deg and the eye raised 4.4 cm (the agreed pair that puts the
     // horizon at 0.062 of frame height and keeps the dash edge at 0.375, so the road band
     // lands at 0.313 instead of 0.211)
-    const EY = 2.5795, EZ = 6.045, TILT = 13.657;
+    // Cockpit eye, solved empirically against the two landmarks measured on his own frames.
+    // The dash top is a cab mesh (`Object_17`) at y 2.348, z 13.30, hit by a ray 1.28 m from the
+    // old eye; the horizon is set by the pitch alone at any FOV. With vFOV 31 held, a 2.00 deg
+    // down pitch puts the horizon at 43.7 percent, and lowering the eye to 2.437 puts that dash
+    // top at 56.8 percent, a 13.1 percent band. Both are his figures, not estimates.
+    const EY = 2.461, EZ = 6.045, TILT = 2.00;
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.568, y: EY, z: EZ, tx: 0.568, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
     // A rigid eye means the whole dash swings up the frame on every throttle input - 12 percent
