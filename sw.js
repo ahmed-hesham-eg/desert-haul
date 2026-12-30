@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v36';   // v36: the worker never restarts a session - a started game is never reloaded by the update path, so the new build arrives on the next open
+const CACHE = 'desert-haul-v37';   // v37: the trailer yaws on its measured 8.960 m hitch-to-axle-group arm instead of 7.4, so it tracks the geometry it is drawn with
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

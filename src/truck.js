@@ -34,7 +34,10 @@ const TURN_R_REAR = 4.945;            // m, rear-axle radius at full lock
 const STEER_CURVE_LINEAR = 0.25;      // THE input-feel parameter: share of the input
                                       // that is linear, the rest cubic. Softening the
                                       // steering is this one number and nothing else.
-const TRAILER_LEN = 7.4;
+const TRAILER_LEN = 8.960;   // hitch to the trailer's axle-GROUP CENTRE, measured on the drawn
+                              // rig after the coupling moved (axles at -7.206, -8.516, -9.826 from
+                              // the drive axle, group centre -8.516, hitch at +0.444). At 7.4 the
+                              // trailer yawed 21.1 percent faster than its own geometry.
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
 const PUSH_GAIN = 0;                 // rad/s of yaw the trailer can pull back at full hinge
 // The push above was a made-up force. The real thing is the trailer's tyres scrubbing
@@ -983,6 +986,13 @@ export class Truck {
   // Drop the trailer or pick it up. This is the only way to be a bobtail: the mass, the
   // tyre limit and the articulation all follow the coupling, and a dropped trailer keeps
   // the world pose it had when it came off, so the driver has to go back for it.
+  // KNOWN, NOT YET BUILT: the trailer carries two landing-leg pairs. The visible one sits at
+  // z 5.868-6.121 (2.312-2.565 m behind the trailer's front face, feet at y 1.185, about 0.30 m
+  // above the trailer's floor line, so it reads as retracted while coupled). A second, hidden
+  // pair sits at z 7.223-7.477, y 0.303-0.850 - 1.355 m further BACK. On uncoupling the legs
+  // would therefore appear 1.355 m behind where the retracted pair is, not just lower, which
+  // would look like the legs moved under the trailer. Nothing needs doing while he drives
+  // coupled; this is the note to read on the day a dropped trailer shows its legs.
   setCoupled(on) {
     if (on === this.coupled) return false;
     if (!on) {
