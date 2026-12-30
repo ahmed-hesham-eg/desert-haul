@@ -26,9 +26,14 @@ FILES = [
     'assets/sky.jpg', 'assets/semi.glb', 'assets/cab-interior.glb', 'assets/scania-v8.glb', 'assets/semi_trailer_v2.glb', 'assets/asp_d.webp', 'assets/asp_n.webp', 'assets/asp_a.webp',
     'assets/sand_d.webp', 'assets/sand_n.webp', 'assets/sand_r.webp',
     'assets/engine.ogg', 'assets/tyre.ogg', 'assets/brake-friction-light.ogg', 'assets/brake-friction-hard.ogg', 'assets/air-leak.ogg', 'assets/air-compressor.ogg',
+    # the three files that were missing on live and made QA report no wind hiss, no brake squeal
+    # and no air release. They exist in public/assets and would have been left behind by a deploy
+    # that used the old list: any new file has to be added here or it never reaches the site.
+    'assets/brake-air-release.ogg', 'assets/brake-squeal-loop.ogg', 'assets/wind-hiss-loop.ogg',
     'assets/basis/basis_transcoder.js', 'assets/basis/basis_transcoder.wasm',
     'src/index.html', 'src/main.js', 'src/world.js', 'src/truck.js', 'src/veh.js',
     'src/interior.js', 'src/controls.js', 'src/wheel.js', 'src/wheelsplit.js',
+    'src/driveline.js', 'src/road.js', 'src/track.js', 'src/version.js',
     'assets/ui/hud.css', 'assets/ui/hud.js', 'assets/ui/garage.css', 'assets/ui/garage.js',
 ]
 
