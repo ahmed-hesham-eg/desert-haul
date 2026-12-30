@@ -204,6 +204,8 @@ export class Truck {
     this.trailerYaw = 0;
     this.trailerYawRate = 0;
     this.roll = 0; this.pitch = 0; this.bob = 0;
+    this.prevPos = new THREE.Vector3(); this.prevYaw = 0; this.prevTrailerYaw = 0; this.prevSteer = 0;
+    this.renderPos = new THREE.Vector3(); this.renderYaw = 0;
     this.pitchVel = 0;      // pitch is a damped spring, this is its rate
     this.squat = 0;         // throttle-driven nose lift, radians
     this.shiftBlip = 0;     // seconds of rev blip left in the current shift
@@ -997,11 +999,27 @@ export class Truck {
     this.time += dt;
     const steps = Math.min(4, Math.max(1, Math.ceil(dt / (1 / 60))));
     const h = dt / steps;
-    for (let i = 0; i < steps; i++) this.step(h, input);
+    for (let i = 0; i < steps; i++) { this.prevPos.copy(this.pos); this.prevYaw = this.yaw; this.prevTrailerYaw = this.trailerYaw; this.prevSteer = this.steer; this.step(h, input); }
+    this.applyVisuals(1, input);
+  }
+
+  // The picture, drawn from a pose between the last two physics steps. The simulation is
+  // untouched: alpha only decides where between prev and current the frame is drawn, so a
+  // 90 or 120 Hz display no longer shows every third or second frame frozen in place.
+  applyVisuals(alpha, input) {
+    const A = (typeof alpha === 'number') ? Math.max(0, Math.min(1, alpha)) : 1;
+    const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const iX = this.prevPos.x + (this.pos.x - this.prevPos.x) * A;
+    const iZ = this.prevPos.z + (this.pos.z - this.prevPos.z) * A;
+    const iYaw = this.prevYaw + wrap(this.yaw - this.prevYaw) * A;
+    const iTrailerYaw = this.prevTrailerYaw + wrap(this.trailerYaw - this.prevTrailerYaw) * A;
+    const iSteer = this.prevSteer + (this.steer - this.prevSteer) * A;
+    this.renderPos.set(iX, this.bob, iZ);
+    this.renderYaw = iYaw;
 
     // visuals
-    this.root.position.set(this.pos.x, this.bob, this.pos.z);
-    this.root.rotation.y = this.yaw;
+    this.root.position.copy(this.renderPos);
+    this.root.rotation.y = iYaw;
     if (this.cabPivot) {
       this.cabPivot.rotation.z = this.roll;
       this.cabPivot.rotation.x = this.pitch;
@@ -1017,12 +1035,16 @@ export class Truck {
       }
     }
     if (this.coupled) {
-      if (this.trailerWrap) this.trailerWrap.rotation.y = this.trailerYaw - this.yaw;
-      if (this.trailerPivot) this.trailerPivot.rotation.y = this.trailerYaw - this.yaw;
+      // the trailer's pose is interpolated, never re-articulated from an interpolated tractor
+      if (this.trailerWrap) this.trailerWrap.rotation.y = iTrailerYaw - iYaw;
+      if (this.trailerPivot) this.trailerPivot.rotation.y = iTrailerYaw - iYaw;
     }
     if (this.cab) {
       // the on-screen control and this wheel read the same angle: input.steerAngle
-      const wa = (input && typeof input.steerAngle === 'number') ? input.steerAngle : 0;
+      const waRaw = (input && typeof input.steerAngle === 'number') ? input.steerAngle : 0;
+      // the rim is drawn from the interpolated steering angle as well, scaled so it keeps the
+      // same ratio to the road wheels - otherwise he steers a rim that lags its own front axle
+      const wa = (Math.abs(this.steer) > 1e-5) ? waRaw * (iSteer / this.steer) : waRaw;
       // negated: the spin child is unrotated, so a positive wa turned the rim the opposite way
       // to the road wheels. The axis fix made the direction visible for the first time - it did
       // not create it. Road steering and the input mapping are untouched.
@@ -1060,11 +1082,11 @@ export class Truck {
     // the physics uses, recover the rear-axle radius and give each wheel its own angle, so
     // at full lock the inside wheel reads 43.4 deg and the outside 31.8 - the sheet's split,
     // which falls out of the wheelbase and the track rather than being typed in.
-    const ack = this.ackermann();
-    const rvx = Math.cos(this.yaw), rvz = -Math.sin(this.yaw);   // the truck's right, in world
+    const ack = this.ackermann(iSteer);
+    const rvx = Math.cos(iYaw), rvz = -Math.sin(iYaw);   // the truck's right, in world
     const sideOf = (node) => {
       node.getWorldPosition(_v3);
-      return ((_v3.x - this.pos.x) * rvx + (_v3.z - this.pos.z) * rvz) >= 0 ? 1 : -1;
+      return ((_v3.x - this.renderPos.x) * rvx + (_v3.z - this.renderPos.z) * rvz) >= 0 ? 1 : -1;
     };
     for (const w of this.wheels) {
       if (w.steer) w.node.rotation.y = -(sideOf(w.node) > 0 ? ack.right : ack.left);
@@ -1096,16 +1118,17 @@ export class Truck {
   }
 
   // inner and outer front-wheel angles for the current bicycle angle
-  ackermann() {
-    const a = Math.abs(this.steer);
+  ackermann(steerOverride) {
+    const sv = (typeof steerOverride === 'number') ? steerOverride : this.steer;
+    const a = Math.abs(sv);
     if (a < 1e-4) return { left: 0, right: 0 };
     const R = WHEELBASE / Math.tan(a);                 // rear-axle radius, m
     const inner = Math.atan(WHEELBASE / Math.max(0.6, R - TRACK_W / 2));
     const outer = Math.atan(WHEELBASE / (R + TRACK_W / 2));
     // positive steer decreases yaw, which swings the heading toward -x, and +x is the
     // truck's right: so positive steer is a LEFT turn, and the left wheel is the inner one
-    const left = this.steer > 0 ? inner : outer;
-    const right = this.steer > 0 ? outer : inner;
+    const left = sv > 0 ? inner : outer;
+    const right = sv > 0 ? outer : inner;
     return { left, right };
   }
 

@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v23';   // v23: a touch control for the trailer coupling, so the state is reachable on a phone
+const CACHE = 'desert-haul-v24';   // v24: the picture is drawn between physics steps, so a 90 or 120 Hz display stops showing frozen frames
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
