@@ -99,6 +99,8 @@ function bump(n = 1) {
   if (window.__BOOT && window.__BOOT.tex) $('pct').textContent = pct + '% \u00b7 ' + String(window.__BOOT.tex).split('/').pop();
 }
 
+// a URL flag keeps the test track out of the way of the game itself
+try { if (/[?&]track=1/.test(location.search)) window.__TRACK = true; } catch (_) {}
 const input = createInput(document);
 const audio = createAudio();
 let started = false;

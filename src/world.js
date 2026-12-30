@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { trackCentreline } from './track.js';
 
 // ---------------------------------------------------------------------------
 // World: sky, haze, ground, road and roadside scenery.
@@ -667,8 +668,13 @@ export async function buildWorld(scene, renderer, onProgress) {
   step();
 
   // ---- road, shoulders, markings -----------------------------------------
-  const roadLen = ROAD_LEN + 120;
-  const centre = roadCentreline(ROAD_SEGMENTS, 10);
+  // ?track=1 swaps the straight desert road for the 8 km test track: same asphalt,
+  // same width, no scenery of its own. Everything below reads `centre`, so the ribbon,
+  // the verges and the markings all follow the new line.
+  const roadLen = (typeof window !== 'undefined' && window.__TRACK) ? 8120 : ROAD_LEN + 120;
+  const centre = (typeof window !== 'undefined' && window.__TRACK)
+    ? trackCentreline(10)
+    : roadCentreline(ROAD_SEGMENTS, 10);
   const roadWidth = ROAD_SEGMENTS[0].width;
   for (const t of [aspD2, aspRough]) t.repeat.set(1, 1);
   aspN.repeat.set(1, 1);
