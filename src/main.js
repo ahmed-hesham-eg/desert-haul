@@ -329,7 +329,18 @@ const hud = { spd: $('spd'), rpmval: $('rpmval'), needleSpd: $('needleSpd'), nee
 const hitchBtn = document.getElementById('hitch');
 const hitchState = document.getElementById('hitchState');
 if (hitchBtn) {
-  const toggle = () => { if (truck && started) truck.setCoupled(!truck.coupled); };
+  const toggle = () => {
+    if (!truck || !started) return;
+    truck.hitchRefuse = null;
+    const ok = truck.setCoupled(!truck.coupled);
+    if (!ok && truck.hitchRefuse) {
+      const n = document.getElementById('gearnote');
+      if (n) {
+        n.textContent = truck.hitchRefuse === 'fast' ? 'STOP TO HOOK (< 5 KM/H)' : 'TOO FAR (> 10 M)';
+        n.hidden = false; clearTimeout(n.__t); n.__t = setTimeout(() => { n.hidden = true; }, 1800);
+      }
+    }
+  };
   hitchBtn.addEventListener('click', (e) => { e.preventDefault(); toggle(); });
   hitchBtn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
 }
@@ -343,7 +354,9 @@ function hitchLabel() {
     const p = truck.parkedTrailer;
     const px = p ? p.elements[12] : kx, pz = p ? p.elements[14] : kz;
     const gap = Math.hypot(kx - px, kz - pz);
-    near = gap <= 10 && Math.abs(truck.speed) <= 2;
+    // distance alone decides whether it offers HOOK; the speed refusal happens on the press
+    // and says why, so a player who drops at speed is not locked out with no explanation
+    near = gap <= 10;
     text = near ? 'HOOK' : Math.round(gap) + 'M';
   }
   hitchState.textContent = text;
@@ -883,5 +896,26 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').then((reg) => {
       setInterval(() => { reg.update().catch(() => {}); }, 60000);
     }).catch(() => {});
+    // The worker's own update check can leave a page running from an old cache: a device was
+    // stuck four builds back until the worker was unregistered by hand. So compare the cache
+    // name in the served sw.js with the caches this device actually has, and if they do not
+    // include it, drop the old ones and reload once. Guarded so it can never loop.
+    setTimeout(() => {
+      fetch('./sw.js', { cache: 'no-store' }).then((r) => r.text()).then((t) => {
+        const mm = t.match(/const CACHE = '([^']+)'/);
+        if (!mm) return;
+        const live = mm[1];
+        return caches.keys().then((keys) => {
+          const mine = keys.filter((k) => k.indexOf('desert-haul-') === 0);
+          if (!mine.length || mine.indexOf(live) !== -1) return;
+          if (sessionStorage.getItem('dh.reloaded') === '1') return;
+          sessionStorage.setItem('dh.reloaded', '1');
+          return Promise.all(mine.map((k) => caches.delete(k))).then(() => {
+            const regs = navigator.serviceWorker.getRegistrations ? navigator.serviceWorker.getRegistrations() : Promise.resolve([]);
+            return regs.then((rs) => Promise.all(rs.map((r) => r.unregister()))).then(() => location.reload());
+          });
+        });
+      }).catch(() => {});
+    }, 4000);
   });
 }
