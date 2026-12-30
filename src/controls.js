@@ -304,12 +304,12 @@ export function createAudio(opts) {
     // يتحدد في الكود هو الـ gain والـ playbackRate والتوقيت بس.
     const LAYERS = [
       // key, url, table gain
-      ['brakeLight', './assets/brake-friction-light.ogg', 0.30],
+      ['brakeLight', './assets/brake-friction-light.ogg', 0.42],
       ['brakeHard', './assets/brake-friction-hard.ogg', 0.40],
       ['squeal', './assets/brake-squeal-loop.ogg', 0.90],
       ['airLeak', './assets/air-leak.ogg', 0.30],
       ['compressor', './assets/air-compressor.ogg', 0.30],
-      ['windHiss', './assets/wind-hiss-loop.ogg', 0.216],
+      ['windHiss', './assets/wind-hiss-loop.ogg', 0.35],
     ];
     await Promise.all(LAYERS.map(async ([key, url, gain]) => {
       try {
