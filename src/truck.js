@@ -546,7 +546,13 @@ export class Truck {
           // the source palette is a light coral/beige; tint the whole cabin down to
           // truck greys while keeping the texture detail
           o.material = o.material.clone();
-          o.material.color.multiplyScalar(0.42);
+          // The source palette is a light coral/beige, and a plain multiply keeps that warmth:
+          // the dash top rendered #231E14 against his measured #0B0C10, which is neutral and
+          // very slightly cool (B above R). So the tint desaturates to the mesh's own luminance
+          // and applies a small cool bias, instead of scaling the warm hue down.
+          const lum = 0.30 * o.material.color.r + 0.55 * o.material.color.g + 0.15 * o.material.color.b;
+          const k = 0.42 * lum;
+          o.material.color.setRGB(k * 0.94, k * 0.97, k * 1.06);
           o.material.roughness = Math.min(1, (o.material.roughness ?? 0.8) + 0.28);
           o.material.__tinted = true;
         }
@@ -754,20 +760,44 @@ export class Truck {
       const fullBody = !!(typeof window !== 'undefined' && window.__CAB_FULL);
       holder.visible = fullBody;
       // close the cab over the windscreen: roof plate, header and pillars
+      let trim = null;
       const addPart = (mat, w, h, d, x, y, z) => {
         const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
         m.position.set(x, y, z);
         m.receiveShadow = true;
-        holder.add(m);
+        (trim || holder).add(m);
         return m;
       };
       if (!fullBody) {
-      addPart(matGrey, 2.34, 0.035, 2.00, 0, 1.815, -0.12);       // roof / headliner
-      addPart(matDark, 2.34, 0.11, 0.16, 0, 1.735, 1.00);         // header over the screen
-      addPart(matDark, 0.11, 0.95, 0.14, 1.07, 1.34, 1.00);       // left A-pillar
-      addPart(matDark, 0.11, 0.95, 0.14, -1.07, 1.34, 1.00);      // right A-pillar
-      addPart(matDark, 0.10, 1.74, 0.10, 1.15, 0.87, -0.95);      // rear corner posts
-      addPart(matDark, 0.10, 1.74, 0.10, -1.15, 0.87, -0.95);
+      // These parts used to be added to `holder`, which is scaled by fit.scale (0.0774). A 2.34 m
+      // roof plate became 0.18 m across at 0.14 m above the holder's origin - a thumbnail at the
+      // driver's feet. That is why the eye lane found no dark pixels anywhere above row 60: the
+      // cabin had no roof at all in world space. They now live in an unscaled group at the
+      // holder's world position, sized and placed in metres.
+      trim = new THREE.Group();
+      trim.position.copy(holder.position);
+      trim.rotation.y = holder.rotation.y;
+      (fullBody ? cabPivot : model).add(trim);
+      // Heights are world metres with the driver's eye at 2.461 and the windscreen header at
+      // about 2.60: the roof sits 0.30 m over his head, which is what puts a dark band across the
+      // top of the frame. The old numbers were authored for a model whose floor was at zero and
+      // were then placed inside a group scaled by 0.0774.
+      // z is measured from the trim group's origin at world z 10.6, and the eye sits at 12.045
+      // looking forward: the roof and header must be AHEAD of the eye (world z 12.4-13.4), not
+      // behind it. The first placement put every part at z 9.6-11.8, i.e. behind the driver, which
+      // is why the frame still had sky to its top edge.
+      // The header's LOWER edge is what shows as the top of the windscreen, and it must sit about
+      // 9 degrees above horizontal from the eye: at vFOV 31 pitched 2 down that is row 13 percent,
+      // so the band across the top is 13 percent of frame and not a third of it. From the eye at
+      // y 2.461, z 12.045 to the header at z 13.4, 9 degrees is 0.215 m of rise, so the edge is at
+      // 2.676 and a 0.14 m header box is centred at 2.746. The first cut put it at 2.64, which is
+      // 4.6 degrees - a shelf at 36 percent of the frame.
+      addPart(matGrey, 2.34, 0.05, 2.30, 0, 2.950, 1.90);         // roof / headliner
+      addPart(matDark, 2.34, 0.14, 0.18, 0, 2.815, 2.80);         // header over the screen
+      addPart(matDark, 0.12, 0.95, 0.16, 1.10, 2.29, 2.80);       // left A-pillar
+      addPart(matDark, 0.12, 0.95, 0.16, -1.10, 2.29, 2.80);      // right A-pillar
+      addPart(matDark, 0.11, 1.60, 0.11, 1.16, 1.90, 0.80);       // rear corner posts, z 11.4
+      addPart(matDark, 0.11, 1.60, 0.11, -1.16, 1.90, 0.80);
       const cabLight = new THREE.PointLight(0xffe6c8, 0.16, 4.0, 2);
       cabLight.position.set(0.30, 1.05, 0.10);
       holder.add(cabLight);
