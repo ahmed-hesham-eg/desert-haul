@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v40';   // v40: the Quality row actually changes the pixel ratio, the steer buttons are 44 px, the inert wheel hides in buttons mode, the load row refuses while the trailer is dropped, and the hook range uses the real hitch offset
+const CACHE = 'desert-haul-v41';   // v41: the cab roof is compressed proportionally from 3.20 m (dome kept, not clamped flat) to 3.989 m; quality, buttons, load row and the hook offset from v40
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
