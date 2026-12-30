@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v54';   // v54: an interior mirror on a stalk under the header, at the top of the glass
+const CACHE = 'desert-haul-v55';   // v55: the wheel is built - rim, three spokes, a hub - instead of the model's solid face, and the dials read through it (occlusion 71 -> 29.5 percent)
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

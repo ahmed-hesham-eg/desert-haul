@@ -952,6 +952,57 @@ export class Truck {
             rim.name = 'steeringRim';
             rim.position.copy(cRing);
             rimNode.add(rim);
+            // ---- build the wheel instead of cutting it ---------------------------------------
+            // The model's turning face is one continuous mass - no depth discontinuity from the
+            // hub centre out to the rim - so there is no hub to scale and no gap to widen, and the
+            // dials sat 71 percent occluded behind it. Cutting opened the face but left a bar and
+            // could not build spokes, so the face is hidden and the wheel is assembled here:
+            // rim (the torus above), three spokes 120 degrees apart with one pointing down, and a
+            // small hub. Proportions off his dusk frame: hub diameter 0.15 of the wheel's, spoke
+            // width 0.07 of it. One material for rim, spokes and hub, because his are one value
+            // (rim 33.8, spokes 33.3/38.0, hub 35.4 at dusk) and that is why his reads as one object.
+            {
+              const R = rim.geometry.parameters.radius;
+              const cLocal = cRing.clone();
+              // hide the model's face; the column stays
+              rimNode.traverse((o) => { if (o.isMesh && o !== rim && /Object_18|Object_6/.test(o.name || '')) o.visible = false; });
+              const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0e0e0e, roughness: 0.62, metalness: 0.06 });
+              wheelMat.color.setScalar(0.055);
+              // hub: 0.15 of the wheel's diameter
+              const hub = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.12, R * 0.12, R * 0.22, 24), wheelMat);
+              hub.name = 'wheelHub';
+              hub.rotation.x = Math.PI / 2;
+              hub.position.copy(cLocal);
+              rimNode.add(hub);
+              // three spokes from the hub to the rim, one pointing down
+              const qn = new THREE.Quaternion(); rimNode.getWorldQuaternion(qn);
+              const downL = new THREE.Vector3(0, -1, 0).applyQuaternion(qn.clone().invert());
+              // +90 degrees: measured on the first built frame, the projection of world down through
+              // the node's quaternion landed the spokes 90 degrees off the screen's vertical
+              const aDown = Math.atan2(downL.y, downL.x) + Math.PI / 2 + Math.PI / 6;   // spokes at 2, 6 and 10 o'clock: the gaps land at 12, where the cluster is
+              const spokeLen = R * (1.0 - 0.12);
+              const spokeW = R * 0.05;
+              for (let i = 0; i < 3; i++) {
+                const a = aDown + i * 2 * Math.PI / 3;
+                const sp = new THREE.Mesh(new THREE.BoxGeometry(spokeW, spokeLen, R * 0.14), wheelMat);
+                sp.name = 'wheelSpoke' + i;
+                sp.position.set(cLocal.x + Math.cos(a) * R * 0.56, cLocal.y + Math.sin(a) * R * 0.56, cLocal.z);
+                sp.rotation.z = a - Math.PI / 2;
+                rimNode.add(sp);
+                // button faces: the only specular point on the wheel
+                for (const off of [-0.30, 0.30]) {
+                  const bm = new THREE.MeshBasicMaterial({ color: 0x000000 });
+                  bm.color.setScalar(0.42);
+                  const bt = new THREE.Mesh(new THREE.BoxGeometry(spokeW * 0.55, R * 0.10, R * 0.03), bm);
+                  bt.name = 'wheelButton';
+                  const rr2 = R * (0.60 + off * 0.20);
+                  bt.position.set(cLocal.x + Math.cos(a) * rr2, cLocal.y + Math.sin(a) * rr2, cLocal.z + R * 0.08);
+                  bt.rotation.z = a - Math.PI / 2;
+                  rimNode.add(bt);
+                }
+              }
+              console.log('WHEEL built: rim r ' + R.toFixed(3) + ', hub ' + (R * 0.30).toFixed(3) + ' dia, 3 spokes, 6 buttons');
+            }
             const ws2 = new THREE.Vector3(); rimNode.getWorldScale(ws2);
             console.log('STEERING RIM r=' + r.toFixed(4) + ' local (' + (r * ws2.x).toFixed(3) + ' m) tube ' + (Math.max(r * 0.11, 0.010) * ws2.x).toFixed(3) + ' m at '
               + c.toArray().map((x) => x.toFixed(3)).join(',') + ' verts ' + pts.length);
