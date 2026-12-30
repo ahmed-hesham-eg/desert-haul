@@ -248,7 +248,7 @@ function updateCamera(dt) {
   camera.up.set(0, 1, 0);
   if (truck.scaniaBody) truck.scaniaBody.visible = true;
   if (camMode === 'orbit') {
-    tmpB.set(truck.pos.x, 2.3, truck.pos.z);
+    tmpB.set(truck.renderPos.x, 2.3, truck.renderPos.z);
     const cp = Math.cos(orbPitch);
     tmpA.set(tmpB.x + Math.sin(orbYaw) * cp * orbDist,
              tmpB.y + Math.sin(orbPitch) * orbDist,
@@ -272,11 +272,11 @@ function updateCamera(dt) {
     const speedN = Math.min(1, truck.speed / 25);
     const back = 20.0 + speedN * 2.6;
     const side = truck.steer * 2.6;
-    tmpA.set(-Math.sin(truck.yaw) * back + Math.cos(truck.yaw) * side, 6.5 + speedN * 0.8,
-             -Math.cos(truck.yaw) * back - Math.sin(truck.yaw) * side).add(truck.pos);
+    tmpA.set(-Math.sin(truck.renderYaw) * back + Math.cos(truck.renderYaw) * side, 6.5 + speedN * 0.8,
+             -Math.cos(truck.renderYaw) * back - Math.sin(truck.renderYaw) * side).add(truck.renderPos);
     tmpA.y = Math.max(tmpA.y, 1.6);
     camPos.lerp(tmpA, 1 - Math.exp(-dt * 6.0));
-    tmpB.set(Math.sin(truck.yaw) * 20, 3.4, Math.cos(truck.yaw) * 20).add(truck.pos);
+    tmpB.set(Math.sin(truck.renderYaw) * 20, 3.4, Math.cos(truck.renderYaw) * 20).add(truck.renderPos);
     camLook.lerp(tmpB, 1 - Math.exp(-dt * 6));
   }
   camera.position.copy(camPos);
@@ -406,6 +406,15 @@ function frame(now) {
       let n = 0;
       while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); if (window.__csvRow) window.__csvRow(); simAcc -= FIXED_DT; n++; simSeconds += FIXED_DT; }
       if (n >= 15) simAcc = 0;
+      // draw between the last two steps: on a 90 or 120 Hz display most frames run no step at
+      // all, and without this they would show the truck exactly where it already was
+      truck.applyVisuals(simAcc / FIXED_DT, input);
+      // telemetry: how many physics steps each frame actually advanced. A fixed-step loop
+      // with no render interpolation shows up here as frames of 0 and 2 steps among frames
+      // of 1, and that alternation is what reads as the vehicle juddering at a steady cruise.
+      window.__STEPS = window.__STEPS || [];
+      window.__STEPS.push(n);
+      if (window.__STEPS.length > 4000) window.__STEPS.shift();
     }
     audio.update(truck.rpm, input.throttle * truck.shiftLoad, truck.speed, undefined, input.brake);
     world.update(truck.pos, camera.position);
