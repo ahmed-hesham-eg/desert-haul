@@ -58,3 +58,33 @@ trailer is coupled; see the note at `setCoupled` in `src/truck.js`.
 `collideBarriers` tests one flat list of eight points - four tractor, four trailer - against
 the barrier list only. There is no tractor-against-trailer test, so the rig cannot jam
 against itself. The tractor and trailer boxes overlap by design.
+
+## The pattern behind six of tonight's defects
+
+Every one of these was a number that described a distance between two things, and was true
+until one of those things moved:
+
+- `HITCH_BACK` (coupling to drive axle) - stale by 2.644 m after the trailer move
+- `TRAILER_LEN` (hitch to trailer axle group) - 7.4 against a drawn 8.960
+- `TRAILER_LEN_B` (hitch to tail, used by the collision set) - 7.35 against a drawn 5.69,
+  which put 1.66 m of trailer that does not exist into the barrier test
+- `WHEELBASE` (3.70 against the drawn 3.857)
+- `TURN_R_REAR` (a radius held while the lock angle was derived from it, so a longer
+  wheelbase turned *tighter*; the physical stop is the input, the radius is the result)
+- the `2.20` hitch offset hardcoded in `hitchLabel()` in `main.js`
+
+**Rule: any constant that describes a distance between two parts is re-derived whenever
+either part moves, and it lives in exactly one place.** `truck.hitchBack` exists so a
+distance test cannot carry its own copy.
+
+## Displays disagree with the model
+
+Four separate defects were a display showing something other than the state: the gear strip
+built from the requested direction rather than the engaged one, the coupling button lagging
+its own action by a HUD tick, the quality row overwritten by the adaptive scaler, and an FPS
+counter that read as a verdict on the game.
+
+**Harness rule: when a state transition is what is being tested, read the model; read the
+display only after it has had a tick, and say which one was read.** Two findings were
+withdrawn because a display was read in the same breath as the change that should have
+moved it.
