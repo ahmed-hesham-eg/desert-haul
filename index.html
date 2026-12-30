@@ -200,6 +200,13 @@
     <button data-dir="-1">R</button>
   </div>
 
+  <!-- the coupling control. He plays on a phone, so a keydown handler is not a control:
+       this is the only route to drop or collect the trailer on a touch screen, and it
+       carries the state so he can see whether the trailer is on. -->
+  <div id="hitch" role="button" tabindex="0" aria-label="trailer coupling">
+    <b id="hitchState">ON</b><em>TRAILER</em>
+  </div>
+
   <!-- main.js still writes progress into these two; the HUD shows it in the card -->
   <div id="track" hidden><i></i></div>
   <span id="tracklbl" hidden>0 / 2000 M</span>

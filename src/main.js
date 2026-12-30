@@ -325,6 +325,32 @@ const hud = { spd: $('spd'), rpmval: $('rpmval'), needleSpd: $('needleSpd'), nee
   }
 })();
 
+// the coupling control: the only touch route to drop or collect the trailer
+const hitchBtn = document.getElementById('hitch');
+const hitchState = document.getElementById('hitchState');
+if (hitchBtn) {
+  const toggle = () => { if (truck && started) truck.setCoupled(!truck.coupled); };
+  hitchBtn.addEventListener('click', (e) => { e.preventDefault(); toggle(); });
+  hitchBtn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+}
+function hitchLabel() {
+  if (!hitchBtn || !hitchState) return;
+  const on = truck ? truck.coupled : true;
+  let text = 'ON', near = false;
+  if (!on) {
+    const kx = truck.pos.x - Math.sin(truck.yaw) * 2.20;
+    const kz = truck.pos.z - Math.cos(truck.yaw) * 2.20;
+    const p = truck.parkedTrailer;
+    const px = p ? p.elements[12] : kx, pz = p ? p.elements[14] : kz;
+    const gap = Math.hypot(kx - px, kz - pz);
+    near = gap <= 10 && Math.abs(truck.speed) <= 2;
+    text = near ? 'HOOK' : Math.round(gap) + 'M';
+  }
+  hitchState.textContent = text;
+  hitchBtn.classList.toggle('on', on);
+  hitchBtn.classList.toggle('near', near);
+}
+
 document.querySelectorAll('#gearsel button').forEach((b) => {
   b.addEventListener('click', () => {
     input.dir = Number(b.dataset.dir);
@@ -421,6 +447,7 @@ function frame(now) {
     hud.needleSpd.style.transform = 'rotate(' + (140.7 + (kmh / 120) * 221.6) + 'deg)';
     hud.needleRpm.style.transform = 'rotate(' + (138.7 + (Math.min(truck.rpm, 2500) / 2500) * 225) + 'deg)';
     if (hud.gearD) hud.gearD.textContent = gearLabel(truck.gear, input.dir);
+    hitchLabel();
     const d = Math.min(ROAD_LEN, Math.round(truck.distance));
     hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
     hud.lbl.textContent = d + ' / ' + ROAD_LEN + ' M';
