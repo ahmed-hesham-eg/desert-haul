@@ -88,7 +88,10 @@ function checkOrientation() {
 }
 
 // ---------------- loading ----------------
-const LOAD_STEPS = 9;
+// 1 bundle + 8 world steps + 1 model + 1 ready. It was 9 with the ready phase worth 2, so the
+// bar hit 100 percent while the model was still arriving: the last thing he saw was a finished
+// bar and no start button, which reads as a lost tap rather than a load.
+const LOAD_STEPS = 11;
 let loadedSteps = 0;
 function bump(n = 1) {
   if (window.__noteProgress) window.__noteProgress();
@@ -139,7 +142,9 @@ async function boot() {
   if (world && world.centreQuery) truck.setCentreQuery(world.centreQuery);
   try {
     window.__BOOT.stage = 'model';
+    const bar = $('bar'); if (bar && bar.firstElementChild) bar.firstElementChild.classList.add('indet');
     await truck.load(renderer, () => { if (window.__noteProgress) window.__noteProgress(); });
+    if (bar && bar.firstElementChild) bar.firstElementChild.classList.remove('indet');
     bump(1);
   } catch (err) {
     window.__BOOT.stage = 'failed'; window.__BOOT.err = 'model: ' + err.message;
@@ -154,7 +159,7 @@ async function boot() {
   renderer.compile(scene, camera);
   const wait = Math.max(0, 600 - (Date.now() - warm));
   setTimeout(() => {
-    bump(2);
+    bump(1);
     $('loading').classList.add('hide');
     $('start').classList.add('on');
     window.__READY = true;

@@ -168,11 +168,11 @@
   position: absolute;
   left: calc(8px + env(safe-area-inset-left));
   top: calc(8px + env(safe-area-inset-top));
-  width: clamp(58px, 23vh, 100px);
-  height: clamp(58px, 23vh, 100px);
+  width: clamp(64px, 26vh, 108px);
+  height: clamp(64px, 26vh, 108px);
   border-radius: 50%;
   overflow: hidden;
-  background: rgba(6, 9, 11, .58);
+  background: rgba(4, 6, 8, .82);
   box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .40), 0 4px 14px rgba(0, 0, 0, .55);
 }
 .dh-map canvas { width: 100%; height: 100%; display: block; }
@@ -265,12 +265,16 @@
   align-items: center;
   justify-content: center;
   touch-action: none;
-  background: radial-gradient(circle at 50% 46%, rgba(255, 255, 255, .022), rgba(0, 0, 0, .038) 78%);
-  box-shadow: inset 0 0 18px rgba(0, 0, 0, .06);
-  border: 1px solid rgba(255, 255, 255, .09);
+  /* The container used to end in a hard 1px ring and a gradient that stopped at 78%, so at the
+     bottom-left of the frame it read as a circle clipped by the screen edge - a graphic cut off,
+     not an object out of shot. The edge is now a fade to nothing: same circle, same 179.4px hit
+     area at the same place, but nothing to cut. */
+  background: radial-gradient(circle at 50% 46%, rgba(255, 255, 255, .022), rgba(0, 0, 0, .038) 62%, rgba(0, 0, 0, 0) 100%);
+  box-shadow: none;
+  border: 0;
   transition: background .12s ease, border-color .12s ease;
 }
-#wheel.hit { background: radial-gradient(circle at 50% 46%, rgba(51, 209, 122, .10), rgba(0, 0, 0, .07) 78%); border-color: rgba(51, 209, 122, .34); }
+#wheel.hit { background: radial-gradient(circle at 50% 46%, rgba(51, 209, 122, .10), rgba(0, 0, 0, .07) 62%, rgba(0, 0, 0, 0) 100%); }
 
 #wheelInner {
   width: 100%; height: 100%;
@@ -356,12 +360,15 @@
 
 /* ---- bottom icon row ---- */
 .dh-icons {
+  /* utility icons live with the other utility icons now: same row, same y and
+     same size as the camera and sun, growing leftwards from them. The bottom
+     of the screen belongs to the integrated strip. */
   position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(var(--dh-edge) + env(safe-area-inset-bottom));
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(16px + env(safe-area-inset-right) + 2 * clamp(30px, 8.6vh, 56px) + 2 * clamp(6px, 1.4vh, 10px) + 8px);
   display: flex;
-  gap: clamp(5px, 1.2vh, 9px);
+  align-items: center;
+  gap: clamp(6px, 1.4vh, 10px);
   pointer-events: auto;
 }
 /* no plate and no edge: the glyph sits on the frame. The border is still there,
@@ -515,3 +522,82 @@ body.cam-cockpit #gL,
 body.cam-cockpit #gR,
 body.cam-cockpit #dhMission,
 body.cam-cockpit .dh-icons { display: none !important; }
+
+
+/* ===== integrated strip + utility row (HUD lane) ===== */
+.dh-map {
+  position: absolute;
+  left: calc(14px + env(safe-area-inset-left));
+  top: calc(14px + env(safe-area-inset-top));
+  width: clamp(64px, 26vh, 108px);
+  height: clamp(64px, 26vh, 108px);
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(4, 6, 8, .82);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .40), 0 4px 14px rgba(0, 0, 0, .55);
+}
+.dh-map canvas { width: 100%; height: 100%; display: block; }
+.dh-map__n {
+  position: absolute;
+  top: 2px; left: 50%;
+  transform: translateX(-50%);
+  font-size: clamp(6px, 1.2vh, 8px);
+  font-weight: 700;
+  letter-spacing: .1em;
+  color: rgba(255, 255, 255, .6);
+  text-shadow: 0 1px 3px #000;
+}
+.dh-icons {
+  /* utility icons live with the other utility icons now: same row, same y and
+     same size as the camera and sun, growing leftwards from them. The bottom
+     of the screen belongs to the integrated strip. */
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(16px + env(safe-area-inset-right) + 2 * clamp(30px, 8.6vh, 56px) + 2 * clamp(6px, 1.4vh, 10px) + 8px);
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 1.4vh, 10px);
+  pointer-events: auto;
+}
+.dh-ico {
+  width: clamp(30px, 8.6vh, 56px);
+  height: clamp(30px, 8.6vh, 56px);
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #fff;
+  display: grid;
+  place-items: center;
+}
+.dh-ico svg { width: 60%; height: 60%; fill: none; stroke: currentColor; stroke-width: 2.1;
+              stroke-linecap: round; stroke-linejoin: round;
+              filter: drop-shadow(0 0 3px rgba(0, 0, 0, .8)) drop-shadow(0 1px 2px rgba(0, 0, 0, .9)); }
+.dh-ico:active { background: rgba(51, 209, 122, .22); color: #fff; }
+.dh-ico.on { color: #8ff0b8; }
+.dh-strip {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  width: 240px; height: 48px;
+  display: flex; align-items: stretch;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(10,12,15,.92), rgba(4,6,8,.88));
+  box-shadow: 0 0 0 1px rgba(255,255,255,.20), 0 6px 18px rgba(0,0,0,.6);
+  overflow: hidden;
+}
+body.cam-cockpit .dh-strip { display: none; }
+.dh-strip__z { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4px 0 6px; }
+.dh-strip__spd { flex: 0 0 34%; }
+.dh-strip__gear { flex: 0 0 30%; border-left: 1px solid rgba(255,255,255,.14); border-right: 1px solid rgba(255,255,255,.14); }
+.dh-strip__rpm { flex: 1 1 auto; padding-bottom: 7px; }
+.dh-strip b { font-size: 22px; font-weight: 800; font-style: italic; line-height: 1; color: #fff; letter-spacing: -.02em; }
+.dh-strip__gear b { font-size: 24px; color: #ffd7a8; }
+.dh-strip em { font-size: 7px; font-style: normal; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.55); margin-top: 3px; line-height: 1; }
+.dh-strip i { position: absolute; left: 6px; right: 6px; bottom: 4px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.16); overflow: hidden; }
+.dh-strip i::after { content: ''; display: block; height: 100%; width: var(--rpm-fill, 0%); background: linear-gradient(90deg, #4ad07a, #ffb04a 70%, #ff4a3d); transition: width .12s linear; }
+
+
+/* the strip replaces the two 113px dials outside cockpit; two dials plus a strip is not
+   the frame he accepted */
+body:not(.cam-cockpit) #gL, body:not(.cam-cockpit) #gR, body:not(.cam-cockpit) #dhClusterMid { display: none; }
