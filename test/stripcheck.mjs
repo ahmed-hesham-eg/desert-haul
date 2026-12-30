@@ -19,6 +19,10 @@ const out=await p.evaluate(()=>{
     icons: ir?{x:+ir.x.toFixed(1),y:+ir.y.toFixed(1),right:+ir.right.toFixed(1),n:icons.querySelectorAll('.dh-ico').length}:null,
     map:g('dhMap'), card:g('dhMission'), five, stripTop:(()=>{const e=document.getElementById('dhStrip'); if(!e) return null; const r=e.getBoundingClientRect(); return +r.y.toFixed(1);})(), gap:(()=>{const c=document.getElementById('dhMission'), st=document.getElementById('dhStrip'); if(!c||!st) return null; return +(st.getBoundingClientRect().y-(c.getBoundingClientRect().y+c.getBoundingClientRect().height)).toFixed(1);})() };
 });
+const gapInfo = await p.evaluate(() => { const c=document.getElementById('dhMission'), st=document.getElementById('dhStrip');
+  const cr=c.getBoundingClientRect(), sr=st.getBoundingClientRect();
+  return { cardY:+cr.y.toFixed(1), cardBottom:+(cr.y+cr.height).toFixed(1), stripTop:+sr.y.toFixed(1), gap:+(sr.y-(cr.y+cr.height)).toFixed(1) }; });
+console.log('GAP ' + JSON.stringify(gapInfo));
 await p.screenshot({path:'/tmp/strip.png'});
 // route complete: card and strip must not be touching, and both clocks must agree
 await p.evaluate(() => { const t = window.__truck; t.pos.z = 1999.4; t.odometer = 2140; });
