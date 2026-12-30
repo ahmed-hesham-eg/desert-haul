@@ -472,13 +472,27 @@ function frame(now) {
     hud.rpmval.textContent = Math.round(truck.rpm / 100);   // the face reads 0-25, not 0-2500
     hud.needleSpd.style.transform = 'rotate(' + (140.7 + (kmh / 120) * 221.6) + 'deg)';
     hud.needleRpm.style.transform = 'rotate(' + (138.7 + (Math.min(truck.rpm, 2500) / 2500) * 225) + 'deg)';
-    if (hud.gearD) hud.gearD.textContent = gearLabel(truck.gear, input.dir);
+    // The strip shows the direction the driveline is actually in, not the one that was asked
+    // for. It used to show the request, so selecting R at 15 km/h - which is refused - put a red
+    // R on the HUD while the truck kept driving forward under throttle. The gate was working;
+    // the display was lying about it.
+    const engagedDir = (truck.dl && typeof truck.dl.dir === 'number') ? truck.dl.dir : input.dir;
+    if (hud.gearD) hud.gearD.textContent = gearLabel(truck.gear, engagedDir);
     // the strip polls the lever button every 120 ms, so a gear change could show D5 on the
     // lever and D3 in the strip for one tick. Write both here, in the same frame.
     const gearNote = document.getElementById('gearnote');
     if (gearNote) {
       const refused = truck.dl && truck.dl.refuse === 'reverse';
-      if (refused) { gearNote.hidden = false; clearTimeout(gearNote.__t); gearNote.__t = setTimeout(() => { gearNote.hidden = true; if (truck.dl) truck.dl.refuse = null; }, 1600); }
+      if (refused) {
+        // held, not toasted: while the request is refused the note stays up and the refusal
+        // stands, so a driver holding R at 15 km/h is told why instead of watching the truck
+        // pull away from the trailer he is trying to reach.
+        gearNote.hidden = false;
+        clearTimeout(gearNote.__t); gearNote.__t = null;
+        gearNote.textContent = 'STOP TO REVERSE (< 5 KM/H)';
+      } else if (gearNote.__t !== null || !gearNote.hidden) {
+        gearNote.__t = setTimeout(() => { gearNote.hidden = true; if (truck.dl) truck.dl.refuse = null; }, 1600);
+      }
     }
     const stripGear = document.getElementById('dhStripGear');
     if (stripGear && hud.gearD) stripGear.textContent = hud.gearD.textContent;
