@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v33';   // v33: same content as v32 - renumbered because v32's bundle reached the wire under the v31 cache name, so devices holding that cache must be forced to re-fetch every asset
+const CACHE = 'desert-haul-v34';   // v34: the rig is a 16.58 m combination - the trailer rides on the kingpin 0.444 m ahead of the drive axle instead of 2.20 m behind it, WHEELBASE is the drawn 3.857
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

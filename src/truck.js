@@ -19,7 +19,8 @@ const WHEEL_R = 0.52;
 // 3.70 m is the R440's own wheelbase. It used to be 5.45, which was not the truck's number:
 // it was a fudge that made the turn radius come out near the right size. With the real
 // wheelbase in place the lock angle is what sets the radius, so the lock is the real one too.
-const WHEELBASE = 3.70;
+const WHEELBASE = 3.857;               // the DRAWN axle spacing, measured, not the sheet's 3.70:
+                                       // the truck must turn about the point its wheels are drawn at
 // The R440's steering geometry, from the road tests: 4.9 turns lock to lock, 23.5:1
 // overall, 43.37 deg inner and 31.75 deg outer at full lock, 14.80 m turning circle.
 // Those four are one shape, not four numbers: a 3.70 m wheelbase with a 2.06 m track
@@ -78,7 +79,12 @@ const TRAILER_LEN_B = 7.35;    // hinge to trailer tail
 const _v3 = new THREE.Vector3();
 const _invM = new THREE.Matrix4();
 const _localM = new THREE.Matrix4();
-const HITCH_BACK = 2.20;       // reference point to the fifth wheel
+const HITCH_BACK = -0.444;     // reference point to the fifth wheel. NEGATIVE = the coupling
+                               // sits AHEAD of the drive axle, which is where a real 4x2 tractor
+                               // has it. It was 2.20 behind, which put the trailer front face
+                               // over the drive axle and made a 19.2 m road train out of a 16.5 m
+                               // combination. -0.444 puts the trailer front face 2.90 m behind
+                               // the nose, which is the figure the legal length gives.
 
 // ---- the model seam ---------------------------------------------------------
 // Everything the simulation needs from a truck model, in one place. Swapping to
@@ -429,7 +435,13 @@ export class Truck {
         // Verified against the live scene: reparenting and moving the pivot to the kingpin
         // leaves the trailer's world position unchanged to 1 mm.
         wrap.position.set(0, 0, -HITCH_BACK);
-        tm.position.z = (-50.06 / 12.91 + HITCH_BACK) * 12.91;   // keep the body where it was
+        // The body rides on the kingpin, so it must NOT be compensated back to where it was
+        // authored: the old term added HITCH_BACK back and cancelled every move of the hitch,
+        // which is why the trailer front face sat 5.544 m behind the nose no matter what the
+        // coupling did. The trailer keeps its authored geometry and follows the kingpin.
+        tm.position.z = -50.06 + 28.40;   // +2.20 m at 12.91 to the metre: the body sits this far
+                                          // forward of the kingpin, which is the authored offset
+                                          // the old HITCH_BACK term used to restore
         model.add(wrap);
         this.trailerWrap = wrap;
         // the pose the trailer has when it is on the fifth wheel, kept so a couple can snap
