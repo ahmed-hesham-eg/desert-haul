@@ -192,7 +192,10 @@
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(46px + env(safe-area-inset-bottom));
+  /* 62, not 46: the card's bottom sat at 344 and the strip starts at 334, so they overlapped by
+     10 px and read as one band. 16 px up leaves 6 px of clear space. He asked for the gap twice;
+     the end screen is unaffected because both are hidden while the route-complete panel is up. */
+  bottom: calc(62px + env(safe-area-inset-bottom));
   /* fixed, not clamped: the card used to grow with the viewport and with the mission name,
      which is how it reached the left dial. 220 px is the agreed width. */
   width: 220px;

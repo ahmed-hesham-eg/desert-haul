@@ -17,7 +17,7 @@ const out=await p.evaluate(()=>{
   const five={}; for (const id of ['dhSnd','dhReset','dhFull','dhCam','dhSet']) { const e=document.getElementById(id); if(e){const r=e.getBoundingClientRect(); five[id]={x:+r.x.toFixed(1),y:+r.y.toFixed(1),right:+r.right.toFixed(1)};} }
   return { gL:g('gL'), gR:g('gR'), strip:{spd:document.getElementById('dhStripSpd').textContent, gear:document.getElementById('dhStripGear').textContent, rpm:document.getElementById('dhStripRpm').textContent},
     icons: ir?{x:+ir.x.toFixed(1),y:+ir.y.toFixed(1),right:+ir.right.toFixed(1),n:icons.querySelectorAll('.dh-ico').length}:null,
-    map:g('dhMap'), card:g('dhMission'), five };
+    map:g('dhMap'), card:g('dhMission'), five, stripTop:(()=>{const e=document.getElementById('dhStrip'); if(!e) return null; const r=e.getBoundingClientRect(); return +r.y.toFixed(1);})(), gap:(()=>{const c=document.getElementById('dhMission'), st=document.getElementById('dhStrip'); if(!c||!st) return null; return +(st.getBoundingClientRect().y-(c.getBoundingClientRect().y+c.getBoundingClientRect().height)).toFixed(1);})() };
 });
 await p.screenshot({path:'/tmp/strip.png'});
 // route complete: card and strip must not be touching, and both clocks must agree
