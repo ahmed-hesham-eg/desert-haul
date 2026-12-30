@@ -985,9 +985,37 @@ export class Truck {
               // outer diameter, i.e. 0.06 of the diameter = 0.12R. It was 0.05R, set from the
               // occlusion count rather than from his picture, and that was half his thickness.
               const spokeW = R * 0.12;
+              // A box reads as a flat bar because its edges are hard: three of them meet the light
+              // at the same angle and the silhouette is a rectangle. This is a rounded, tapered
+              // arm instead - a rounded rectangle extruded with a bevel (so every edge catches a
+              // highlight), then narrowed toward the rim by 30 percent along its length.
+              const spokeGeo = (w, len, depth) => {
+                const hw = w / 2, hl = len / 2, rad = w * 0.34;
+                const sh = new THREE.Shape();
+                sh.moveTo(-hw + rad, -hl);
+                sh.lineTo(hw - rad, -hl);
+                sh.quadraticCurveTo(hw, -hl, hw, -hl + rad);
+                sh.lineTo(hw, hl - rad);
+                sh.quadraticCurveTo(hw, hl, hw - rad, hl);
+                sh.lineTo(-hw + rad, hl);
+                sh.quadraticCurveTo(-hw, hl, -hw, hl - rad);
+                sh.lineTo(-hw, -hl + rad);
+                sh.quadraticCurveTo(-hw, -hl, -hw + rad, -hl);
+                const g = new THREE.ExtrudeGeometry(sh, { depth: depth * 0.52, bevelEnabled: true,
+                  bevelThickness: depth * 0.24, bevelSize: Math.min(w * 0.30, depth * 0.24), bevelSegments: 3, curveSegments: 5 });
+                g.translate(0, 0, -(depth * 0.52) / 2);
+                const pa = g.attributes.position;
+                for (let k = 0; k < pa.count; k++) {
+                  const yy = pa.getY(k);
+                  const t = Math.max(0, Math.min(1, (yy + hl) / (2 * hl)));   // 0 at the hub end, 1 at the rim
+                  pa.setX(k, pa.getX(k) * (1.15 - 0.30 * t));
+                }
+                pa.needsUpdate = true; g.computeVertexNormals();
+                return g;
+              };
               for (let i = 0; i < 3; i++) {
                 const a = aDown + i * 2 * Math.PI / 3;
-                const sp = new THREE.Mesh(new THREE.BoxGeometry(spokeW, spokeLen, R * 0.14), wheelMat);
+                const sp = new THREE.Mesh(spokeGeo(spokeW, spokeLen, R * 0.14), wheelMat);
                 sp.name = 'wheelSpoke' + i;
                 sp.position.set(cLocal.x + Math.cos(a) * R * 0.56, cLocal.y + Math.sin(a) * R * 0.56, cLocal.z);
                 sp.rotation.z = a - Math.PI / 2;
@@ -1003,6 +1031,24 @@ export class Truck {
                   bt.rotation.z = a - Math.PI / 2;
                   rimNode.add(bt);
                 }
+              }
+              // ---- the second light ------------------------------------------------------
+              // The cluster's point light sits on the near side, so the rim came out bright at the
+              // left and dark at the right - a crescent. His rim is even: 33.8 across the top band,
+              // 33.3 and 38.0 on the spokes. A second light on the screen-right of the wheel, at the
+              // rim's own height and just in front of its plane, lights the side the cluster light
+              // cannot reach. world -x is screen right (measured on the cluster move: +0.155 m of
+              // world x moved it 383 -> 293, i.e. left).
+              if (trim) {
+                trim.updateMatrixWorld(true);
+                const rw = rim.getWorldPosition(new THREE.Vector3());
+                const lp = rw.clone().add(new THREE.Vector3(-0.30, 0.03, -0.16));
+                trim.worldToLocal(lp);
+                const wheelLight = new THREE.PointLight(0xffe9cc, 0.55, 1.7, 2);
+                wheelLight.name = 'wheelLight';
+                wheelLight.position.copy(lp);
+                trim.add(wheelLight);
+                console.log('WHEEL light at trim-local ' + lp.toArray().map((v) => v.toFixed(3)).join(','));
               }
               console.log('WHEEL built: rim r ' + R.toFixed(3) + ', hub ' + (R * 0.30).toFixed(3) + ' dia, 3 spokes, 6 buttons');
             }
@@ -1148,7 +1194,9 @@ export class Truck {
         const dia = ax.length() * 2 * (408 / 1280);        // one dial across, in quad units
         // width 0.54, not 0.78: 0.78 filled the whole 44.7 px gap between the dials, and his
         // centre display is 135 px in a 195 px gap - 0.69 of it. 0.78 x 0.69 = 0.54.
-        const disp = centreDisplay(dia * 0.54, dia * 1.10);
+        // height dia*1.00, not 1.10: the dials are one diameter tall, so the display now starts on
+        // their top row and ends on their bottom row instead of standing above and below them.
+        const disp = centreDisplay(dia * 0.54, dia * 1.00);
         // the sheet's dial centres sit at texture y 265.5 of 512, which is 0.0132 below the
         // sheet centre in quad units: put the display on that same line, not on the centre
         disp.mesh.position.copy(nrm.clone().multiplyScalar(0.03)).add(new THREE.Vector3(0, -0.0132, 0));
