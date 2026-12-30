@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v19';   // v19: engine.ogg and tyre.ogg were replaced at the same URLs, and a cache that keeps the name keeps the old audio
+const CACHE = 'desert-haul-v20';   // v20 staged with audio-pass-2: the cache name moves so a returning player takes the current build
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
@@ -11,7 +11,7 @@ const CORE = [
   // race the boot for bandwidth on a slow connection - which is what a texture deadline
   // firing at 11% on the preview looked like.
   './assets/engine.ogg', './assets/tyre.ogg',
-  './assets/brake-air-release.ogg', './assets/brake-squeal-loop.ogg',
+  './assets/brake-air-release.ogg', './assets/brake-squeal-loop.ogg', './assets/tyre-scrub.ogg',
   './assets/wind-hiss-loop.ogg', './assets/air-leak.ogg', './assets/air-compressor.ogg',
   './assets/asp_d.webp', './assets/asp_n.webp', './assets/asp_a.webp',
   './assets/sand_d.webp', './assets/sand_n.webp', './assets/sand_r.webp'

@@ -9,6 +9,7 @@ import { Drivetrain, GEARBOX, ENGINE, VEHICLE } from './driveline.js';
 import { OFFROAD_X } from './road.js';
 
 
+const WHEEL_AXIS = new THREE.Vector3(0, 0, 1);   // the cockpit wheel's facing axis, in its own space
 const MASS_LOADED = 40000;   // kg, 5-axle combination at the EU limit [Dir. 96/53/EC]
 const MASS_EMPTY = 16000;    // kg, tractor + empty trailer
 const G = 9.81;
@@ -950,7 +951,17 @@ export class Truck {
       // negated: the spin child is unrotated, so a positive wa turned the rim the opposite way
       // to the road wheels. The axis fix made the direction visible for the first time - it did
       // not create it. Road steering and the input mapping are untouched.
-      if (this.cab.wheelSpin) this.cab.wheelSpin.rotation.z = -wa;
+      // Spin the wheel about ITS OWN axis. Measured on the GLB rig: wheelSpin's local Z sits
+      // 45 degrees off the wheel's facing axis, so rotating it (either sign) tilted the rim
+      // instead of turning it - which is why negating the angle changed nothing he could see.
+      // The wheel node's local Z is the axis the rim faces along; compose the spin onto its
+      // baked rotation instead of driving an Euler component on a misaligned node.
+      if (this.cab.wheel) {
+        if (!this.cab.wheelBaseQ) this.cab.wheelBaseQ = this.cab.wheel.quaternion.clone();
+        this.cab.wheelSpinQ = this.cab.wheelSpinQ || new THREE.Quaternion();
+        this.cab.wheelSpinQ.setFromAxisAngle(WHEEL_AXIS, -wa);
+        this.cab.wheel.quaternion.copy(this.cab.wheelBaseQ).multiply(this.cab.wheelSpinQ);
+      }
       const kmh = this.speed * 3.6;
       // rest pose is baked into the v4 file (0 on zero), so NO base offset: the wiring is
       // rotateZ(-(value/max) * 3pi/2) because the scale sweeps 270 deg clockwise from zero.
