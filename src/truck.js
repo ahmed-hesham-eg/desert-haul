@@ -6,6 +6,7 @@ import { buildCab, gaugeFaceTexture, centreDisplay } from './interior.js';
 import { installWheelSpin } from './wheel.js';
 import { splitWheelSpin } from './wheelsplit.js';
 import { installLamps } from './lamps.js';
+import { installMirrors } from './mirrors.js';
 import { Drivetrain, GEARBOX, ENGINE, ENGINES, DEFAULT_ENGINE, VEHICLE } from './driveline.js';
 import { OFFROAD_X } from './road.js';
 
@@ -1410,6 +1411,7 @@ export class Truck {
     // lamps: geometry and emissive panels only - the world lane owns every light in the scene
     this.lamps = installLamps(model, this.trailerWrap);
     this.headlights = this.lamps.headlights;
+    this.mirrors = installMirrors(model, this.cabPivot);
     this.root.add(this.model);
     this.root.add(contactShadow());
     this.root.position.copy(this.pos);
@@ -1774,6 +1776,7 @@ export class Truck {
     const throttle = input.throttle;
     const brake = input.brake;
     if (this.lamps) this.lamps.setBrake(!!(input && input.brake > 0.05));
+    if (this.mirrors) this.mirrors.tick();
     const dir = input.dir === undefined ? 1 : input.dir;
 
     // --- driveline: documented Scania DC13 440 / GRS905 / 2.71, 40 t ---
