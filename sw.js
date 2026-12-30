@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v59';   // v59: interior texture rebake - the baked cabin maps come down 0.88 toward his rim/cabin relationship; the header is unlit and untouched
+const CACHE = 'desert-haul-v60';   // v60: road furniture from one plan - constant 50 m posts, kilometre and hectometre markers, rails snapped clear of bends, built against the route's own length
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
