@@ -165,6 +165,17 @@ export class Drivetrain {
   // the engine held at the 950 rpm launch target, which the driver hears as the rpm hanging
   // on take-up. A laden combination starts in first or second, and the slip time is the
   // reason. Slip time rises monotonically with the gear, so the first miss ends the search.
+  gearForSpeed(v) {
+    // The TALLEST road gear that is not lugging at this speed. Counting up from first instead
+    // picks the lowest gear - the highest ratio - and engaging D at 50 km/h then dragged the
+    // engine to 6,292 rpm. Counting down finds the gear the box would actually be in.
+    for (let g = GEARBOX.ratios.length - 1; g >= GEARBOX.firstRoadGear; g--) {
+      const rpm = Math.abs(v) * GEARBOX.ratios[g] * GEARBOX.finalDrive / VEHICLE.wheelR / RPM2RAD;
+      if (rpm >= 900) return g;
+    }
+    return GEARBOX.firstRoadGear;
+  }
+
   pickStartGear() {
     const we = LAUNCH_RPM * RPM2RAD;
     const Te = torqueFullLoad(LAUNCH_RPM, this.engine);   // what the clutch carries while slipping
@@ -239,12 +250,31 @@ export class Drivetrain {
     const dir = input.dir === undefined ? 1 : input.dir;
     const tractionMax = input.tractionMax;
     if (dir !== this.dir) {
-      this.dir = dir;
-      this.v = 0;
-      this.gear = dir < 0 ? 0 : this.pickStartGear();   // reverse uses the CL crawler ratio
-      this.shiftT = 0; this.cutting = false; this.revMatchTarget = null;
+      // Reverse is only available below 5 km/h. Refusing is a state the driver can see, not
+      // a silent no-op - and it must never be reached by slamming the speed to zero, which is
+      // what the old code did at any speed.
+      if (dir === -1 && Math.abs(this.v) * 3.6 > 5) {
+        this.refuse = 'reverse';
+      } else {
+        this.dir = dir;
+        this.refuse = null;
+        this.shiftT = 0; this.cutting = false; this.revMatchTarget = null;
+        if (dir === 0) {
+          // neutral is a disconnect, not a brake: the momentum is untouched and the engine
+          // falls to idle because the clutch opens. No engine braking, no brake application.
+          this.clutch = 0;
+          this.slipping = true; this.locked = false; this.launching = false;
+        } else if (dir === -1) {
+          this.v = 0;                       // only reachable below 5 km/h, so this is a stop
+          this.gear = 0;                    // reverse uses the CL crawler ratio
+        } else {
+          // D out of N or R picks by the road speed it is actually doing, never by the gear
+          // it happened to be in, and it never touches v
+          this.gear = this.gearForSpeed(Math.abs(this.v));
+        }
+      }
     }
-    const dirSign = this.dir < 0 ? -1 : 1;
+    const dirSign = this.dir < 0 ? -1 : (this.dir === 0 ? 0 : 1);
 
     const i = this.ratio();
     const win = Math.abs(this.v) * i / VEHICLE.wheelR;   // gearbox input shaft, rad/s (positive)
@@ -293,7 +323,11 @@ export class Drivetrain {
     // is this, and hysteresis takes it to +/-17. Acceleration is unchanged to the
     // hundredth, because a driving clutch never sits near the boundary.
     const lockRelease = 3.0;
-    if (this.shiftT > 0 && this.clutch < 1) {
+    if (this.dir === 0) {
+      // neutral: the clutch is open, so no torque reaches the wheels at any speed
+      Tc = 0;
+      this.slipping = true; this.locked = false; this.launching = false;
+    } else if (this.shiftT > 0 && this.clutch < 1) {
       Tc = 0;
       this.slipping = true;
     } else if (throttle < 0.05 && Math.abs(this.v) < 0.6) {
@@ -359,7 +393,7 @@ export class Drivetrain {
   postStep(h, throttle, Te, Tc, Froad) {
     this.engTorque = Te;
     this.clutchTorque = Tc;
-    this.wheelForce = Tc * this.ratio() * GEARBOX.efficiency / VEHICLE.wheelR * (this.dir < 0 ? -1 : 1);
+    this.wheelForce = Tc * this.ratio() * GEARBOX.efficiency / VEHICLE.wheelR * (this.dir < 0 ? -1 : (this.dir === 0 ? 0 : 1));
     this.roadLoad = Froad;
     if (this.prevV !== undefined && this.prevV !== 0 && Math.sign(this.v) !== Math.sign(this.prevV)) this.v = 0;
     this.prevV = this.v;
