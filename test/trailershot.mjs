@@ -16,7 +16,7 @@ await p.mouse.click(go.x,go.y); await p.waitForFunction('window.__STATS && windo
 await new Promise(r=>setTimeout(r,600));
 
 const tpos=()=>p.evaluate(()=>{const t=window.__truck; const m=(t.parkedTrailer|| (t.trailerPivot?t.trailerPivot.matrixWorld:null)); 
-  const pw = t.trailerPivot? new window.__THREE.Vector3().setFromMatrixPosition(t.trailerPivot.matrixWorld) : null;
+  const node = t.trailerWrap || t.trailerPivot; const pw = node? new window.__THREE.Vector3().setFromMatrixPosition(node.matrixWorld) : null;
   return {coupled:t.coupled, mass:t.mass, gear:t.gear, speed:+t.speed.toFixed(2), truck:[+t.pos.x.toFixed(2),+t.pos.z.toFixed(2)],
     trailer: pw?[+pw.x.toFixed(2),+pw.y.toFixed(2),+pw.z.toFixed(2)]:null, parked: !!t.parkedTrailer};});
 
@@ -42,6 +42,20 @@ const shot=async(camSpec,file)=>{
   await p.screenshot({path:file});
 };
 
+// ---- 0. a 20 m radius turn: the trailer must cut inside the tractor's line
+await p.keyboard.down('ArrowUp'); await new Promise(r=>setTimeout(r,3500));
+await p.keyboard.down('ArrowLeft'); await new Promise(r=>setTimeout(r,2600));
+const turn=await p.evaluate(()=>{const THREE=window.__THREE,t=window.__truck; const node=t.trailerWrap||t.trailerPivot; node.updateWorldMatrix(true,true);
+  const tp=new THREE.Vector3().setFromMatrixPosition(node.matrixWorld); const f=new THREE.Vector3(Math.sin(t.yaw),0,Math.cos(t.yaw));
+  const d=new THREE.Vector3().subVectors(tp,new THREE.Vector3(t.pos.x,0,t.pos.z));
+  const lateral=d.x*f.z - d.z*f.x;
+  return {lateral:+lateral.toFixed(2), hinge:+(t.hinge*57.3).toFixed(1), speed:+(t.speed*3.6).toFixed(1), steer:+(t.steer*57.3).toFixed(1)};});
+await shot({pos:[0,60,0], at:[0,0,0], fov:45}, '/tmp/tr-turn-top.png');
+await p.keyboard.up('ArrowLeft'); await p.keyboard.up('ArrowUp');
+await new Promise(r=>setTimeout(r,500));
+const turnPos=await p.evaluate(()=>{const THREE=window.__THREE,t=window.__truck; return {x:+t.pos.x.toFixed(1), z:+t.pos.z.toFixed(1)};});
+await shot({pos:[turnPos.x+20, 26, turnPos.z+22], at:[turnPos.x, 1.5, turnPos.z], fov:50}, '/tmp/tr-turn.png');
+
 // ---- 1. drive, drop, drive away
 await p.keyboard.down('ArrowUp'); await new Promise(r=>setTimeout(r,5000)); await p.keyboard.up('ArrowUp');
 await new Promise(r=>setTimeout(r,300));
@@ -59,12 +73,12 @@ const gapToTrailer=Math.hypot(last.truck[0]-t0[0], last.truck[1]-t0[2]);
 const mid=(t0[2]+last.truck[1])/2; await shot({pos:[0, 150, mid], at:[0, 0, mid], fov:45}, '/tmp/tr-top.png'); await shot({pos:[46, 12, mid], at:[0, 1.2, mid], fov:55}, '/tmp/tr-dropped.png');
 await shot({pos:[0, 120, last.truck[1]], at:[0, 0, last.truck[1]], fov:45}, '/tmp/tr-trucktop.png');
 const parkWorld=await p.evaluate(()=>{const THREE=window.__THREE,t=window.__truck;
-  t.trailerPivot.updateWorldMatrix(true,true);
-  const v=new THREE.Vector3().setFromMatrixPosition(t.trailerPivot.matrixWorld);
+  const node=t.trailerWrap||t.trailerPivot; node.updateWorldMatrix(true,true);
+  const v=new THREE.Vector3().setFromMatrixPosition(node.matrixWorld);
   let meshes=0, vis=0; const box=new THREE.Box3();
-  t.trailerPivot.traverse(o=>{ if(o.isMesh){ meshes++; if(o.visible && o.parent.visible!==false){ vis++; const b=new THREE.Box3().setFromObject(o); if(!b.isEmpty()) box.union(b);} } });
+  node.traverse(o=>{ if(o.isMesh){ meshes++; if(o.visible && o.parent.visible!==false){ vis++; const b=new THREE.Box3().setFromObject(o); if(!b.isEmpty()) box.union(b);} } });
   const c=box.isEmpty()?null:box.getCenter(new THREE.Vector3());
-  return {pivot:[+v.x.toFixed(2),+v.z.toFixed(2)], meshes, visibleMeshes:vis, visBoxCentre:c?[+c.x.toFixed(2),+c.z.toFixed(2)]:null, pivotVisible:t.trailerPivot.visible, parent:t.trailerPivot.parent?t.trailerPivot.parent.name:'none', childCount:t.trailerPivot.children.length};});
+  return {pivot:[+v.x.toFixed(2),+v.z.toFixed(2)], meshes, visibleMeshes:vis, visBoxCentre:c?[+c.x.toFixed(2),+c.z.toFixed(2)]:null, pivotVisible:node.visible, usingWrap:!!t.trailerWrap, parent:t.trailerPivot.parent?t.trailerPivot.parent.name:'none', childCount:t.trailerPivot.children.length};});
 
 // stop before anything else: the pickup refuses above 2 m/s
 await p.keyboard.down('s');
@@ -98,7 +112,7 @@ const postYaw=await p.evaluate(()=>({trailerYaw:+window.__truck.trailerYaw.toFix
 await shot({pos:[near.px+12, 8, near.pz+20], at:[near.px, 1.2, near.pz+2], fov:50}, '/tmp/tr-picked.png');
 
 console.log(JSON.stringify({before, dropRes, atDrop, driftMax:+drift.toFixed(3), travelled:+travelled.toFixed(2), gapToTrailer:+gapToTrailer.toFixed(2),
-  stopped:{speed:stopped.speed, trailer:stopped.trailer}, parkDrift:+parkDrift.toFixed(3), pickState,
+  turn, turnPos, stopped:{speed:stopped.speed, trailer:stopped.trailer}, parkDrift:+parkDrift.toFixed(3), pickState,
   parkWorld, t0, lastTruck:last.truck, mid:((atDrop.trailer[2]+series[series.length-1].truck[1])/2),
   farPick, afterFarCoupled:afterFar.coupled, near, preYaw, pickRes, afterPick:{coupled:afterPick.coupled,mass:afterPick.mass,trailer:afterPick.trailer}, postYaw, errs:errs.slice(0,3)},null,1));
 await b.close(); srv.close();

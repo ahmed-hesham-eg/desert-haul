@@ -203,7 +203,9 @@ export class Truck {
     this.time = 0;
     this.mass = MASS_LOADED;
     this.coupled = true;           // the trailer is on the fifth wheel
+    this.gearRepick = false;       // a coupling change made while rolling defers the pick
     this.parkedTrailer = null;     // world pose the trailer keeps when it is dropped
+    this.trailerWrap = null;       // the trailer node that is actually drawn
     this.tractionMax = 0;          // tyre limit, first frame unlimited
     this.dl = new Drivetrain({ mass: this.mass });
     this._models = new Map();   // one decode per URL: the body and the cab are the same file
@@ -399,7 +401,16 @@ export class Truck {
         const wrap = new THREE.Group();
         wrap.scale.setScalar(K);
         wrap.add(tm);
-        cabPivot.add(wrap);
+        // The trailer that is DRAWN is this one, not the 'trailer' node in semi.glb, which
+        // is hidden below. Until now it was added to cabPivot: rigid with the tractor, and
+        // pitching with the cab. It goes on the model root instead, with its origin on the
+        // kingpin, so rotating it articulates the trailer about the fifth wheel.
+        // Verified against the live scene: reparenting and moving the pivot to the kingpin
+        // leaves the trailer's world position unchanged to 1 mm.
+        wrap.position.set(0, 0, -HITCH_BACK);
+        tm.position.z = (-50.06 / 12.91 + HITCH_BACK) * 12.91;   // keep the body where it was
+        model.add(wrap);
+        this.trailerWrap = wrap;
         this.sourcedTrailer = tm;
         const bb = new THREE.Box3().setFromObject(tm);
         console.log('SOURCED trailer box ' + JSON.stringify({ z: [ +bb.min.z.toFixed(2), +bb.max.z.toFixed(2) ], y: [ +bb.min.y.toFixed(2), +bb.max.y.toFixed(2) ] }));
@@ -924,9 +935,10 @@ export class Truck {
   setCoupled(on) {
     if (on === this.coupled) return false;
     if (!on) {
-      if (this.trailerPivot) {
-        this.trailerPivot.updateWorldMatrix(true, false);
-        this.parkedTrailer = this.trailerPivot.matrixWorld.clone();
+      const node = this.trailerWrap || this.trailerPivot;
+      if (node) {
+        node.updateWorldMatrix(true, false);
+        this.parkedTrailer = node.matrixWorld.clone();
       }
       this.coupled = false;
       this.mass = MASS_BOBTAIL;
@@ -935,6 +947,7 @@ export class Truck {
       const kx = this.pos.x - Math.sin(this.yaw) * HITCH_BACK;
       const kz = this.pos.z - Math.cos(this.yaw) * HITCH_BACK;
       if (this.parkedTrailer) {
+        // the wrapper's origin is the kingpin, so this is kingpin to kingpin
         const px = this.parkedTrailer.elements[12], pz = this.parkedTrailer.elements[14];
         if (Math.hypot(kx - px, kz - pz) > 10 || Math.abs(this.speed) > 2) return false;
       }
@@ -945,9 +958,12 @@ export class Truck {
       this.trailerYawRate = 0;
     }
     this.dl.mass = this.mass;
-    // the start gear follows the load, but only from a standstill: re-picking mid-drive
-    // would jump the box to a launch gear at 60 km/h
-    if (Math.abs(this.speed) < 0.5) this.dl.gear = this.dl.pickStartGear();
+    // The start gear follows the load. Re-picking mid-drive would jump the box to a launch
+    // gear at 60 km/h, so if the truck is moving the pick is deferred and taken at the next
+    // moment it is below walking pace - otherwise a bobtail keeps the loaded truck's 2L and
+    // pays about a second to 60 for it.
+    this.gearRepick = true;
+    if (Math.abs(this.speed) < 0.5) { this.dl.gear = this.dl.pickStartGear(); this.gearRepick = false; }
     this.tractionMax = 0;                     // recomputed on the next step
     return true;
   }
@@ -956,7 +972,7 @@ export class Truck {
     this.pos.set(0, 0, 6);
     this.yaw = 0; this.speed = 0; this.steer = 0; this.gear = 1;
     this.trailerYaw = 0; this.trailerYawRate = 0; this.distance = 0; this.roadZ = 0; this.odometer = 0; this.roll = 0; this.pitch = 0;
-    this.coupled = true; this.parkedTrailer = null; this.mass = MASS_LOADED;
+    this.coupled = true; this.parkedTrailer = null; this.mass = MASS_LOADED; this.gearRepick = false;
     if (this.trailerPivot) this.trailerPivot.visible = true;
     this.rpm = ENGINE.RPM_IDLE; this.shiftT = 0;
     this.dl = new Drivetrain({ mass: this.mass });
@@ -986,7 +1002,10 @@ export class Truck {
         this.eyeRig.position.y = (wantY + this.eyeBaseZ * sy) / cy;
       }
     }
-    if (this.trailerPivot && this.coupled) this.trailerPivot.rotation.y = this.trailerYaw - this.yaw;
+    if (this.coupled) {
+      if (this.trailerWrap) this.trailerWrap.rotation.y = this.trailerYaw - this.yaw;
+      if (this.trailerPivot) this.trailerPivot.rotation.y = this.trailerYaw - this.yaw;
+    }
     if (this.cab) {
       // the on-screen control and this wheel read the same angle: input.steerAngle
       const wa = (input && typeof input.steerAngle === 'number') ? input.steerAngle : 0;
@@ -1163,6 +1182,12 @@ export class Truck {
     // --- steering ---
     // --- steering: deadzone, shaped curve, speed-scaled lock, capped rate ---
     const sp = Math.abs(this.speed);
+    // a coupling change made while rolling is picked up here, at the first moment the box
+    // can be re-chosen without a jump
+    if (this.gearRepick && Math.abs(this.speed) < 0.5) {
+      this.dl.gear = this.dl.pickStartGear();
+      this.gearRepick = false;
+    }
     const spN = THREE.MathUtils.clamp(sp / 26, 0, 1);
     // The parked lock is the angle that gives the R440's published 7.40 m turning radius on
     // its own 3.70 m wheelbase: atan(3.70 / 7.40) = 26.6 deg. Usable lock then shrinks with
@@ -1251,11 +1276,12 @@ export class Truck {
       this.trailerYawRate = 0;
       // A dropped trailer stays where it was dropped. Its pivot is parented to the tractor,
       // so every frame the parked world pose is converted back into the parent's space.
-      if (this.trailerPivot && this.parkedTrailer && this.trailerPivot.parent) {
-        this.trailerPivot.parent.updateWorldMatrix(true, false);
-        _invM.copy(this.trailerPivot.parent.matrixWorld).invert();
+      const parked = this.trailerWrap || this.trailerPivot;
+      if (parked && this.parkedTrailer && parked.parent) {
+        parked.parent.updateWorldMatrix(true, false);
+        _invM.copy(parked.parent.matrixWorld).invert();
         _localM.multiplyMatrices(_invM, this.parkedTrailer);
-        _localM.decompose(this.trailerPivot.position, this.trailerPivot.quaternion, this.trailerPivot.scale);
+        _localM.decompose(parked.position, parked.quaternion, parked.scale);
       }
     }
 
