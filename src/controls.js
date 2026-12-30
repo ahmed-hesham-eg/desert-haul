@@ -303,7 +303,7 @@ export function createAudio(opts) {
     };
     const body = mkLoop(buffers.engine, 'lowpass', 900, 0.7, 0, 0);
     const pull_ = mkLoop(buffers.engine, 'bandpass', 240, 1.1, 0, 1.7);
-    const tyreL = mkLoop(buffers.tyre, 'bandpass', 700, 0.5, 0, 0);
+    const tyreL = mkLoop(buffers.tyre, 'lowpass', 1500, 0.7, 0, 0);   // the CC0 tyre file's energy is 120-400 Hz; the old 700 Hz bandpass took 13 dB out of it
     engine = body.s; engineGain = body.g; bodyF = body.f; pull = pull_; tyre = tyreL;
 
     // road and wind are generated here, so they cost no download and scale with speed

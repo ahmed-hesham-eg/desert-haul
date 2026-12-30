@@ -63,15 +63,17 @@
     display:none;flex-direction:column;gap:11px;padding:13px 14px;border-radius:14px;border:1px solid rgba(244,237,226,.16);
     background:rgba(14,12,10,.86);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);min-width:216px;max-width:min(340px,calc(100vw - 28px))}
   #panel.on{display:flex}
-  .prow{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:12px;color:rgba(244,237,226,.72)}
-  .seg{display:flex;gap:6px}
-  .seg button{font:inherit;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;padding:8px 12px;border-radius:9px;
+  .prow{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;font-size:12px;color:rgba(244,237,226,.72)}
+  .prow>span{flex:0 0 auto}
+  .seg{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;min-width:0;max-width:100%}
+  .seg button{font:inherit;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;padding:8px 12px;min-height:34px;white-space:nowrap;border-radius:9px;
     border:1px solid rgba(244,237,226,.18);background:rgba(244,237,226,.05);color:rgba(244,237,226,.66)}
   .seg button.on{background:rgba(255,176,74,.22);border-color:rgba(255,176,74,.6);color:#fff}
   .buildrow{display:flex;flex-direction:column;gap:3px;padding-bottom:10px;border-bottom:1px solid rgba(244,237,226,.14)}
   .buildrow .blabel{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:rgba(244,237,226,.55)}
   #ver{font-size:15px;font-weight:600;letter-spacing:.01em;color:#fff;white-space:nowrap}
   .credit{font-size:9.5px;line-height:1.35;color:rgba(244,237,226,.42)}
+  .credit a{color:rgba(244,237,226,.62);text-decoration:underline}
   #ctrlSens{width:118px;accent-color:#ffb04a;height:22px}
 
   /* ---------- rotate hint ---------- */
@@ -248,6 +250,7 @@
 </div>
 <div id="panel">
   <div class="buildrow"><span class="blabel">Build</span><span id="ver" class="mono">v1.0</span></div>
+  <div class="credit">Scania R440 by <a href="https://sketchfab.com/3d-models/scania-r440-02b3b13f266f464681b2e5fe03e582d7" target="_blank" rel="noopener">zairiq-123</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, via Sketchfab (download page: <a href="https://sketchfab.com/3d-models/scania-truckinterior-61fb8e301ea34f92a0b7e8bfc38ed7b4" target="_blank" rel="noopener">r34maxpro</a>) - modified: atlases split, wheels and needles separated, gauge faces repainted, interior details added.</div>
   <div class="credit">Engine: "Big diesel engine" by Joseph SARDIN, CC0, via BigSoundBank</div>
   <div class="prow"><span>Camera</span><div class="seg"><button data-cam="chase" class="on">Outside</button><button data-cam="orbit">Orbit</button><button data-cam="cockpit">Cockpit</button></div></div>
   <div class="prow"><span>Truck</span><div class="seg"><button id="resetBtn">Reset</button></div></div>
