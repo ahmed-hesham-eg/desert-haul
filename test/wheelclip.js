@@ -29,6 +29,7 @@ const T0=Date.now();const log=(m)=>console.error('['+((Date.now()-T0)/1000).toFi
   const p = await b.newPage();
   await p.setViewport({ width: 1600, height: 720, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
+  const logs = []; p.on('console', m => { const t = m.text(); if (/WHEEL|wheel|split/i.test(t)) logs.push(t); });
   await p.goto('http://127.0.0.1:' + PORT + '/index.html', { waitUntil: 'load', timeout: 90000 });
   log('loaded');
   await p.waitForFunction('window.__READY === true', { timeout: 90000 });
@@ -245,6 +246,6 @@ const T0=Date.now();const log=(m)=>console.error('['+((Date.now()-T0)/1000).toFi
     await release();
     await sleep(400);
   }
-  console.log(JSON.stringify({ setup, cal, calSettled, sign, clusterRest, rows, errs: errs.slice(0, 3) }, null, 1));
+  console.log(JSON.stringify({ setup, cal, calSettled, sign, clusterRest, rows, errs: errs.slice(0, 3), logs: logs.slice(0, 12) }, null, 1));
   await b.close(); srv.close();
 })().catch(e => { console.error('FAIL', e.message); srv.close(); process.exit(1); });

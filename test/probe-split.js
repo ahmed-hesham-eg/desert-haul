@@ -1,0 +1,17 @@
+const puppeteer=require('puppeteer-core');const http=require('http'),fs=require('fs'),path=require('path');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const MIME={'.js':'text/javascript','.html':'text/html','.css':'text/css','.png':'image/png','.json':'application/json','.glb':'model/gltf-binary','.ogg':'audio/ogg','.svg':'image/svg+xml'};
+const root='/workspace/truck-phase0';
+const srv=http.createServer((q,s)=>{let u=decodeURIComponent(q.url.split('?')[0]);if(u==='/')u='/index.html';fs.readFile(path.join(root,u),(e,d)=>{if(e){s.writeHead(404);s.end();return;}s.writeHead(200,{'Content-Type':MIME[path.extname(u)]||'application/octet-stream'});s.end(d);});});
+(async()=>{await new Promise(r=>srv.listen(8116,'127.0.0.1',r));
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:'new',ignoreDefaultArgs:['--enable-automation'],args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--mute-audio']});
+const p=await b.newPage();await p.setViewport({width:1600,height:720,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+const logs=[];p.on('console',m=>{const t=m.text();if(/WHEEL|wheel|split|error/i.test(t))logs.push(t.slice(0,600));});
+p.on('pageerror',e=>logs.push('PAGEERROR '+e.message.slice(0,300)));
+p.on('error',e=>logs.push('CRASH '+String(e).slice(0,200)));
+await p.goto('http://127.0.0.1:8116/index.html',{waitUntil:'load',timeout:90000});
+await p.waitForFunction('window.__READY === true',{timeout:90000});
+await sleep(500);
+const st=await p.evaluate(()=>{const sp=window.__truck&&window.__truck.cab&&window.__truck.cab.wheelSpin;let n=0;if(sp)sp.traverse(o=>{if(o.isMesh)n++;});return {ready:window.__READY,spin:!!sp,meshCount:n,calls:(window.__STATS||{}).calls};});
+console.log(JSON.stringify({st,logs},null,1));
+await b.close();srv.close();})().catch(e=>{console.error('FAIL',e.message);srv.close();process.exit(1);});

@@ -4,6 +4,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { buildCab, gaugeFaceTexture, centreDisplay } from './interior.js';
 import { installWheelSpin } from './wheel.js';
+import { splitWheelSpin } from './wheelsplit.js';
 import { Drivetrain, GEARBOX, ENGINE, VEHICLE } from './driveline.js';
 
 
@@ -617,6 +618,11 @@ export class Truck {
       // pivot the wheel on its own hub axis, so the rim turns flat in its plane
       const wheelRig = installWheelSpin(wheelNode);
       if (wheelRig) console.log('WHEEL rig centre ' + wheelRig.centre.toArray().map((v) => v.toFixed(3)).join(','));
+      // the rim turns; the column does not (see src/wheelsplit.js for the measurements)
+      if (wheelRig) {
+        try { console.log('WHEEL split ' + JSON.stringify(splitWheelSpin(wheelRig.spin))); }
+        catch (e) { console.warn('wheel split failed: ' + (e && e.message)); }
+      }
       cab = { group: holder, wheel: wheelNode, wheelSpin: wheelRig ? wheelRig.spin : null,
         rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
         glb: true, full: fullBody, bbox: { size: size.toArray(), centre: centre.toArray() } };
