@@ -1051,7 +1051,9 @@ export class Truck {
     // the tyres of a trailer that is already swung round bite harder: the further the hinge
     // is open, the faster the trailer follows the hitch, which is what stops it folding.
     // This is the physical stand-in for the made-up push force.
-    const bite = 1 + Math.min(2.5, TRAILER_SCRUB * Math.abs(wrapPi(this.yaw - this.trailerYaw)));
+    // no artificial cap: the sweep showed 1.6, 4 and 8 all landing on the same hinge, which
+    // was this clamp and not the physics. The bite is allowed to grow with the angle.
+    const bite = 1 + TRAILER_SCRUB * Math.abs(wrapPi(this.yaw - this.trailerYaw));
     this.trailerYawRate += (wanted * bite - this.trailerYawRate) * Math.min(1, h / tau);
     this.trailerYaw += this.trailerYawRate * h;
     if (Math.abs(this.speed) < 0.05) {

@@ -7,14 +7,12 @@ const srv=http.createServer((q,s)=>{let u=decodeURIComponent(q.url.split('?')[0]
 (async()=>{await new Promise(r=>srv.listen(8129,'127.0.0.1',r));
 const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:'new',ignoreDefaultArgs:['--enable-automation'],args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--mute-audio']});
 const p=await b.newPage();await p.setViewport({width:844,height:390,deviceScaleFactor:1,isMobile:true,hasTouch:true});
-await p.evaluateOnNewDocument((v)=>{window.__SCRUB_TEST=v;}, 4.0);
-await p.evaluateOnNewDocument((v)=>{window.__SCRUB_TEST=v;}, 8.0);
+await p.evaluateOnNewDocument((v)=>{window.__TRAILER_SCRUB=v;}, 6);
 await p.goto('http://127.0.0.1:8129/index.html',{waitUntil:'load',timeout:90000});
 await p.waitForFunction('window.__READY === true',{timeout:90000});
 await p.click('#go');await sleep(1200);
 const out=await p.evaluate(async()=>{
   const t=window.__truck;
-  if (window.__SCRUB_TEST!==undefined) window.__TRAILER_SCRUB=window.__SCRUB_TEST;
   const el=document.getElementById('wheel');const r=el.getBoundingClientRect();
   const cx=r.left+r.width/2, cy=r.top+r.height/2, rad=0.8*r.width/2;
   const mk=(ty,x,y)=>new PointerEvent(ty,{bubbles:true,cancelable:true,clientX:x,clientY:y,pointerId:95,pointerType:'touch',isPrimary:true});
