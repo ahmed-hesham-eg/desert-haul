@@ -938,6 +938,31 @@ export class Truck {
           console.log('STEERING RIM skipped: no wheel node');
         }
       }
+      // ---- the wheel's frame size -------------------------------------------------------------
+      // The wheel-to-cluster size ratio is a property of the cab, not of the lens: ours projected
+      // 135.3 percent of frame height against his 39 while the cluster was already right at 16
+      // against his 13.6. No fov or eye point changes a ratio between two objects at the same
+      // distance, and the fov that would fix the wheel is 91 vertical / 130 horizontal - a fisheye.
+      // So the wheel is scaled to the frame and lifted in WORLD space (this node sits under
+      // 179.8 + 15 + 97.5 + 97.5 degrees of rotation, so local +Y is world down: a positive local
+      // lift moved the crown 237 px the wrong way before this was converted properly).
+      // 0.40 with a 0.29 m lift puts the crown at ~57 percent of frame height with the whole
+      // ellipse in view. Physical diameter on the record: 0.5673 x 0.40 = 0.227 m, which is small
+      // for a truck and is the trade the frame asked for.
+      if (wheelRig) {
+        let w2 = null;
+        wheelRig.spin.traverse((o) => { if (!w2 && o.name === 'SteeringWheel') w2 = o; });
+        if (w2) {
+          const S = (typeof window !== 'undefined' && typeof window.__WHEEL_SCALE === 'number') ? window.__WHEEL_SCALE : 0.40;
+          const lift = (typeof window !== 'undefined' && typeof window.__WHEEL_LIFT === 'number') ? window.__WHEEL_LIFT : 0.29;
+          w2.scale.multiplyScalar(S);
+          const pq = new THREE.Quaternion(); w2.parent.getWorldQuaternion(pq);
+          const ps = new THREE.Vector3(); w2.parent.getWorldScale(ps);
+          const localUp = new THREE.Vector3(0, 1, 0).applyQuaternion(pq.invert()).divide(ps);
+          w2.position.addScaledVector(localUp, lift);
+          console.log('WHEEL frame scale ' + S + ', world lift ' + lift + ' m');
+        }
+      }
       cab = { group: holder, wheel: wheelNode, wheelSpin: wheelRig ? wheelRig.spin : null, trim: trim,
         rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
         glb: true, full: fullBody, bbox: { size: size.toArray(), centre: centre.toArray() } };
