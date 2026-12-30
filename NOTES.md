@@ -184,3 +184,23 @@ engine is 2.8 dB louder. The gain node itself is 1.379x = +2.79 dB hotter in the
 ((0.27+0.5*0.20+1*0.13)*1.393 against (0.27+0.526*0.20+1*0.13)*1.0), and the peaks bear that out:
 +2 dB at the fundamental, +3 dB at the second harmonic. `gainMul` 1.393 was NOT changed - it is
 421.7/302.8 and it stays as given.
+
+## What the cabin's brightness actually answers to (31 Dec, v62-v63)
+Two measurements, both taken with the HUD hidden and every surface named by raycast
+(`test/surfacemap.mjs`, `test/interiorlv.mjs`):
+
+1. Cutting the baked interior maps by 12 percent moved the rendered cabin by 1 unit of 20 -
+   5 percent for a 12 percent change. Cutting the material tint by 40 percent (0.42 to 0.25)
+   moved it 16 to 15. The NAMED interior points moved exactly as predicted in the same run
+   (31.6 to 21.1, 11.6 to 9.0), so the surfaces respond; the flat median over Object_17 does
+   not, because most of Object_17's pixels are the cab's own outside seen through the glass.
+   Lesson: a texture pass cannot move the cabin, and a whole-mesh median cannot measure it.
+2. Taking the fill lights to 0.5 moved the rim only 65 to 56, not to 33. The scene environment
+   was lighting the interior as much again. The scalar therefore has to own envMapIntensity as
+   well as the light intensities, or it moves less than half of what it looks like it should.
+
+The daylight curve is anchored on DUSK, not noon: `window.__world.sunElevation` (0 night,
+0.451 dusk, 1 noon) drives one multiplier over every interior light except the cluster's own
+and every interior material's envMapIntensity. Dusk is the anchor because it is the only
+condition the reference frames show. The first version of this curve was anchored at noon and
+fed dusk 0.10 - three times too dark at the one moment that can be checked.

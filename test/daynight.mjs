@@ -15,6 +15,10 @@ await new Promise(r=>setTimeout(r,1200));
 await p.screenshot({path:'/downloads/v62-day-chase.png'});
 await p.keyboard.press('c'); await new Promise(r=>setTimeout(r,900));
 await p.screenshot({path:'/downloads/v62-day-cockpit.png'});
+// DUSK: the sun on the horizon, which is the condition his frames show
+await p.evaluate(()=>{ const w=window.__world; if(w&&w.sunDir) w.sunDir.set(0.9,0.0,0.4).normalize(); });
+await new Promise(r=>setTimeout(r,700));
+await p.screenshot({path:'/downloads/v63-dusk-cockpit.png'});
 // NIGHT: drive the daylight scalar to zero and take the world down with it
 const night=await p.evaluate(()=>{
   const T=window.__truck, scene=window.__scene;

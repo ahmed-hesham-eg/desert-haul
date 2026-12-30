@@ -10,7 +10,8 @@ await p.goto(`http://127.0.0.1:${port}/index.html`,{waitUntil:'domcontentloaded'
 await p.waitForFunction('window.__READY === true',{timeout:90000});
 const go=await p.evaluate(()=>{const r=document.getElementById('go').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};});
 await p.mouse.click(go.x,go.y); await p.waitForFunction('window.__STATS && window.__STATS.started === true',{timeout:20000});
-await p.keyboard.press('c'); await new Promise(r=>setTimeout(r,1000));
+await p.keyboard.press('c'); await new Promise(r=>setTimeout(r,900));
+if (process.env.DUSK !== '0') { await p.evaluate(()=>{ const w=window.__world; if(w&&w.sunDir) w.sunDir.set(0.9,0.0,0.4).normalize(); }); await new Promise(r=>setTimeout(r,600)); }
 const pts=[[422,8],[300,30],[700,210],[700,150],[700,250],[467,215],[467,320],[240,300],[620,330],[300,250]];
 const out=await p.evaluate((pts)=>{
   const THREE=window.__THREE, scene=window.__scene, cam=window.__camera; scene.updateMatrixWorld(true);

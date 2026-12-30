@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v62';   // v62: the cabin's fill and environment ride one daylight scalar taken from the sun's elevation; the interior comes down to his dusk level at full day and to the cluster alone at night
+const CACHE = 'desert-haul-v63';   // v63: the daylight curve is anchored on dusk (sunElevation 0.451), reads window.__world.sunElevation, the dash reads as a surface again, and the interior mirror shows a painted reflection instead of a black plate
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

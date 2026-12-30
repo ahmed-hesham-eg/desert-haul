@@ -11,6 +11,8 @@ await p.waitForFunction('window.__READY === true',{timeout:90000});
 const go=await p.evaluate(()=>{const r=document.getElementById('go').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};});
 await p.mouse.click(go.x,go.y); await p.waitForFunction('window.__STATS && window.__STATS.started === true',{timeout:20000});
 await p.keyboard.press('c'); await new Promise(r=>setTimeout(r,1000));
+// DUSK unless DUSK=0: the sun on the horizon, the condition the reference frames show
+if (process.env.DUSK !== '0') { await p.evaluate(()=>{ const w=window.__world; if(w&&w.sunDir) w.sunDir.set(0.9,0.0,0.4).normalize(); }); await new Promise(r=>setTimeout(r,600)); }
 // hide the DOM HUD so no overlay is measured
 await p.evaluate(()=>{ for (const id of ['hud','ctl']) { const e=document.getElementById(id); if(e) e.style.display='none'; } document.querySelectorAll('.dh-map,.dh-top,.dh-strip,#gearsel,#hitch').forEach(e=>e.style.display='none'); });
 await new Promise(r=>setTimeout(r,300));
