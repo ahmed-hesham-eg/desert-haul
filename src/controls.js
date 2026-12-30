@@ -231,6 +231,11 @@ export function createInput(root) {
     state.ctrl = CTRL;
     state.ctrlSens = CTRL.sens;
     state.wheelAngle = steerAngle;
+    // the deadzone and the rate limit, so a harness can quote them instead of guessing
+    state.dzPx = DZ_PX;
+    state.dzRad = DZ_PX / ((wheelEl ? wheelEl.getBoundingClientRect().width / 2 : 100) * 0.75);
+    state.rateRad = RATE;
+    state.lockRad = WHEEL_LOCK;
     state.handbrake = has(' ');
     return state;
   };
@@ -305,7 +310,7 @@ export function createAudio(opts) {
     const LAYERS = [
       // key, url, table gain
       ['brakeLight', './assets/brake-friction-light.ogg', 0.42],
-      ['brakeHard', './assets/brake-friction-hard.ogg', 0.40],
+      ['brakeHard', './assets/brake-friction-hard.ogg', 0.50],
       ['squeal', './assets/brake-squeal-loop.ogg', 0.90],
       ['airLeak', './assets/air-leak.ogg', 0.30],
       ['compressor', './assets/air-compressor.ogg', 0.30],

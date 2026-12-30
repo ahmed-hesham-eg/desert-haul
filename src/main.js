@@ -12,9 +12,20 @@ const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
 const errors = [];
 function fail(msg) {
   errors.push(msg);
+  window.__BOOT.stage = 'failed'; window.__BOOT.err = msg;
   const e = $('err');
   if (e) e.textContent = msg;
   $('loading').classList.remove('hide');
+  // a dead boot must never look like a slow one: say it failed and offer the only way out
+  const box = $('loading');
+  if (box && !box.querySelector('.retry')) {
+    const b = document.createElement('button');
+    b.className = 'retry';
+    b.textContent = 'RETRY';
+    b.style.cssText = 'margin-top:14px;padding:10px 18px;font:600 13px/1 ui-monospace,monospace;letter-spacing:.08em;background:#c8452f;color:#fff;border:0;border-radius:8px;pointer-events:auto';
+    b.addEventListener('click', () => location.reload());
+    box.appendChild(b);
+  }
 }
 
 const canvas = $('c');
@@ -77,16 +88,28 @@ const audio = createAudio();
 let started = false;
 let world = null;
 let truck = null;
+// boot is async and the start button exists in the DOM before the world does. A tap that
+// lands in that window used to set `started` and throw the start screen away with no truck
+// behind it, so the player saw a HUD and a frozen world. Count every tap, hold the ones
+// that arrive early, and replay them the moment the world is ready.
+let tapsReceived = 0;
+let pendingStart = false;
+window.__BOOT = { stage: 'idle', t0: 0, err: null };
 
 async function boot() {
+  window.__BOOT.stage = 'world'; window.__BOOT.t0 = performance.now();
   bump(1); // bundle itself
   world = await buildWorld(scene, renderer, () => bump(1));
+  window.__BOOT.stage = 'truck';
   truck = new Truck();
+  window.__truck = truck;                 // the harness reads this the moment it exists
   if (world && world.barriers) truck.setBarriers(world.barriers);
   try {
+    window.__BOOT.stage = 'model';
     await truck.load(renderer, () => {});
     bump(1);
   } catch (err) {
+    window.__BOOT.stage = 'failed'; window.__BOOT.err = 'model: ' + err.message;
     fail('The truck model failed to load.\n' + err.message);
     console.error(err);
     return;
@@ -102,6 +125,9 @@ async function boot() {
     $('loading').classList.add('hide');
     $('start').classList.add('on');
     window.__READY = true;
+    window.__BOOT.stage = 'ready';
+    window.__truck = truck;
+    if (pendingStart) { pendingStart = false; startGame(); }
   }, wait);
 }
 
@@ -335,6 +361,8 @@ function frame(now) {
     dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer,
     wheelDeg: input.wheelAngle ? +(input.wheelAngle * 57.2958).toFixed(1) : 0,
     roadDeg: truck ? +(truck.steer * 57.2958).toFixed(2) : 0, ctrlMode: input.ctrl ? input.ctrl.mode : 'wheel', steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
+    tapsReceived, boot: window.__BOOT.stage, truckReady: !!truck,
+    dzPx: input.dzPx, dzRad: input.dzRad, rateRad: input.rateRad, lockRad: input.lockRad,
   };
 }
 // visible without opening settings: he has to be able to say what he is running
@@ -360,7 +388,6 @@ try { navigator.serviceWorker?.getRegistration().then((r) => r && r.update()); }
 }
 renderer.setAnimationLoop(frame);
 window.__scene = scene; window.__camera = camera; window.__THREE = THREE; window.__renderer = renderer;
-setTimeout(() => { window.__truck = truck; }, 300);
 // capture harness hook: n fixed steps of the same update the loop runs, on the same input
 window.__step = (n) => { if (truck) for (let i = 0; i < (n || 1); i++) truck.update(FIXED_DT, input); };
 
@@ -374,6 +401,18 @@ window.__release = () => { window.__FREEZE = false; };
 
 // ---------------- start ----------------
 $('go').addEventListener('click', () => {
+  tapsReceived++;
+  if (!window.__READY || !truck) {
+    // the tap is real and the player is waiting: hold it and say so
+    pendingStart = true;
+    const st = $('start');
+    if (st) st.classList.add('waiting');
+    const lb = $('loading'); if (lb) lb.classList.remove('hide');
+    return;
+  }
+  startGame();
+});
+function startGame() {
   started = true;
   if (truck) {
     // the rig is 13.7 m of trailer: at 22 m back and 6.6 m up the chase camera sat just
@@ -391,7 +430,7 @@ $('go').addEventListener('click', () => {
   checkOrientation();
   try { document.documentElement.requestFullscreen?.(); } catch (_) {}
   try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch (_) {}
-});
+}
 
 const panel = $('panel');
 const settingsBtn = $('settingsBtn');
@@ -499,7 +538,15 @@ window.addEventListener('unhandledrejection', (e) => {
   errors.push(String(e.reason));
 });
 
-boot();
+// a boot that throws must land in fail(), not in a silent unhandled rejection
+boot().catch((err) => { console.error(err); fail('Startup failed.\n' + (err && err.message ? err.message : err)); });
+// and if it never finishes, say so instead of leaving the bar at 100 percent forever
+setTimeout(() => {
+  if (!window.__READY && window.__BOOT.stage !== 'failed') {
+    fail('Startup stalled at "' + window.__BOOT.stage + '".');
+    window.__BOOT.stage = 'stalled';
+  }
+}, 20000);
 // Offline render of the game's own audio graph, for a sound sample: the same nodes and
 // the same curves, driven by a scripted drive trace instead of live input.
 window.__renderSound = async (seconds) => {
