@@ -818,6 +818,19 @@ export const LANDMARKS = {
 let landmarkMat = null;
 const landmarkTint = (d) => 0.45 + 0.55 * Math.pow(clamp(d, 0, 1), 0.35);
 
+// A cutting is the other half of the same idea: the road does not cross a plain forever, it
+// passes through a rise. Two banks, each a steep face at the verge with a crest and a back
+// slope that melts into the plain, so the corridor is enclosed for a stretch and then opens.
+// Same one switch: on false and the terrain is the flat plain it was.
+export const CUTTINGS = {
+  on: true,
+  at: [0.22, 0.80],          // fraction of the route
+  side: [-1, 1],             // which side of the road the bank rises on
+  length: [140, 120],        // metres along the road
+  height: [12, 15],
+  depth: [55, 48],           // metres from the verge to where the bank meets the plain
+};
+
 const C_PALE = new THREE.Color(0xf2e2c2);
 const C_OCHRE = new THREE.Color(0xd8b487);
 const C_GRAVEL = new THREE.Color(0xb9a583);
@@ -1698,7 +1711,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     const bushGeo = new THREE.IcosahedronGeometry(0.62, 0);
     bushGeo.scale(1, 0.62, 1);
     const bushMat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, flatShading: true, vertexColors: false });
-    const N = 220;
+    const N = 420;
     const bushes = new THREE.InstancedMesh(bushGeo, bushMat, N);
     bushes.receiveShadow = true;
     const tint = new THREE.Color();
@@ -1737,14 +1750,14 @@ export async function buildWorld(scene, renderer, onProgress) {
       map: tuftTex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide,
       roughness: 1, metalness: 0, depthWrite: true,
     });
-    const N = 320;
+    const N = 960;
     const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, N);
     const tint = new THREE.Color();
     for (let i = 0; i < N; i++) {
-      const c = i % 70;                                  // 70 clumps, ~13 tufts each
+      const c = i % 210;                                 // 210 clumps, ~5 tufts each
       const side = hash(c * 1.7 + 3.1) > 0.5 ? 1 : -1;
       const cx = side * (ROAD_W / 2 + SHOULDER_W + 0.8 + Math.pow(hash(c * 4.9), 1.25) * 40);
-      const cz = -40 + Math.pow(hash(c * 6.1), 1.6) * 700;
+      const cz = -40 + Math.pow(hash(c * 6.1), 1.6) * (ROAD_LEN + 80);   // the whole route, not the first 700 m
       const x = cx + (hash(i * 3.7) - 0.5) * 7.5;
       const z = cz + (hash(i * 5.9) - 0.5) * 7.5;
       const s = 0.35 + Math.pow(hash(i * 8.3), 1.5) * 1.1;
@@ -1766,13 +1779,13 @@ export async function buildWorld(scene, renderer, onProgress) {
     // small stones along the verge
     const pebbleGeo = new THREE.IcosahedronGeometry(0.34, 0);
     const pebbleMat = new THREE.MeshStandardMaterial({ color: 0x7d6d52, roughness: 1, metalness: 0, flatShading: true });
-    const N = 180;
+    const N = 520;
     const pebbles = new THREE.InstancedMesh(pebbleGeo, pebbleMat, N);
     const tint = new THREE.Color();
     for (let i = 0; i < N; i++) {
       const side = hash(i * 2.9) > 0.5 ? 1 : -1;
       const x = side * (ROAD_W / 2 + 0.15 + Math.pow(hash(i * 5.1), 2.6) * 22);
-      const z = -60 + Math.pow(hash(i * 7.7), 1.8) * 520;
+      const z = -60 + Math.pow(hash(i * 7.7), 1.8) * (ROAD_LEN + 120);   // the whole route, not the first 520 m
       const s = 0.22 + Math.pow(hash(i * 9.3), 2.2) * 1.5;
       const P = pathPlace(z, x);
       v3.set(P.x, terrainH(P.x, P.z) + s * 0.10, P.z);
@@ -1961,6 +1974,87 @@ export async function buildWorld(scene, renderer, onProgress) {
     landmarkMat.color.setScalar(landmarkTint(daylightNow));
     group.add(m);
     if (typeof window !== 'undefined') window.__landmarks = { on: true, count: parts.length, tris: iCount / 3 };
+  }
+
+  // ---- rock cuttings: the road passes through a rise -----------------------
+  if (CUTTINGS.on) {
+    const routeLen = centre[centre.length - 1].dist;
+    const edge0 = ROAD_W / 2 + SHOULDER_W + 1.0;
+    const prof = (D) => [
+      [0.0, -0.30, 0.80],        // the ditch at the foot of the face
+      [0.9, 0.25, 0.70],         // the face itself, in its own shadow
+      [2.2, 0.95, 0.78],         // still the face, near the top
+      [4.6, 1.00, 1.08],         // the crest, catching the light
+      [D * 0.45, 0.82, 1.00],    // the back slope
+      [D, 0.10, 0.98],           // meeting the plain again
+    ];
+    const parts = [];
+    const c = new THREE.Color();
+    for (let k = 0; k < CUTTINGS.at.length; k++) {
+      const d0 = routeLen * CUTTINGS.at[k];
+      const L = CUTTINGS.length[k], H = CUTTINGS.height[k], D = CUTTINGS.depth[k], sg = CUTTINGS.side[k];
+      const P6 = prof(D);
+      // the station spacing is irregular on purpose: on a regular 2.5 m grid the crest reads
+      // as a row of triangular teeth, because every jitter lands on the same beat. Uneven
+      // stations plus a long-wavelength term on the height break the rhythm.
+      const st = [0];
+      while (st[st.length - 1] < L) {
+        st.push(Math.min(L, st[st.length - 1] + 1.5 + 2.8 * hash(k * 7.1 + st.length * 3.7)));
+      }
+      const stations = st.length - 1;
+      const pos = [], col = [], idx = [], rows = [];
+      for (let si = 0; si <= stations; si++) {
+        const u = st[si] / L;
+        const taper = Math.pow(Math.sin(Math.PI * u), 0.6);          // rises, holds, falls away
+        const slow = 1 + 0.22 * Math.sin(u * 9.1 + k * 2.3) + 0.12 * Math.sin(u * 21.7 + k);
+        const h = H * taper * slow * (0.90 + 0.20 * hash(k * 17.3 + si * 2.7));
+        const row = [];
+        for (let p = 0; p < P6.length; p++) {
+          const off = P6[p][0], hf = P6[p][1], sh = P6[p][2];
+          const jitter = (p > 0 && p < 4) ? 3.2 : 0.4;               // broken rock, not a ruled surface
+          const lat = sg * (edge0 + off + (hash(k * 31.1 + si * 3.3 + p * 7.7) - 0.5) * jitter);
+          const P = pathPlace(d0 + u * L, lat);
+          row.push(pos.length / 3);
+          pos.push(P.x, terrainH(P.x, P.z) + h * hf, P.z);
+          groundColor(P.x, P.z, h * hf, c);
+          c.multiplyScalar(sh);
+          // horizontal strata: the one thing that makes a cut face read as rock rather than
+          // as a sand embankment, and it costs nothing but a hash per vertex
+          c.multiplyScalar(0.86 + 0.30 * hash(Math.floor((h * hf) / 1.7) * 5.3 + k * 3.1 + si * 0.7));
+          col.push(c.r, c.g, c.b);
+        }
+        rows.push(row);
+      }
+      for (let si = 0; si < stations; si++) {
+        for (let p = 0; p + 1 < P6.length; p++) {
+          const a0 = rows[si][p], a1 = rows[si][p + 1], b0 = rows[si + 1][p], b1 = rows[si + 1][p + 1];
+          idx.push(a0, b0, a1, a1, b0, b1);
+        }
+      }
+      parts.push({ pos, col, idx });
+    }
+    let vCount = 0, iCount = 0;
+    for (const p2 of parts) { p2.base = vCount; vCount += p2.pos.length / 3; iCount += p2.idx.length; }
+    const P2 = new Float32Array(vCount * 3), C2 = new Float32Array(vCount * 3);
+    const I2 = new Uint32Array(iCount);
+    let vo = 0, io = 0;
+    for (const p2 of parts) {
+      P2.set(p2.pos, vo * 3); C2.set(p2.col, vo * 3);
+      for (const v of p2.idx) I2[io++] = v + p2.base;
+      vo += p2.pos.length / 3;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(P2, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(C2, 3));
+    g.setIndex(new THREE.BufferAttribute(I2, 1));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.14,
+      flatShading: true, side: THREE.DoubleSide,
+    }));
+    m.frustumCulled = false;
+    group.add(m);
+    if (typeof window !== 'undefined') window.__cuttings = { on: true, count: parts.length, tris: iCount / 3 };
   }
 
   // ---- guardrail runs: W-beam on posts ------------------------------------
