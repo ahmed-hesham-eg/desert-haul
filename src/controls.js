@@ -278,10 +278,12 @@ export function createAudio(opts) {
   let started = false, muted = false;
   const layers = {}; const missingAudio = [];   // brake/air layer, filled by start()
   let lastBrake = 0;                              // rising-edge detector for the air release
-  let duckStart = -1;                             // the air release ducks the engine, linear, over 350 ms
+  let duckStart = -1;
+  let mixN = 0;                             // the air release ducks the engine, linear, over 350 ms
   const VMAX = 40;                                // m/s, the truck's top speed: C = v / VMAX
   let lastMix = null;                             // what the last frame asked the engine gain to be
   let airRelease = null;                          // decoded one-shot, loaded in start()
+  let duckNode = null;                            // the engine's own gain, ramped by the release
   const timers = { leakOn: false, leakNext: 0, compOn: true, compNext: 0 };
 
   async function start() {
@@ -356,7 +358,7 @@ export function createAudio(opts) {
     if (layers.compressor) layers.compressor.g.gain.value = layers.compressor.base;
 
     // one real heavy-vehicle diesel loop, used twice: a body layer and a load layer
-    const mkLoop = (buf, type, freq, q, gain, offset) => {
+    const mkLoop = (buf, type, freq, q, gain, offset, dest) => {
       const s = ctx.createBufferSource();
       s.buffer = buf;
       s.loop = true;
@@ -366,11 +368,20 @@ export function createAudio(opts) {
       f.Q.value = q;
       const g = ctx.createGain();
       g.gain.value = gain;
-      s.connect(f).connect(g).connect(master);
+      s.connect(f).connect(g).connect(dest || master);
       s.start(0, offset || 0);
       return { s, f, g };
     };
-    const body = mkLoop(buffers.engine, 'lowpass', 900, 0.7, 0, 0);
+    // The duck lives on its OWN node between the engine and the master. It used to be a
+    // multiplier inside update(), and update() rewrites engineGain every frame - so the duck
+    // was only ever as good as the frame rate. Measured in software GL at ~5 fps: the release
+    // fired, duckStart was set, and update() ran again only after the 350 ms window had
+    // passed, so the engine never ducked at all. A scheduled ramp on a separate node cannot
+    // be cancelled by the per-frame write and does not care how slow the frame is.
+    duckNode = ctx.createGain();
+    duckNode.gain.value = 1;
+    duckNode.connect(master);
+    const body = mkLoop(buffers.engine, 'lowpass', 900, 0.7, 0, 0, duckNode);
     const pull_ = mkLoop(buffers.engine, 'bandpass', 240, 1.1, 0, 1.7);
     const tyreL = mkLoop(buffers.tyre, 'lowpass', 1500, 0.7, 0, 0);   // the CC0 tyre file's energy is 120-400 Hz; the old 700 Hz bandpass took 13 dB out of it
     engine = body.s; engineGain = body.g; bodyF = body.f; pull = pull_; tyre = tyreL;
@@ -413,15 +424,12 @@ export function createAudio(opts) {
     engine.playbackRate.setTargetAtTime(0.95 + r * 1.25, t, 0.10);
     // the duck is a multiplier here, not a scheduled ramp: update() rewrites this gain every
     // frame, so anything scheduled on it would be cancelled on the next frame
-    // linear envelope, not an exponential approach: -3 dB reached exactly 350 ms after the
+    // linear envelope, not an exponential approach: the floor is reached exactly 350 ms after the
     // release fires, then straight back over 150 ms to the value it had before
-    let duck = 1;
-    const dt0 = t - duckStart;
-    if (duckStart >= 0 && dt0 >= 0 && dt0 < 0.35) duck = 1 - 0.292 * (dt0 / 0.35);
-    else if (duckStart >= 0 && dt0 >= 0.35 && dt0 < 0.50) duck = 0.708 + 0.292 * ((dt0 - 0.35) / 0.15);
     const baseGain = 0.27 + r * 0.20 + load * 0.13;
-    lastMix = { r: +r.toFixed(3), load: +load.toFixed(3), duck: +duck.toFixed(3), base: +baseGain.toFixed(4), target: +(baseGain * duck).toFixed(4) };
-    engineGain.gain.setTargetAtTime(baseGain * duck, t, 0.012);
+    const duck = duckNode ? duckNode.gain.value : 1;   // read-only here: the ramp is scheduled in airBrake()
+    mixN++; lastMix = { n: mixN, r: +r.toFixed(3), load: +load.toFixed(3), duck: +duck.toFixed(3), base: +baseGain.toFixed(4), target: +(baseGain * duck).toFixed(4), t: +t.toFixed(3) };
+    engineGain.gain.setTargetAtTime(baseGain, t, 0.012);
     if (bodyF) bodyF.frequency.setTargetAtTime(560 + r * 1500, t, 0.15);
     if (pull) {
       pull.s.playbackRate.setTargetAtTime(0.85 + r * 1.25, t, 0.10);
@@ -476,17 +484,29 @@ export function createAudio(opts) {
     const s = ctx.createBufferSource();
     s.buffer = airRelease;
     const g = ctx.createGain();
-    g.gain.value = 0.75;
+    // 0.75 made the release the loudest thing in the mix: the engine sits at about 0.28 and
+    // the release file is itself ~3 dB hotter, so at 0.75 it arrived ~11 dB above the engine
+    // and read as a burst of noise rather than a brake. 0.18 puts it under the engine.
+    g.gain.value = 0.18;
     s.connect(g).connect(master);          // no filter: the file is already finished
     s.start(t);
-    // duck the engine under the release for 350 ms, then hand it straight back.
-    // It is a multiplier read by update(), so the engine's own per-frame gain cannot cancel it.
+    // duck the engine under the release: -6 dB by 350 ms, straight back over 150 ms. Scheduled
+    // on the duck node's own param, so a slow frame cannot skip it and update() cannot cancel it.
     duckStart = t;
+    if (duckNode) {
+      const dg = duckNode.gain;
+      dg.cancelScheduledValues(t);
+      dg.setValueAtTime(dg.value, t);
+      dg.linearRampToValueAtTime(0.5, t + 0.35);
+      dg.linearRampToValueAtTime(1, t + 0.50);
+    }
   }
 
   // debug read-out for the capture harness and the tests: the live gain of every layer
   window.__audioDbg = () => ({
     engine: engineGain ? +engineGain.gain.value.toFixed(4) : null,
+    duckGain: duckNode ? +duckNode.gain.value.toFixed(4) : null,
+    effective: (engineGain && duckNode) ? +(engineGain.gain.value * duckNode.gain.value).toFixed(4) : null,
     layers: Object.fromEntries(Object.entries(layers).map(([k, v]) => [k, +v.g.gain.value.toFixed(4)])),
     missing: missingAudio.slice(),
     mix: lastMix,
@@ -498,6 +518,8 @@ export function createAudio(opts) {
     ctxState: ctx ? ctx.state : null,
     ctxTime: ctx ? +ctx.currentTime.toFixed(3) : null,
     duckStart: duckStart >= 0 ? +duckStart.toFixed(3) : null,
+    dt0live: (ctx && duckStart >= 0) ? +(ctx.currentTime - duckStart).toFixed(3) : null,
+    frames: mixN,
   });
 
   return {

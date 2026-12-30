@@ -104,6 +104,7 @@ function bump(n = 1) {
 try { if (/[?&]track=1/.test(location.search)) window.__TRACK = true; } catch (_) {}
 const input = createInput(document);
 const audio = createAudio();
+window.__audio = audio;   // debug hook: a harness can drive update() at a fixed rate
 let started = false;
 let world = null;
 let truck = null;
@@ -306,7 +307,9 @@ function framePercentiles(buf) {
            long: Math.round(100 * long / a.length), n };
 }
 
+window.__LOOP = { frames: 0, playing: 0 };
 function frame(now) {
+  window.__LOOP.frames++;
   const raw = now - last;
   last = now;
   const dtRaw = Math.max(0.0005, raw / 1000);
@@ -318,6 +321,7 @@ function frame(now) {
   if (ftIdx % 30 === 0) ftStats = framePercentiles(ftBuf);
 
   if (started && truck) {
+    window.__LOOP.playing++;
     input.update(dtRaw, truck.speed);
     if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
     // fixed timestep: a slow frame slows the picture, never the simulation
