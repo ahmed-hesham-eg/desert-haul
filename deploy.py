@@ -2,7 +2,7 @@ import base64, json, os, sys, urllib.request, urllib.error, mimetypes
 
 TOKEN_PATH = '/home/sandbox/.vault/github-pages-deploy-token-9b77bf/password'
 OWNER, REPO = 'ahmed-hesham-eg', 'desert-haul'
-ROOT = '/workspace/truck-phase0'
+ROOT = '/workspace/tp-clean2'
 
 token = open(TOKEN_PATH).read().strip()
 
