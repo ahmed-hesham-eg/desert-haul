@@ -30,7 +30,14 @@ const WHEELBASE = 3.857;               // the DRAWN axle spacing, measured, not 
 // atan of that radius, 36.81 deg - NOT the 26.57 the old code used, which was the
 // 7.40 m read as if it were the rear-axle radius rather than the outer corner.
 const TRACK_W = 2.06;                 // m, front axle track [R440 LA4x2, 2,061 mm]
-const TURN_R_REAR = 4.945;            // m, rear-axle radius at full lock
+// The INNER wheel's physical stop is the input; the radius falls out of it. It used to be the
+// other way round - a fixed 4.945 m rear-axle radius, with the lock angle derived from it - so
+// lengthening WHEELBASE to the drawn 3.857 grew the lock angle to keep the same circle. A real
+// truck with a longer wheelbase turns WIDER. The inversion is also why the overall steering
+// ratio drifted from 23.47:1 to 22.79:1 on its own: the ratio is a consequence, not a setting.
+const INNER_LOCK = 43 * Math.PI / 180;   // rad, the stop on the inner front wheel [R440 4.9 turns,
+                                         // 43.12 deg inner measured on the sheet's geometry]
+const TURN_R_REAR = WHEELBASE / Math.tan(INNER_LOCK) + TRACK_W / 2;   // m, DERIVED: 5.166 at 3.857
 const STEER_CURVE_LINEAR = 0.25;      // THE input-feel parameter: share of the input
                                       // that is linear, the rest cubic. Softening the
                                       // steering is this one number and nothing else.
@@ -78,7 +85,10 @@ const SHIFT_NOD = 0.055;       // rad/s of nose-down pitch rate injected at an u
 const BODY_HALF_W = 1.28;      // 2.56 m across, mirrors excluded
 const TRACTOR_FRONT = 2.55;    // metres ahead of the reference point
 const TRACTOR_REAR = 3.30;
-const TRAILER_LEN_B = 7.35;    // hinge to trailer tail
+const TRAILER_LEN_B = 5.69;    // hinge to trailer tail, MEASURED on the drawn rig: the hitch
+                               // sits at +0.444 and the tail at -5.247. It was 7.35, which put
+                               // 1.66 m of trailer that does not exist into the collision set, so
+                               // the rig scraped rails at full lock with nothing visibly touching.
 const _v3 = new THREE.Vector3();
 const _invM = new THREE.Matrix4();
 const _localM = new THREE.Matrix4();
@@ -1325,7 +1335,8 @@ export class Truck {
     // speed to 6 deg at 94 km/h. The exponent was 0.6, which collapsed the lock straight away
     // (78% of it gone by 10 km/h); 1.6 holds the real lock at walking pace, where the 7.40 m
     // actually lives, and only tapers once the truck is moving.
-    const LOCK_PARK = Math.atan(WHEELBASE / TURN_R_REAR);   // 0.6425 rad = 36.81 deg
+    const LOCK_PARK = Math.atan(WHEELBASE / TURN_R_REAR);   // 0.6413 rad = 36.75 deg, the bicycle
+                                                           // angle the 43 deg inner stop produces
     const lockMax = THREE.MathUtils.lerp(LOCK_PARK, 0.105, Math.pow(spN, 1.6));
     // input deadzone 3% of travel, then a gentle-centre curve (45% linear + 55% cubic)
     const DEAD = 0.01;
