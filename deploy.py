@@ -28,7 +28,7 @@ FILES = [
     'assets/engine.ogg', 'assets/tyre.ogg', 'assets/brake-friction-light.ogg', 'assets/brake-friction-hard.ogg', 'assets/air-leak.ogg', 'assets/air-compressor.ogg',
     'assets/basis/basis_transcoder.js', 'assets/basis/basis_transcoder.wasm',
     'src/index.html', 'src/main.js', 'src/world.js', 'src/truck.js', 'src/veh.js',
-    'src/interior.js', 'src/controls.js', 'src/wheel.js',
+    'src/interior.js', 'src/controls.js', 'src/wheel.js', 'src/wheelsplit.js',
     'assets/ui/hud.css', 'assets/ui/hud.js', 'assets/ui/garage.css', 'assets/ui/garage.js',
 ]
 
