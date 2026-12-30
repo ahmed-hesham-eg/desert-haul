@@ -126,3 +126,39 @@ wheel is 3.5x his, so **the wheel is oversized relative to this cab** - it was a
 different scale from the rest of the interior. Options are scale the wheel node, move it back and
 up as far as the dash allows, or widen the fov (ruled out: the horizon is the tie to every
 reference frame).
+
+## Cockpit: two rotation traps that each cost a build (2026-12-30)
+
+Both are the same class: a number in the source that does not mean what it looks like.
+
+1. **Local +Y is world DOWN on the wheel node.** It sits under 179.8 + 15 + 97.5 + 97.5 degrees
+   of rotation, so `w2.position.y += lift / 0.0774` moved the crown 237 px the WRONG way (v52's
+   first attempt put it at row 718 instead of 222). Convert the world direction through the
+   parent's own quaternion and scale:
+   `new THREE.Vector3(0,1,0).applyQuaternion(parentWorldQuat.invert()).divide(parentWorldScale)`.
+   Then the number in the source is metres of world lift and means what it says.
+
+2. **World +X moves things LEFT on screen in the cab**, because the cab is fitted under a ~180
+   degree rotation. Measured on the cluster: a +0.155 m world shift moved its screen centre from
+   col 383 to 293, i.e. **-581 px per metre**; the shift that lands on the opening's centre at
+   col 491 is **-0.186 m**. Do not reason about screen direction from world sign here.
+
+3. Related, already recorded elsewhere: a camera's children only render if the camera is in the
+   scene graph (`scene.add(camera)`), and a screen-locked quad is a cockpit-only object - the
+   camera switch owns its visibility, or it shows up as a grey rectangle over the desert in chase.
+
+## Cockpit: the rim ring and the cluster (v53, 2026-12-30)
+
+- The rim torus is built on the **outer band's own centroid and mean radius** (0.233 m at the band,
+  0.026 m tube), not on the centroid of everything that turns: spokes and hub pull that centroid
+  off the hub and the ring hangs down and to the left of the spokes. Visible at 2x.
+- The rim material is **MeshStandardMaterial at 0.055 grey, lit** - so the ring is bright on the
+  upper left and dark on the right because of the cluster point light's falloff, not because a
+  highlight is baked on one side. If his rim reads lit all the way round, the fix is light
+  placement, not a different material.
+- The cluster is **3D** (Gauge_Faces plus two needles, and the D3 display is added to the gauge
+  mesh by the face swap). `#gearsel` in the DOM is the gear selector at the frame's right edge,
+  a different object. Moving the cluster mesh cannot split it.
+- Cluster placed at col 490 against the wheel opening's 491, and 4.3 points ABOVE the opening's
+  centre - which is where his sits (his cluster centre 72.2 percent of frame height, his wheel
+  opening centre 76.5). Dead centre puts the dials behind the hub.
