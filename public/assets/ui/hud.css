@@ -60,8 +60,11 @@
   height: clamp(84px, 29vh, 128px);
   filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .65));
 }
-#gL { left: calc(env(safe-area-inset-left) + 50vh); }
-#gR { right: calc(env(safe-area-inset-right) + 50vh); }
+/* the dials are anchored to the card rather than to the viewport height: half the space left
+   over once the card has its 220 px, minus the dial, minus a 20 px gap. That keeps the gap
+   constant whatever clamp(84px, 29vh, 128px) resolves to at this height. */
+#gL { left: calc(env(safe-area-inset-left) + (100vw - 220px) / 2 - clamp(84px, 29vh, 128px) - 20px); }
+#gR { right: calc(env(safe-area-inset-right) + (100vw - 220px) / 2 - clamp(84px, 29vh, 128px) - 20px); }
 
 .gauge svg { width: 100%; height: 100%; display: block; overflow: visible; }
 .g-rim  { fill: rgba(8, 7, 8, .46); stroke: rgba(255, 255, 255, .45); stroke-width: 1.7; }
@@ -190,7 +193,9 @@
   left: 50%;
   transform: translateX(-50%);
   bottom: calc(46px + env(safe-area-inset-bottom));
-  width: clamp(196px, 25vw, 252px);
+  /* fixed, not clamped: the card used to grow with the viewport and with the mission name,
+     which is how it reached the left dial. 220 px is the agreed width. */
+  width: 220px;
   display: flex;
   align-items: stretch;
   gap: clamp(5px, 1.2vh, 9px);
@@ -383,8 +388,12 @@
 
 /* ============================ narrow / tall ============================= */
 @media (max-aspect-ratio: 16/9) {
-  #gL { left: calc(env(safe-area-inset-left) + 48vh); }
-  #gR { right: calc(env(safe-area-inset-right) + 44vh); }
+  /* Same card-anchored rule as the base, so the 20 px gap holds on a 16:9 or narrower
+     viewport too. Measured before this: at 640x360 the card overlapped the left dial by
+     67.2 px with the 48vh anchor, because the card is 220 px and half the leftover space
+     there is 210 px. */
+  #gL { left: calc(env(safe-area-inset-left) + (100vw - 220px) / 2 - clamp(84px, 29vh, 128px) - 20px); }
+  #gR { right: calc(env(safe-area-inset-right) + (100vw - 220px) / 2 - clamp(84px, 29vh, 128px) - 20px); }
   #gearsel { right: calc(20px + env(safe-area-inset-right) + 19vh); }
 }
 
