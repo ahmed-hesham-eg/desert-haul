@@ -140,16 +140,18 @@
   pointer-events: auto;
 }
 #gearsel button {
-  width: clamp(18px, 5vh, 24px);
-  /* three characters: D12 and C1 both have to fit inside the box */
-  min-width: clamp(24px, 6.2vh, 32px);
-  height: clamp(16px, 4.4vh, 21px);
+  width: clamp(42px, 11.4vh, 48px);
+  /* three characters: D12 and C1 both have to fit inside the box. 38 x 38 at the smallest
+     phone: the gears are the control he uses more than any other and 24 x 17 was below any
+     touch minimum */
+  min-width: clamp(42px, 11.4vh, 48px);
+  height: clamp(40px, 11.4vh, 48px);
   border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, .28);
   background: rgba(10, 8, 9, .55);
   color: rgba(255, 255, 255, .66);
   font-family: var(--dh-font);
-  font-size: clamp(9px, 2.2vh, 12px);
+  font-size: clamp(12px, 3.1vh, 15px);
   font-weight: 700;
   font-style: italic;
   display: grid;
@@ -165,13 +167,15 @@
 
 #hitch {
   position: absolute;
-  right: calc(18px + env(safe-area-inset-right));
-  top: calc(42.8vh + env(safe-area-inset-top) + clamp(60px, 15vh, 76px));
+  right: calc(18px + env(safe-area-inset-right) + clamp(50px, 13.4vh, 58px));
+  top: calc(42.8vh + env(safe-area-inset-top));
   display: grid;
   place-items: center;
-  /* a finger target, not a label: 46 px tall at the smallest phone in landscape */
-  min-width: clamp(52px, 13vh, 64px);
-  min-height: clamp(34px, 11.8vh, 46px);
+  /* a finger target, not a label: 48 px tall at the smallest phone in landscape, and the
+     word TRAILER is gone - at phone density 6 px was unreadable and ON / HOOK / 23M already
+     say what the button is */
+  min-width: clamp(56px, 14vh, 68px);
+  min-height: 48px;
   padding: clamp(4px, 1vh, 6px) clamp(6px, 1.4vh, 10px);
   border-radius: 4px;
   border: 1px solid rgba(255, 255, 255, .28);
@@ -183,7 +187,7 @@
   -webkit-tap-highlight-color: transparent;
   transition: background .12s ease, border-color .12s ease, color .12s ease;
 }
-#hitch b { font-size: clamp(10px, 2.4vh, 13px); font-weight: 700; font-style: italic; letter-spacing: .04em; }
+#hitch b { font-size: clamp(13px, 3.2vh, 16px); font-weight: 700; font-style: italic; letter-spacing: .04em; }
 #hitch em { font-size: clamp(6px, 1.5vh, 8px); font-style: normal; letter-spacing: .14em; opacity: .6; }
 #hitch.on { background: #fff; border-color: #fff; color: #14100f; box-shadow: 0 0 14px rgba(255, 255, 255, .35); }
 #hitch.near { border-color: rgba(120, 255, 170, .9); color: #9dffc4; }

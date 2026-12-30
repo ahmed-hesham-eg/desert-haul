@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v25';   // v25: a couple snaps the trailer onto the fifth wheel, position as well as heading
+const CACHE = 'desert-haul-v26';   // v26: touch targets for the gears and the coupling button, and the sensitivity value on its row
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
