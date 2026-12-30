@@ -947,7 +947,10 @@ export class Truck {
     if (this.cab) {
       // the on-screen control and this wheel read the same angle: input.steerAngle
       const wa = (input && typeof input.steerAngle === 'number') ? input.steerAngle : 0;
-      if (this.cab.wheelSpin) this.cab.wheelSpin.rotation.z = wa;
+      // negated: the spin child is unrotated, so a positive wa turned the rim the opposite way
+      // to the road wheels. The axis fix made the direction visible for the first time - it did
+      // not create it. Road steering and the input mapping are untouched.
+      if (this.cab.wheelSpin) this.cab.wheelSpin.rotation.z = -wa;
       const kmh = this.speed * 3.6;
       // rest pose is baked into the v4 file (0 on zero), so NO base offset: the wiring is
       // rotateZ(-(value/max) * 3pi/2) because the scale sweeps 270 deg clockwise from zero.
