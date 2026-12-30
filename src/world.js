@@ -562,7 +562,83 @@ function cyl(rt, rb, h, seg, x, y, z) {
 // sky: soft gradient with layered cloud, drawn once into an equirect canvas
 // ---------------------------------------------------------------------------
 
-function makeSkyTexture(env) {
+// ---------------------------------------------------------------------------
+// Time of day: four baked presets.
+//
+// His reference frames are dusk and night - the brightest at a sky luminance of 101, the
+// darkest at 4 - and the build could only render one fixed noon. Four presets, each a table
+// row, so the sky, the sun, the haze and the fill all move together instead of being tinted
+// separately and drifting apart at the horizon.
+//
+// Every row is baked at load: one sky canvas and one environment map each. Switching is
+// then a texture swap and a handful of uniforms - no rebuild, no hitch while driving.
+// ---------------------------------------------------------------------------
+export const TIME_PRESETS = [
+  {
+    id: 'dawn',
+    sunEl: 0.10, sunAz: -0.95, sunCol: 0xffc48a, sunI: 2.0,
+    sky: [[0.00, '#0f203a'], [0.34, '#213753'], [0.62, '#49586d'], [0.80, '#7c7378'],
+          [0.90, '#aa8a70'], [0.96, '#bfa287'], [1.00, '#c4b3a0']],
+    cloudTop: '255,232,214', cloudBase: '158,136,140', cloudA: 0.62, veil: '236,206,178',
+    groundHex: '#a79b87', envGround: ['#a2947d', '#6f5a3f', '#463827'],
+    haze: 0x8f8270, fogD: 0.00060,
+    hemiSky: 0x93a8c4, hemiGround: 0x6d553d, hemiI: 0.40,
+    envI: 0.65, exposure: 0.99,
+    disc: [1.0, 0.80, 0.58], discGain: 2.2,
+    halo: [1.0, 0.70, 0.44], haloGain: 0.34,
+    wash: [1.0, 0.62, 0.36], washGain: 0.12,
+    shadowBias: -0.0008, normalBias: 1.2, ortho: 82, stars: 0, night: 0,
+  },
+  {
+    id: 'noon',
+    sunEl: 0.46, sunAz: -0.62, sunCol: 0xffd9a4, sunI: 3.5,
+    sky: [[0.00, '#12325e'], [0.34, '#1d4d80'], [0.62, '#2f6a9e'], [0.80, '#4b82ae'],
+          [0.90, '#7ba0b6'], [0.96, '#b6bfbd'], [1.00, '#ded6c2']],
+    cloudTop: '250,250,246', cloudBase: '126,140,158', cloudA: 0.88, veil: '226,220,202',
+    groundHex: '#dcd6c6', envGround: ['#cdc3ad', '#8d7350', '#5c4a33'],
+    haze: 0xdcd6c6, fogD: 0.00045,
+    hemiSky: 0x9dc0e4, hemiGround: 0xb08a5c, hemiI: 0.55,
+    envI: 0.85, exposure: 0.98,
+    disc: [1.0, 0.90, 0.72], discGain: 2.4,
+    halo: [1.0, 0.84, 0.58], haloGain: 0.42,
+    wash: [1.0, 0.76, 0.46], washGain: 0.20,
+    shadowBias: -0.0009, normalBias: 1.4, ortho: 95, stars: 0, night: 0,
+  },
+  {
+    id: 'dusk',
+    sunEl: 0.075, sunAz: -0.62, sunCol: 0xffa464, sunI: 2.1,
+    sky: [[0.00, '#0d1b35'], [0.34, '#232d47'], [0.62, '#4d4351'], [0.80, '#754d3e'],
+          [0.90, '#8d633e'], [0.96, '#9b7d59'], [1.00, '#a18f75']],
+    cloudTop: '232,188,176', cloudBase: '132,104,110', cloudA: 0.55, veil: '242,206,168',
+    groundHex: '#947f66', envGround: ['#8c7459', '#583e26', '#302218'],
+    haze: 0xa3937a, fogD: 0.00055,
+    hemiSky: 0x93a9cc, hemiGround: 0x4b4136, hemiI: 0.42,
+    envI: 0.38, envNeutral: 0.55, exposure: 1.0,
+    disc: [1.0, 0.78, 0.50], discGain: 3.0,
+    halo: [1.0, 0.62, 0.34], haloGain: 0.50,
+    wash: [1.0, 0.55, 0.28], washGain: 0.18,
+    shadowBias: -0.0007, normalBias: 1.0, ortho: 80, stars: 0, night: 0,
+  },
+  {
+    id: 'night',
+    sunEl: 0.55, sunAz: -0.35, sunCol: 0xa8c0e0, sunI: 0.34,
+    sky: [[0.00, '#020308'], [0.34, '#03050a'], [0.62, '#05070d'], [0.80, '#070a12'],
+          [0.90, '#090d16'], [0.96, '#0b111b'], [1.00, '#0e1520']],
+    cloudTop: '58,70,90', cloudBase: '22,28,38', cloudA: 0.14, veil: '30,40,54',
+    groundHex: '#0e1520', envGround: ['#0a1018', '#070b12', '#04070c'],
+    haze: 0x0d131d, fogD: 0.00085,
+    hemiSky: 0x2a3f5c, hemiGround: 0x0e1219, hemiI: 0.13,
+    envI: 0.22, exposure: 1.10,
+    disc: [0.85, 0.92, 1.0], discGain: 1.6,
+    halo: [0.60, 0.75, 1.0], haloGain: 0.18,
+    wash: [0.45, 0.58, 0.80], washGain: 0.05,
+    shadowBias: -0.0006, normalBias: 0.8, ortho: 70, stars: 1, night: 1,
+  },
+];
+const PRESET_INDEX = { dawn: 0, noon: 1, dusk: 2, night: 3 };
+
+function makeSkyTexture(env, preset) {
+  const P = preset || TIME_PRESETS[1];
   const W = 1024, H = 512;
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
@@ -570,76 +646,118 @@ function makeSkyTexture(env) {
   const horizonY = H * 0.5;
 
   const g = c.createLinearGradient(0, 0, 0, horizonY);
-  g.addColorStop(0.00, '#12325e');
-  g.addColorStop(0.34, '#1d4d80');
-  g.addColorStop(0.62, '#2f6a9e');
-  g.addColorStop(0.80, '#4b82ae');
-  g.addColorStop(0.90, '#7ba0b6');
-  g.addColorStop(0.96, '#b6bfbd');
-  g.addColorStop(1.00, '#ded6c2');
+  for (const [t, col] of P.sky) g.addColorStop(t, col);
   c.fillStyle = g;
   c.fillRect(0, 0, W, horizonY);
 
+  // stars are baked into the canvas rather than drawn per frame: they are the one part of
+  // the night that costs nothing at run time
+  if (P.stars) {
+    for (let i = 0; i < 900; i++) {
+      const x = hash(i * 1.7 + 0.3) * W;
+      const y = hash(i * 5.9 + 1.1) * horizonY * 0.92;
+      const a = 0.14 + hash(i * 3.3 + 2.2) * 0.66;
+      const r = hash(i * 9.7 + 0.7) > 0.975 ? 1.05 : 0.55;
+      c.fillStyle = 'rgba(214,228,255,' + a.toFixed(3) + ')';
+      c.beginPath(); c.arc(x, y, r, 0, 6.2832); c.fill();
+    }
+  }
+
   if (env) {
     const ge = c.createLinearGradient(0, horizonY, 0, H);
-    ge.addColorStop(0, '#cdc3ad');
-    ge.addColorStop(0.35, '#8d7350');
-    ge.addColorStop(1, '#5c4a33');
+    ge.addColorStop(0, P.envGround[0]);
+    ge.addColorStop(0.35, P.envGround[1]);
+    ge.addColorStop(1, P.envGround[2]);
     c.fillStyle = ge;
     c.fillRect(0, horizonY, W, H - horizonY);
   } else {
-    c.fillStyle = '#dcd6c6';
+    c.fillStyle = P.groundHex;
     c.fillRect(0, horizonY, W, H - horizonY);
   }
 
-  // Draw every blob three times, at x-W, x and x+W. The texture wraps at u=0/1, so a blob that
-  // reaches the canvas edge is cut there and the sky shows a vertical seam at due east (measured
-  // on v49: a lighter band about 50 px wide from the top of the frame down to the horizon).
-  const blobAt = (x, y, rx, ry, alpha, rgb) => {
-    const rg = c.createRadialGradient(x, y, 0, x, y, 1);
-    rg.addColorStop(0, 'rgba(' + rgb + ',' + alpha.toFixed(3) + ')');
-    rg.addColorStop(0.5, 'rgba(' + rgb + ',' + (alpha * 0.6).toFixed(3) + ')');
-    rg.addColorStop(1, 'rgba(' + rgb + ',0)');
-    c.save();
-    c.translate(x, y);
-    c.scale(rx, ry);
-    c.translate(-x, -y);
-    c.fillStyle = rg;
-    c.beginPath();
-    c.arc(x, y, 1, 0, 6.2832);
-    c.fill();
-    c.restore();
-  };
-  const blob = (x, y, rx, ry, alpha, rgb) => {
-    blobAt(x, y, rx, ry, alpha, rgb);
-    if (x - rx * 1.2 < 0) blobAt(x + W, y, rx, ry, alpha, rgb);
-    if (x + rx * 1.2 > W) blobAt(x - W, y, rx, ry, alpha, rgb);
-  };
-
-  // high thin cloud
-  for (let i = 0; i < 40; i++) {
-    const x = hash(i * 3.1) * W;
-    const y = horizonY * (0.10 + hash(i * 7.7) * 0.42);
-    blob(x, y, 90 + hash(i * 5.3) * 210, 18 + hash(i * 11.9) * 36, 0.10 + hash(i * 13.1) * 0.14, '255,253,247');
-  }
-  // low cloud deck: bright tops, grey-blue bases, denser toward the horizon
-  for (let i = 0; i < 95; i++) {
-    const x = hash(i * 2.7 + 0.5) * W;
-    const yf = 0.34 + hash(i * 9.1) * 0.60;
-    const y = horizonY * yf;
-    const a = (0.26 + hash(i * 4.4) * 0.30) * Math.min(1, (yf - 0.34) / 0.20);
-    const rx = 26 + hash(i * 6.2) * 74;
-    const ry = 6 + hash(i * 8.8) * 13;
-    blob(x, y - ry * 0.5, rx, ry, a, '255,255,252');
-    if (hash(i * 3.3) > 0.4) {
-      blob(x + 22, y + ry * 0.8, rx * 0.8, ry * 0.7, a * 0.5, '126,140,158');
+  // ---- clouds: value noise, four octaves, drawn once per preset -----------
+  //
+  // Painted blobs could not work: at any falloff soft enough to look like cloud they read as
+  // smudges, and hard enough to have an edge they read as ellipses. This is noise, so the
+  // shapes have structure and their edges are wherever the noise crosses a threshold, which
+  // is never a circle. It wraps in x, because the canvas is equirectangular and a seam at
+  // u = 0 would be visible exactly where the sky is the subject.
+  const clouds = (() => {
+    const skyH = horizonY;
+    const img = c.createImageData(W, skyH);
+    const d = img.data;
+    const vnoise = (x, y, cells, seed) => {
+      const xi0 = Math.floor(x), yi0 = Math.floor(y);
+      const xf = x - xi0, yf = y - yi0;
+      const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+      const wrap = (i) => ((i % cells) + cells) % cells;
+      const h = (i, j) => hash2(wrap(i) + seed * 37.1, j + seed * 11.3);
+      const a = h(xi0, yi0), b = h(xi0 + 1, yi0), cc = h(xi0, yi0 + 1), dd = h(xi0 + 1, yi0 + 1);
+      return (a * (1 - u) + b * u) * (1 - v) + (cc * (1 - u) + dd * u) * v;
+    };
+    // five octaves, and the finest one counts for more low down: the band a driver actually
+    // sees sits in the last few degrees above the horizon, where the projection smears
+    // everything wide, so that is where the small structure has to come from
+    const fbm = (x, y, seed, lowBand) => {
+      let sum = 0, amp = 0.5, cells = 8, norm = 0;
+      for (let o = 0; o < 5; o++) {
+        const w = o === 4 ? amp * (1 + 1.6 * lowBand) : amp;
+        sum += vnoise((x / W) * cells, (y / skyH) * (cells * skyH / W), cells, seed + o) * w;
+        norm += w; amp *= 0.5; cells *= 2;
+      }
+      return sum / norm;
+    };
+    const top = P.cloudTop.split(',').map(Number);
+    const base = P.cloudBase.split(',').map(Number);
+    for (let y = 0; y < skyH; y++) {
+      const yf = y / skyH;
+      // a deck that lives between the zenith and the horizon, thinning at both ends
+      // the driver only ever sees the sky from the horizon up to about 25 degrees, which
+      // is the bottom fifth of this canvas: the deck belongs there, not overhead
+      const band = smoothstep(yf, 0.10, 0.42) * (1 - smoothstep(yf, 0.93, 1.0));
+      for (let x = 0; x < W; x++) {
+        const low = smoothstep(yf, 0.45, 0.95);
+        // two noise fields at different scales, so the deck has large masses and smaller
+        // breaks inside them instead of one even texture across the frame
+        const n = fbm(x, y, 3.1, low) * 0.68 + fbm(x * 2.3 + 91, y * 2.3 + 17, 21.4, low) * 0.32;
+        const shape = smoothstep(n, 0.465, 0.775);           // the edge: a threshold, not a circle
+        const shade = fbm(x + 37, y + 11, 8.7, low);
+        let a = shape * band * P.cloudA;
+        a *= 0.60 + 0.40 * smoothstep(yf, 0.25, 0.90);      // denser toward the horizon
+        const mix = clamp((shade - 0.35) * 1.7, 0, 1);      // lit tops, shaded undersides
+        const i = (y * W + x) * 4;
+        d[i] = top[0] + (base[0] - top[0]) * (1 - mix);
+        d[i + 1] = top[1] + (base[1] - top[1]) * (1 - mix);
+        d[i + 2] = top[2] + (base[2] - top[2]) * (1 - mix);
+        d[i + 3] = Math.round(clamp(a, 0, 1) * 255);
+      }
     }
+    return img;
+  })();
+  {
+    const cc = document.createElement('canvas');
+    cc.width = W; cc.height = horizonY;
+    cc.getContext('2d').putImageData(clouds, 0, 0);
+    c.drawImage(cc, 0, 0);
   }
+
   const veil = c.createLinearGradient(0, horizonY * 0.955, 0, horizonY);
-  veil.addColorStop(0, 'rgba(226,220,202,0)');
-  veil.addColorStop(1, 'rgba(226,220,202,0.7)');
+  veil.addColorStop(0, 'rgba(' + P.veil + ',0)');
+  veil.addColorStop(1, 'rgba(' + P.veil + ',0.7)');
   c.fillStyle = veil;
   c.fillRect(0, horizonY * 0.955, W, horizonY * 0.045);
+
+  // An environment map tints everything it lights, not just what it reflects. His dusk is a
+  // warm sky over cool ground, so the dusk environment is pulled toward neutral and the warmth
+  // stays in the sky and the sun, where the eye reads it.
+  if (env && P.envNeutral) {
+    c.save();
+    c.globalCompositeOperation = 'saturation';
+    c.globalAlpha = P.envNeutral;
+    c.fillStyle = 'rgb(128,128,128)';
+    c.fillRect(0, 0, W, H);
+    c.restore();
+  }
 
   const t = new THREE.CanvasTexture(cv);
   t.mapping = THREE.EquirectangularReflectionMapping;
@@ -961,27 +1079,69 @@ export async function buildWorld(scene, renderer, onProgress) {
   const aspD2 = retone(aspSheet, 1, 1, '#eae5da');
   step(); step(); step(); step(); step(); step(); step();
 
-  // ---- sky, sun, haze -----------------------------------------------------
-  const skyTex = makeSkyTexture(false);
-  const envTex = makeSkyTexture(true);
+  // ---- sky, sun, haze: four baked presets, one live ----------------------
+  //
+  // Every sky canvas and every environment map is built here, at load, so a switch costs a
+  // texture swap and a handful of uniforms - no rebuild in the middle of driving. The
+  // cross-fade samples both skies on the dome only: one extra texture fetch on the sky
+  // pixels, no extra draw calls, no extra triangles.
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
-  scene.environment = pmrem.fromEquirectangular(envTex).texture;
-  scene.environmentIntensity = 0.85;
 
-  const el = 0.46, targetTheta = -0.62;
-  const sunDir = new THREE.Vector3(Math.cos(el) * Math.cos(targetTheta), Math.sin(el), Math.cos(el) * Math.sin(targetTheta)).normalize();
+  // how much daylight each baked sky actually carries: the mean luminance of its upper
+  // half, read back off the canvas. This is the perceptual number the interior lights and
+  // anything else asking "how dark is it" get, normalised so noon is exactly 1.
+  const canvasLuma = (cv) => {
+    const w = 64, h = 32;
+    const sc2 = document.createElement('canvas');
+    sc2.width = w; sc2.height = h;
+    const cx2 = sc2.getContext('2d');
+    cx2.drawImage(cv, 0, 0, w, h);
+    const d = cx2.getImageData(0, 0, w, h >> 1).data;
+    let sum = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+      sum += 0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]);
+    }
+    return sum / (d.length / 4);
+  };
 
-  scene.fog = new THREE.FogExp2(HAZE_HEX, 0.00045);
+  const skyTexes = [], envTexes = [], skyLuma = [];
+  for (const pr of TIME_PRESETS) {
+    const tex = makeSkyTexture(false, pr);
+    skyTexes.push(tex);
+    skyLuma.push(canvasLuma(tex.image));
+    const envCanvas = makeSkyTexture(true, pr);
+    envTexes.push(pmrem.fromEquirectangular(envCanvas).texture);
+    envCanvas.dispose();
+  }
+  const NOON_LUMA = skyLuma[1] || 1;
+
+  const sunDir = new THREE.Vector3(0, 1, 0);
+  const aimSun = (p) => {
+    sunDir.set(Math.cos(p.sunEl) * Math.cos(p.sunAz), Math.sin(p.sunEl),
+               Math.cos(p.sunEl) * Math.sin(p.sunAz)).normalize();
+  };
+  aimSun(TIME_PRESETS[1]);
+
+  scene.fog = new THREE.FogExp2(TIME_PRESETS[1].haze, TIME_PRESETS[1].fogD);
 
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
     uniforms: {
-      skyMap: { value: skyTex },
-      hazeCol: { value: new THREE.Color(HAZE_HEX) },
+      skyMap: { value: skyTexes[1] },
+      skyMap2: { value: skyTexes[1] },
+      mixF: { value: 0 },
+      hazeCol: { value: new THREE.Color(TIME_PRESETS[1].haze) },
       sunDir: { value: sunDir },
+      discCol: { value: new THREE.Color().setRGB(1.0, 0.90, 0.72) },
+      discGain: { value: 2.4 },
+      haloCol: { value: new THREE.Color().setRGB(1.0, 0.84, 0.58) },
+      haloGain: { value: 0.42 },
+      washCol: { value: new THREE.Color().setRGB(1.0, 0.76, 0.46) },
+      washGain: { value: 0.20 },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -991,22 +1151,31 @@ export async function buildWorld(scene, renderer, onProgress) {
       }`,
     fragmentShader: `
       uniform sampler2D skyMap;
+      uniform sampler2D skyMap2;
+      uniform float mixF;
       uniform vec3 hazeCol;
       uniform vec3 sunDir;
+      uniform vec3 discCol;
+      uniform float discGain;
+      uniform vec3 haloCol;
+      uniform float haloGain;
+      uniform vec3 washCol;
+      uniform float washGain;
       varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
         float u = atan(d.z, d.x) * 0.15915494 + 0.5;
         float v = asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5;
-        vec3 col = texture2D(skyMap, vec2(u, v)).rgb;
+        vec3 col = mix(texture2D(skyMap, vec2(u, v)).rgb,
+                       texture2D(skyMap2, vec2(u, v)).rgb, mixF);
         // pull everything below the horizon line to the haze colour so the
         // fogged ground and the sky meet without a seam
         float t = smoothstep(0.505, 0.472, v);
         col = mix(col, hazeCol, t);
         float sd = max(dot(d, sunDir), 0.0);
-        col += vec3(1.0, 0.90, 0.72) * pow(sd, 260.0) * 2.4;   // soft disc
-        col += vec3(1.0, 0.84, 0.58) * pow(sd, 34.0) * 0.42;    // halo
-        col += vec3(1.0, 0.76, 0.46) * pow(sd, 5.0) * 0.20;     // wide warm wash
+        col += discCol * pow(sd, 260.0) * discGain;     // disc: the sun, or the moon
+        col += haloCol * pow(sd, 34.0) * haloGain;      // halo
+        col += washCol * pow(sd, 5.0) * washGain;       // wide warm wash
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -1032,6 +1201,236 @@ export async function buildWorld(scene, renderer, onProgress) {
   // a little cool fill from the sky side so shadows are not black
   const hemi = new THREE.HemisphereLight(0x9dc0e4, 0xb08a5c, 0.55);
   scene.add(hemi);
+
+  // ---- headlights --------------------------------------------------------
+  //
+  // The interface, from truck.js: window.__truck.headlights =
+  //   { left, right, dir, angle, fullAngle, range, intensity, set(on), setBrake(on) }
+  // in truck-local metres, with angle a HALF angle (0.2967 rad = 17 degrees, so the cone is
+  // 34 degrees across). It is read every frame; nothing here is baked from it.
+  //
+  // Two separate jobs, because the lamps only do one of them. The lamp's own glow at
+  // intensity 26 with decay 2 is a near-field pool about 10 m out and gone by 48. The long
+  // throw is these: our own spotlights with a cookie, aimed down the road, which is what the
+  // driver actually sees by at 80 km/h.
+  //
+  // Both lights are created here at zero intensity and never added or removed: a light
+  // appearing at run time changes the light count every material's shader was compiled with,
+  // which recompiles every program in the scene in one frame.
+  //
+  // A light's layers are only tested against the camera in three, never per object, so a
+  // light cannot be kept off one object by putting it on a layer. What keeps these off the
+  // truck is geometry: the cone opens forward from the bumper, so nothing of the truck is
+  // inside it. (Measured: the lamps lit nothing at all while they were on their own layer.)
+  const HL = {
+    halfAngle: 0.36,          // wider than the interface's 0.2967: a lit pool that only
+                              // covers half the road has a traceable edge, a wide dim one does not
+    throwM: 130,              // how far down the road we light it
+    intensity: 1500,          // our road light, not the lamp's 26
+    decay: 1.0,
+    lamp: { x: 1.06, y: 0.83, z: 2.45 },   // from our own bumper at 2.55 and half width 1.28
+  };
+
+  // The cookie: what the light actually paints on the road. A plain spotlight paints an
+  // ellipse with a hard edge, which reads as a decal lying on the asphalt. This is soft at
+  // the rim, brightest toward the bottom of the cone (the ground just ahead of the bumper)
+  // and streaked, so it breaks up on the surface instead of lying flat on it.
+  function makeBeamCookie() {
+    const S = 128;
+    const cv = document.createElement('canvas');
+    cv.width = S; cv.height = S;
+    const c = cv.getContext('2d');
+    const img = c.createImageData(S, S);
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const u = ((x + 0.5) / S) * 2 - 1, v = ((y + 0.5) / S) * 2 - 1;
+        // v runs from the bumper (v = -1) up the road to the aim point (v = 0). The profile
+        // is what makes the pool brightest just ahead of the bumper and soft-edged at both
+        // ends, instead of an ellipse with a cut rim.
+        const w = -v;      // the ground side of the projection: +1 at the bumper, 0 at the aim
+        // No boundary anywhere: the sides fall away from the middle of the beam over most of
+        // the width, the near end ramps up over the first couple of metres, and the far end is
+        // left to the light's own distance window, which fades over tens of metres.
+        const side = Math.pow(1 - smoothstep(Math.abs(u), 0.05, 1.0), 1.35);
+        const along = smoothstep(w, -1.0, -0.88);
+        const fall = clamp(1.0 - 0.62 * smoothstep(w, -0.95, 0.0), 0.38, 1.0);
+        const streak = 0.82 + 0.18 * Math.sin(u * 8.0 + v * 2.4) * Math.cos(v * 6.0 - u * 1.7);
+        const grain = 0.88 + 0.12 * hash2(x * 1.7, y * 2.3);
+        const a = clamp(side * along * fall * streak * grain, 0, 1);
+        const i = (y * S + x) * 4;
+        const g = Math.round(a * 255);
+        img.data[i] = g; img.data[i + 1] = g; img.data[i + 2] = g; img.data[i + 3] = 255;
+      }
+    }
+    c.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.NoColorSpace;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    return t;
+  }
+  const beamCookie = makeBeamCookie();
+
+  const hlL = new THREE.SpotLight(0xfff0d4, 0, HL.throwM, HL.halfAngle, 0.92, HL.decay);
+  const hlR = new THREE.SpotLight(0xfff0d4, 0, HL.throwM, HL.halfAngle, 0.92, HL.decay);
+  for (const sp of [hlL, hlR]) {
+    sp.castShadow = false;                 // two more shadow maps is the one cost we cannot take
+    sp.map = beamCookie;
+    scene.add(sp, sp.target);
+  }
+
+  // A shell cone was built here first and taken out: at this exposure its silhouette reads as
+  // a grey wedge hanging in the air, which is the tell the brief warned about. The beam body
+  // comes from the pool the cookie paints on the road instead, which is what the driver sees
+  // anyway, and it costs no draw calls at all.
+
+
+  // ---- the preset blend --------------------------------------------------
+  const FADE_M = 70;               // metres of travel the sky takes to cross over
+  const FADE_S = 0.6;              // ...or seconds, when a control asks for it
+  const cA = new THREE.Color(), cB = new THREE.Color(), cOut = new THREE.Color();
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  let fromI = 1, toI = 1, mix = 1;
+  let fadeMode = 0;                // 0 settled, 1 timed (a control), 2 distance
+  let fadeT0 = 0, boundaryM = 0, shadowFor = -1, holdStep = -1;
+  let nightW = 0;
+  let daylightNow = 1;      // 0 night, 1 midday, perceptual: read off the baked sky
+  let reflectorMat = null;         // set by the furniture block below
+  const reflDay = new THREE.Color(0x3a0a04), reflNight = new THREE.Color(0xff3c18);
+
+  const applyShadow = (pr) => {
+    sun.shadow.bias = pr.shadowBias;
+    sun.shadow.normalBias = pr.normalBias;
+    const o = pr.ortho;
+    if (sc.right !== o) {
+      sc.left = -o; sc.right = o; sc.top = o; sc.bottom = -o;
+      sc.updateProjectionMatrix();
+    }
+    if (sun.shadow.map) sun.shadow.needsUpdate = true;
+  };
+
+  function applyBlend(m) {
+    const a = TIME_PRESETS[fromI], b = TIME_PRESETS[toI];
+    const t = smoothstep(m, 0, 1);
+    const u = skyMat.uniforms;
+    u.skyMap.value = skyTexes[fromI];
+    u.skyMap2.value = skyTexes[toI];
+    u.mixF.value = t;
+    // haze, fog and the sky's own horizon are one value by design: swap them together or
+    // the horizon seams
+    cOut.set(a.haze).lerp(cB.set(b.haze), t);
+    scene.fog.color.copy(cOut);
+    u.hazeCol.value.copy(cOut);
+    scene.fog.density = lerp(a.fogD, b.fogD, t);
+    // light
+    sun.color.copy(cA.set(a.sunCol).lerp(cB.set(b.sunCol), t));
+    sun.intensity = lerp(a.sunI, b.sunI, t);
+    sunDir.set(Math.cos(lerp(a.sunEl, b.sunEl, t)) * Math.cos(lerp(a.sunAz, b.sunAz, t)),
+               Math.sin(lerp(a.sunEl, b.sunEl, t)),
+               Math.cos(lerp(a.sunEl, b.sunEl, t)) * Math.sin(lerp(a.sunAz, b.sunAz, t))).normalize();
+    hemi.color.copy(cA.set(a.hemiSky).lerp(cB.set(b.hemiSky), t));
+    hemi.groundColor.copy(cA.set(a.hemiGround).lerp(cB.set(b.hemiGround), t));
+    hemi.intensity = lerp(a.hemiI, b.hemiI, t);
+    scene.environmentIntensity = lerp(a.envI, b.envI, t);
+    renderer.toneMappingExposure = lerp(a.exposure, b.exposure, t);
+    // disc and halo
+    u.discCol.value.setRGB(lerp(a.disc[0], b.disc[0], t), lerp(a.disc[1], b.disc[1], t), lerp(a.disc[2], b.disc[2], t));
+    u.haloCol.value.setRGB(lerp(a.halo[0], b.halo[0], t), lerp(a.halo[1], b.halo[1], t), lerp(a.halo[2], b.halo[2], t));
+    u.washCol.value.setRGB(lerp(a.wash[0], b.wash[0], t), lerp(a.wash[1], b.wash[1], t), lerp(a.wash[2], b.wash[2], t));
+    u.discGain.value = lerp(a.discGain, b.discGain, t);
+    u.haloGain.value = lerp(a.haloGain, b.haloGain, t);
+    u.washGain.value = lerp(a.washGain, b.washGain, t);
+    nightW = lerp(a.night, b.night, t);
+    // the canvas is a proxy for the rendered sky; this exponent brings it onto the ratio
+    // measured off the rendered frames, refitted after the clouds changed: dusk 0.434 of
+    // noon, dawn 0.73, night 0.013. His dusk frame is 0.44 of noon, which is the number the
+    // cabin lights are matched to.
+    daylightNow = clamp(Math.pow(clamp(lerp(skyLuma[fromI], skyLuma[toI], t) / NOON_LUMA, 0, 1), 1.07), 0, 1);
+    // the two expensive swaps happen at the midpoint, where the light change covers them
+    const at = t >= 0.5 ? toI : fromI;
+    if (scene.environment !== envTexes[at]) scene.environment = envTexes[at];
+    if (shadowFor !== at) { applyShadow(TIME_PRESETS[at]); shadowFor = at; }
+  }
+
+  function beginFade(i, mode) {
+    if (i === toI && mix < 1) return;
+    if (i === toI && mix >= 1) return;
+    fromI = mix >= 0.5 ? toI : fromI;
+    if (mix >= 0.5) mix = 0;
+    toI = i;
+    fadeMode = mode;
+    fadeT0 = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    if (mode === 2) mix = 0;
+    applyBlend(mix);
+  }
+
+  // the route's length is not known until the road exists further down this function, so
+  // the step is read through a function rather than captured here
+  const stepMNow = () => (centre[centre.length - 1].dist || ROAD_LEN) / (TIME_PRESETS.length - 1);
+  let startIndex = 1;              // noon at 0 m: the opening frame is unchanged
+  let travelled = 0, lastAlong = 0;   // distance driven, carried across laps
+
+  const timeOfDay = {
+    presets: TIME_PRESETS.map((x) => x.id),
+    get stepM() { return stepMNow(); },
+    get index() { return toI; },
+    get settled() { return mix >= 1; },
+    get mix() { return mix; },
+    get night() { return nightW; },
+    get startIndex() { return startIndex; },
+    get travelled() { return travelled; },
+    set startIndex(v) { startIndex = clamp(Math.round(v), 0, TIME_PRESETS.length - 1); travelled = 0; },
+    // the preset the cycle is on after this many metres, without touching the state: the
+    // audit drives a whole lap through this to prove the day comes round
+    indexAt(metres) { return (((startIndex + Math.floor(metres / stepMNow())) % TIME_PRESETS.length) + TIME_PRESETS.length) % TIME_PRESETS.length; },
+    // a control: fade over FADE_S seconds, or snap
+    set(i, opts) {
+      const k = typeof i === 'string' ? PRESET_INDEX[i] : i;
+      if (!(k >= 0 && k < TIME_PRESETS.length)) return;
+      holdStep = Math.floor(travelled / stepMNow());
+      if (opts && opts.instant) {
+        fromI = toI = k; mix = 1; fadeMode = 0; shadowFor = -1; applyBlend(1);
+      } else beginFade(k, 1);
+    },
+    // the road drives it: the preset steps with trip progress, not on a timer
+    updateAlong(along) {
+      if (!isFinite(along)) return;
+      const st = stepMNow();
+      const N = TIME_PRESETS.length;
+      const routeLen = st * (N - 1);
+      // distance travelled, accumulated across laps: a new lap carries the day forward
+      // instead of snapping it back, so the presets keep coming round - noon, dusk, night,
+      // dawn, noon - and none of them can become a place the day gets stuck.
+      let delta = along - lastAlong;
+      if (delta < -200) delta = Math.max(0, routeLen - lastAlong) + along;   // a new lap
+      if (delta > 0) travelled += delta;
+      lastAlong = along;
+      const stepIdx = Math.floor(travelled / st);
+      const k = ((startIndex + stepIdx) % N + N) % N;
+      // a preset picked by hand holds until the road crosses into the next step, otherwise
+      // the distance rule would take it back the same frame and the control would do nothing
+      if (holdStep === stepIdx) {
+        if (fadeMode === 2) fadeMode = 0;
+      } else {
+        holdStep = -1;
+        if (k !== toI) {
+          boundaryM = (k - startIndex) * st;
+          beginFade(k, 2);
+        }
+      }
+      if (fadeMode === 2) {
+        mix = clamp((travelled - boundaryM) / FADE_M, 0, 1);
+        if (mix >= 1) fadeMode = 0;
+        applyBlend(mix);
+      }
+    },
+    reset() { travelled = 0; lastAlong = 0; fromI = toI = startIndex; mix = 1; fadeMode = 0; shadowFor = -1; applyBlend(1); },
+  };
+  applyBlend(1);
+  step();
   step();
 
   // ---- ground: non-uniform grid, dense along the road ---------------------
@@ -1408,6 +1807,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     const reflGeo = new THREE.BoxGeometry(0.13, 0.15, 0.13);
     reflGeo.translate(0, 0.86, 0);
     const reflMat = new THREE.MeshStandardMaterial({ color: 0xc0331f, roughness: 0.45, emissive: 0x3a0a04 });
+    reflectorMat = reflMat;      // the night preset raises these so they read from the cab
     const posts = new THREE.InstancedMesh(postGeo, postMat, plan.posts.length);
     const refl = new THREE.InstancedMesh(reflGeo, reflMat, plan.posts.length);
     posts.castShadow = true;
@@ -1480,6 +1880,10 @@ export async function buildWorld(scene, renderer, onProgress) {
     const postGeo = new THREE.BoxGeometry(0.1, 0.85, 0.14);
     postGeo.translate(0, 0.42, 0);
     const gpMat = new THREE.MeshStandardMaterial({ color: 0x8f9496, roughness: 0.65, metalness: 0.5 });
+    // a reflector face on every post, on the road side: two triangles each, and it is how the
+    // edge of the road is read in the dark. Same material as the delineators, so it glows with
+    // the night preset.
+    const railReflGeo = new THREE.PlaneGeometry(0.15, 0.11);
 
     // the runs come from the plan: the drop-side runs the references show, with every end
     // snapped clear of a bend, and any tight bend that had no rail given one
@@ -1506,6 +1910,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     const total = segs.length;
     const rails = new THREE.InstancedMesh(railGeo, railMat, total);
     const gposts = new THREE.InstancedMesh(postGeo, gpMat, total);
+    const rrefl = new THREE.InstancedMesh(railReflGeo, reflectorMat, total);
     rails.receiveShadow = true;
     let i = 0;
     for (const g of segs) {
@@ -1516,12 +1921,20 @@ export async function buildWorld(scene, renderer, onProgress) {
       rails.setMatrixAt(i, m4);
       m4.compose(v3.set(g.mx, yj, g.mz), q4, s3.set(1, 1, 1));
       gposts.setMatrixAt(i, m4);
+      // the plate sits on the road side of the post, facing the traffic
+      const ix = g.nx, iz = g.nz;   // this normal already points at the road
+      q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(ix, iz));
+      // on the face of the beam, not the post: a plate behind the W-beam is a plate the
+      // driver never sees, which is what the first attempt did
+      m4.compose(v3.set(g.mx + ix * 0.07, gy + 0.70, g.mz + iz * 0.07), q4, s3.set(1, 1, 1));
+      rrefl.setMatrixAt(i, m4);
       i++;
     }
-    rails.count = i; gposts.count = i;
+    rails.count = i; gposts.count = i; rrefl.count = i;
     rails.instanceMatrix.needsUpdate = true;
     gposts.instanceMatrix.needsUpdate = true;
-    group.add(rails, gposts);
+    rrefl.instanceMatrix.needsUpdate = true;
+    group.add(rails, gposts, rrefl);
   }
 
   // ---- guardrail on the track's curves ------------------------------------
@@ -1556,6 +1969,9 @@ export async function buildWorld(scene, renderer, onProgress) {
     const total = segs.length;
     const rails = new THREE.InstancedMesh(railGeo, railMat, total);
     const gposts = new THREE.InstancedMesh(postGeo, gpMat, total);
+    // the same reflector plate as the desert road: a route with them and a route without is a
+    // bug waiting to be reported
+    const trefl = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.15, 0.11), reflectorMat, total);
     rails.receiveShadow = true;
     const m4t = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     const sc1 = new THREE.Vector3(1, 1, 1), vp = new THREE.Vector3();
@@ -1568,10 +1984,15 @@ export async function buildWorld(scene, renderer, onProgress) {
       rails.setMatrixAt(i, m4t);
       m4t.compose(vp, q, sc1);
       gposts.setMatrixAt(i, m4t);
+      q.setFromAxisAngle(up, Math.atan2(g.nx, g.nz));
+      vp.set(g.mx + g.nx * 0.07, 0.70, g.mz + g.nz * 0.07);
+      m4t.compose(vp, q, sc1);
+      trefl.setMatrixAt(i, m4t);
     }
     rails.instanceMatrix.needsUpdate = true;
     gposts.instanceMatrix.needsUpdate = true;
-    group.add(rails, gposts);
+    trefl.instanceMatrix.needsUpdate = true;
+    group.add(rails, gposts, trefl);
 
     // ---- brake zone marker ------------------------------------------------
     // Built as explicit quads from the centre line, not as a rotated PlaneGeometry: the plane
@@ -1888,6 +2309,67 @@ export async function buildWorld(scene, renderer, onProgress) {
     group.add(decals);
   }
 
+  // ---- headlights: where they are, and what they paint -------------------
+  const UP = new THREE.Vector3(0, 1, 0);
+  const hlDir = new THREE.Vector3(0, 0, 1), hlPrev = new THREE.Vector3(), hlTmp = new THREE.Vector3();
+  const hlLeft = new THREE.Vector3(), hlRight = new THREE.Vector3(), hlAxis = new THREE.Vector3();
+  const hlAim = new THREE.Vector3();
+  let hlFromTruck = false, hlNoseClamped = 0;
+
+  // truck-local metres to world: the same convention truck.js uses, forward = (sin yaw,
+  // 0, cos yaw), right = (cos yaw, 0, -sin yaw)
+  function readHeadlights(truckPos) {
+    const tk = (typeof window !== 'undefined') ? window.__truck : null;
+    const h = tk && tk.headlights;
+    const yaw = (tk && typeof tk.yaw === 'number') ? tk.yaw : 0;
+    if (h && h.dir && h.left && h.right) {
+      hlFromTruck = true;
+      const get = (v, i, k) => (v[i] !== undefined ? v[i] : v[k]);
+      // Our own nose, not theirs. The interface's positions come off a cab that runs to
+      // z 10.13; our front bumper is at 2.55 (TRACTOR_FRONT in truck.js) and our body half
+      // width is 1.28, so the lamps go 0.10 m behind the bumper face and 0.22 m inboard of
+      // the flank: +-1.06, 0.83, 2.45. Direction, angle and range are still theirs.
+      const raw = get(h.left, 2, 'z');
+      if (Math.abs(raw - HL.lamp.z) > 0.5) hlNoseClamped = raw;
+      const put = (out, sx) => {
+        out.set(sx * HL.lamp.x, HL.lamp.y, HL.lamp.z).applyAxisAngle(UP, yaw).add(truckPos);
+        return out;
+      };
+      put(hlLeft, -1); put(hlRight, 1);
+      hlDir.set(get(h.dir, 0, 'x'), get(h.dir, 1, 'y'), get(h.dir, 2, 'z')).applyAxisAngle(UP, yaw).normalize();
+      return h;
+    }
+    hlFromTruck = false;
+    hlTmp.copy(truckPos).sub(hlPrev); hlTmp.y = 0;
+    if (hlTmp.lengthSq() > 1e-5) hlDir.copy(hlTmp).normalize();
+    hlPrev.copy(truckPos);
+    hlAxis.set(hlDir.z, 0, -hlDir.x).normalize();
+    hlLeft.copy(truckPos).addScaledVector(hlAxis, -1.06); hlLeft.y = truckPos.y + 0.83;
+    hlRight.copy(truckPos).addScaledVector(hlAxis, 1.06); hlRight.y = truckPos.y + 0.83;
+    return null;
+  }
+
+  function updateHeadlights(truckPos) {
+    const h = readHeadlights(truckPos);
+    const half = (h && h.angle) || HL.halfAngle;
+    const lampRange = (h && h.range) || 48;
+    const gain = nightW * HL.intensity;
+    hlL.intensity = gain; hlR.intensity = gain;
+    hlL.angle = hlR.angle = half;
+    // aim down the road, not at the sky: the axis drops so the lit pool runs from the bumper
+    // out to the end of the throw instead of pointing level and lighting nothing
+    hlAim.copy(truckPos).addScaledVector(hlDir, HL.throwM * 0.75);
+    hlAim.y = truckPos.y + 0.05;
+    for (let i = 0; i < 2; i++) {
+      const sp = i ? hlR : hlL, pos = i ? hlRight : hlLeft;
+      sp.position.copy(pos);
+      sp.target.position.copy(hlAim);
+      sp.target.updateMatrixWorld();
+      sp.distance = Math.max(HL.throwM, lampRange);
+    }
+    if (reflectorMat) reflectorMat.emissive.copy(reflDay).lerp(reflNight, nightW);
+  }
+
   // measurement hook for QA: base-geometry triangles per mesh, shadow casters, world total.
   // call window.__worldStats() in the page console; __worldGroup is the group itself.
   if (typeof window !== 'undefined') {
@@ -1900,6 +2382,20 @@ export async function buildWorld(scene, renderer, onProgress) {
     window.__furnitureCentre = (route) => (route === 'track' ? trackCentreline(10) : pathCentreline(10));
     window.__furniturePlan = (route) => furniturePlan(window.__furnitureCentre(route));
     window.__furniturePlanHere = () => plan;
+    window.__timeOfDay = () => ({ presets: timeOfDay.presets, index: toI, mix, nightW,
+      stepM: stepMNow(), startIndex, travelled, fadeMode, sunElevation: daylightNow,
+      headlights: hlFromTruck ? 'truck' : 'stand-in' });
+    window.__setTimePreset = (i, instant) => timeOfDay.set(i, { instant: !!instant });
+    window.__timeOfDayApi = timeOfDay;
+    window.__hlIntensity = (v) => { HL.intensity = v; };      // QA: 0 measures night with no lamps
+    window.__lightStats = () => ({
+      sunI: sun.intensity, sunCol: '#' + sun.color.getHexString(),
+      sunEl: Math.asin(clamp(sunDir.y, -1, 1)), fog: '#' + scene.fog.color.getHexString(),
+      fogD: scene.fog.density, hemiI: hemi.intensity, exposure: renderer.toneMappingExposure,
+      envIsTarget: scene.environment === envTexes[toI], nightW,
+      headlights: [hlL.intensity, hlR.intensity], hlNoseClamped,
+      sunElevation: daylightNow, skyLuma: skyLuma.slice(),
+    });
     window.__worldStats = () => {
       const rows = []; let total = 0, casters = 0;
       group.traverse((o) => {
@@ -1921,7 +2417,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   }
 
 
-  return {
+  const api = {
     sun, sunDir, horizon: HAZE,
     road: { segments: ROAD_SEGMENTS, width: roadWidth, centre },
     furniture: plan,
@@ -1929,12 +2425,37 @@ export async function buildWorld(scene, renderer, onProgress) {
     centreQuery,
     marks: wheelMarks,
     update(truckPos, camPos) {
-      sunWorld.copy(truckPos).addScaledVector(sunDir, 130);
+      // progress along the route, derived here so the integrator keeps calling the update it
+      // already calls; a control can also drive it through timeOfDay.set()
+      const q = centreQuery(truckPos.x, truckPos.z);
+      if (q && isFinite(q.dist)) timeOfDay.updateAlong(q.dist);
+      if (fadeMode === 1) {
+        const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+        mix = clamp((now - fadeT0) / FADE_S, 0, 1);
+        if (mix >= 1) fadeMode = 0;
+        applyBlend(mix);
+      }
+      sunWorld.copy(truckPos).addScaledVector(sunDir, 140);
       sun.position.copy(sunWorld);
       sun.target.position.copy(truckPos);
       sun.target.updateMatrixWorld();
       if (camPos) skyDome.position.copy(camPos);
+      updateHeadlights(truckPos);
     },
-    dispose() { pmrem.dispose(); skyTex.dispose(); envTex.dispose(); ground.geometry.dispose(); },
+    timeOfDay,
+    // 0 is night, 1 is midday, and dusk falls where the picture says it does. Not the
+    // sun's own angle: a low sun still lights a desert hard, and the eye reads his dusk
+    // frames as roughly a third of noon, not as a tenth. The interior lights want that.
+    get sunElevation() { return daylightNow; },
+    get daylight() { return daylightNow; },
+    lights: { sun, hemi },
+    dispose() {
+      pmrem.dispose();
+      for (const t of skyTexes) t.dispose();
+      for (const t of envTexes) t.dispose();
+      ground.geometry.dispose();
+    },
   };
+  if (typeof window !== 'undefined') window.__world = api;
+  return api;
 }

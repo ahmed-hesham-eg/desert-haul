@@ -5,6 +5,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { buildCab, gaugeFaceTexture, centreDisplay } from './interior.js';
 import { installWheelSpin } from './wheel.js';
 import { splitWheelSpin } from './wheelsplit.js';
+import { installLamps } from './lamps.js';
 import { Drivetrain, GEARBOX, ENGINE, ENGINES, DEFAULT_ENGINE, VEHICLE } from './driveline.js';
 import { OFFROAD_X } from './road.js';
 
@@ -762,16 +763,16 @@ export class Truck {
       holder.rotation.y = fit.ry;
       // the cab has to read as a lit cabin, not a hole: a soft fill at the driver's
       // shoulder plus a dimmer one over the cluster
-      const cabFill = new THREE.PointLight(0xfff0dc, 0.70, 3.2, 2);
+      const cabFill = new THREE.PointLight(0xfff0dc, 1.75, 3.2, 2);
       cabFill.position.set(0.30, 1.55, 6.35);
       holder.add(cabFill);
       // the pillar's inner face points inboard and rearward and catches no direct sun,
       // so no fill light can lift it: it needs something to reflect. A hemisphere
       // light (sky above, warm ground below) does that for the whole interior at
       // zero per-frame cost - one light, no shadow, no texture work.
-      const cabEnv = new THREE.HemisphereLight(0xdfe9f5, 0x6b563c, 0.85);
+      const cabEnv = new THREE.HemisphereLight(0xdfe9f5, 0x6b563c, 2.10);
       holder.add(cabEnv);
-      const dashFill = new THREE.PointLight(0xffe9cc, 0.95, 1.9, 2);
+      const dashFill = new THREE.PointLight(0xffe9cc, 2.40, 1.9, 2);
       dashFill.position.set(0.48, 1.28, 7.05);
       holder.add(dashFill);
       const fullBody = !!(typeof window !== 'undefined' && window.__CAB_FULL);
@@ -879,10 +880,10 @@ export class Truck {
       addPart(matDark, 0.26, 0.05, 1.92, 0.97, 1.93, 1.80);      // sill, driver's side
       addPart(matDark, 0.26, 0.05, 1.92, -0.97, 1.93, 1.80);     // sill, passenger side
       addPart(matDark, 0.11, 1.60, 0.11, -1.16, 1.90, 0.80);
-      const cabLight = new THREE.PointLight(0xffe6c8, 0.16, 4.0, 2);
+      const cabLight = new THREE.PointLight(0xffe6c8, 0.40, 4.0, 2);
       cabLight.position.set(0.30, 1.05, 0.10);
       holder.add(cabLight);
-      const cabLight2 = new THREE.PointLight(0xffd7b0, 0.18, 3.6, 2);
+      const cabLight2 = new THREE.PointLight(0xffd7b0, 0.45, 3.6, 2);
       cabLight2.position.set(0.49, 1.05, 0.55);
       holder.add(cabLight2);
       }
@@ -989,7 +990,7 @@ export class Truck {
             // colour 0.055 is the measured one: swept in place, it puts the ring at 0.94 of the
             // dash (0.02 -> 0.51, 0.035 -> 0.71, 0.05 -> 0.89, 0.07 -> 1.11, 0.09 -> 1.31)
             const rimMat = new THREE.MeshStandardMaterial({ color: 0x0e0e0e, roughness: 0.50, metalness: 0.08 });
-            rimMat.color.setScalar(0.033);
+            rimMat.color.setScalar(0.041);
             const rim = new THREE.Mesh(new THREE.TorusGeometry(r, Math.max(r * 0.11, 0.010), 12, 48), rimMat);
             rim.name = 'steeringRim';
             rim.position.copy(cRing);
@@ -1009,10 +1010,15 @@ export class Truck {
               // hide the model's face; the column stays
               rimNode.traverse((o) => { if (o.isMesh && o !== rim && /Object_18|Object_6/.test(o.name || '')) o.visible = false; });
               const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0e0e0e, roughness: 0.62, metalness: 0.06 });
-              wheelMat.color.setScalar(0.033);
+              wheelMat.color.setScalar(0.041);
               // hub: 0.15 of the wheel's diameter
               const hub = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.12, R * 0.12, R * 0.22, 24), wheelMat);
               hub.name = 'wheelHub';
+              // the hub is a flat disc facing the driver and catches far more of the fill than the
+              // torus does: at the rim's own albedo it rendered 52.5 against the rim's 32, where his
+              // are 35.4 and 33.8. Its own material, a third darker, keeps them one value.
+              hub.material = wheelMat.clone();
+              hub.material.color.setScalar(0.032);
               hub.rotation.x = Math.PI / 2;
               hub.position.copy(cLocal);
               rimNode.add(hub);
@@ -1086,7 +1092,7 @@ export class Truck {
                 const rw = rim.getWorldPosition(new THREE.Vector3());
                 const lp = rw.clone().add(new THREE.Vector3(-0.30, 0.03, -0.16));
                 trim.worldToLocal(lp);
-                const wheelLight = new THREE.PointLight(0xffe9cc, 0.36, 1.7, 2);
+                const wheelLight = new THREE.PointLight(0xffe9cc, 0.90, 1.7, 2);
                 wheelLight.name = 'wheelLight';
                 wheelLight.position.copy(lp);
                 trim.add(wheelLight);
@@ -1401,6 +1407,9 @@ export class Truck {
     this.eyeTarget.position.set(eyeFit.tx - eyeFit.x, eyeFit.ty - eyeFit.y, eyeFit.tz - eyeFit.z);
     this.eyeRig.add(this.eyeTarget);
 
+    // lamps: geometry and emissive panels only - the world lane owns every light in the scene
+    this.lamps = installLamps(model, this.trailerWrap);
+    this.headlights = this.lamps.headlights;
     this.root.add(this.model);
     this.root.add(contactShadow());
     this.root.position.copy(this.pos);
@@ -1639,12 +1648,12 @@ export class Truck {
     const w = (typeof window !== 'undefined' && window.__world) || null;
     let v;
     if (w && typeof w.sunElevation === 'number') v = w.sunElevation;
-    else if (w && w.sunDir) { const y = w.sunDir.y; v = y >= 0 ? 0.451 + (y / 0.444) * (1 - 0.451) : 0.451 + (y / 0.10) * (0 - 0.451); }
+    else if (w && w.sunDir) { const y = w.sunDir.y; v = y >= 0 ? 0.434 + (y / 0.444) * (1 - 0.434) : 0.434 + (y / 0.10) * (0 - 0.434); }
     else v = 1;
     v = Math.max(0, Math.min(1, v));
-    const DUSK = 0.30, DAY = 0.50, NIGHT = 0.12;
-    const s = v <= 0.451 ? NIGHT + (DUSK - NIGHT) * (v / 0.451)
-                         : DUSK + (DAY - DUSK) * ((v - 0.451) / (1 - 0.451));
+    const DUSK = 1.30, DAY = 1.75, NIGHT = 0.20;
+    const s = v <= 0.434 ? NIGHT + (DUSK - NIGHT) * (v / 0.434)
+                         : DUSK + (DAY - DUSK) * ((v - 0.434) / (1 - 0.434));
     if (this.cab && this.cab.fills) for (const q of this.cab.fills) q.l.intensity = q.base * s;
     if (this.cab && this.cab.envMats) for (const q of this.cab.envMats) q.m.envMapIntensity = q.base * s;
     if (this.cab) this.cab.daylight = s;
@@ -1764,6 +1773,7 @@ export class Truck {
   step(h, input) {
     const throttle = input.throttle;
     const brake = input.brake;
+    if (this.lamps) this.lamps.setBrake(!!(input && input.brake > 0.05));
     const dir = input.dir === undefined ? 1 : input.dir;
 
     // --- driveline: documented Scania DC13 440 / GRS905 / 2.71, 40 t ---
