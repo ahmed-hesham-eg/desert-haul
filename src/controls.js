@@ -47,7 +47,10 @@ export function createInput(root) {
   const CTRL = { mode: 'wheel', sens: 1 };
   try {
     const saved = JSON.parse(localStorage.getItem('dh.ctrl') || '{}');
-    if (saved.mode === 'wheel' || saved.mode === 'buttons' || saved.mode === 'tilt') CTRL.mode = saved.mode;
+    // tilt is in the panel but motion access is not implemented, so a saved 'tilt' would start
+    // the next launch with no steering at all and the only way back through settings. A mode
+    // that cannot work is never restored.
+    if (saved.mode === 'wheel' || saved.mode === 'buttons') CTRL.mode = saved.mode;
     if (typeof saved.sens === 'number') CTRL.sens = Math.min(1.5, Math.max(0.4, saved.sens));
   } catch (_) {}
   let steerAngle = 0;                       // the ONE number: what the rim, the 3D wheel and the road wheels read
@@ -245,6 +248,9 @@ export function createInput(root) {
     return state;
   };
   state.setCtrl = (patch) => {
+    // a mode that cannot work is refused rather than stored: the panel keeps showing the mode
+    // actually in force, and nothing that would disable the controls reaches localStorage
+    if (patch.mode === 'tilt') { state.tiltRefused = true; return CTRL; }
     if (patch.mode) CTRL.mode = patch.mode;
     if (typeof patch.sens === 'number') CTRL.sens = Math.min(1.5, Math.max(0.4, patch.sens));
     try { localStorage.setItem('dh.ctrl', JSON.stringify(CTRL)); } catch (_) {}

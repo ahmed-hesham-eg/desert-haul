@@ -536,9 +536,15 @@ try {
     const b = e.target.closest('button');
     if (!b) return;
     const mode = b.dataset.mode;
-    input.setCtrl({ mode });
-    mark(mode);
-    if (note) note.style.display = mode === 'tilt' ? 'block' : 'none';
+    const applied = input.setCtrl({ mode });
+    // mark what is actually in force, not what was tapped: tilt is refused, so the panel must
+    // keep showing Wheel rather than claiming a mode that is not running
+    const real = (applied && applied.mode) || 'wheel';
+    mark(real);
+    if (note) {
+      note.style.display = mode === 'tilt' ? 'block' : 'none';
+      if (mode === 'tilt') note.textContent = 'Tilt: not available yet on this build - steering stays on the wheel.';
+    }
   });
   const sl = $('ctrlSens');
   if (sl) {
