@@ -187,6 +187,21 @@
   -webkit-tap-highlight-color: transparent;
   transition: background .12s ease, border-color .12s ease, color .12s ease;
 }
+#gearnote {
+  position: absolute;
+  right: calc(18px + env(safe-area-inset-right));
+  top: calc(42.8vh + env(safe-area-inset-top) + clamp(140px, 34vh, 160px));
+  padding: 4px 7px;
+  border-radius: 4px;
+  background: rgba(180, 40, 30, .82);
+  color: #fff;
+  font-family: var(--dh-font);
+  font-size: clamp(9px, 2.3vh, 12px);
+  font-weight: 700;
+  letter-spacing: .06em;
+  pointer-events: none;
+}
+#gearnote[hidden] { display: none; }
 #hitch b { font-size: clamp(13px, 3.2vh, 16px); font-weight: 700; font-style: italic; letter-spacing: .04em; }
 #hitch em { font-size: clamp(6px, 1.5vh, 8px); font-style: normal; letter-spacing: .14em; opacity: .6; }
 #hitch.on { background: #fff; border-color: #fff; color: #14100f; box-shadow: 0 0 14px rgba(255, 255, 255, .35); }

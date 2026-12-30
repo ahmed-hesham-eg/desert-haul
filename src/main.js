@@ -458,6 +458,11 @@ function frame(now) {
     if (hud.gearD) hud.gearD.textContent = gearLabel(truck.gear, input.dir);
     // the strip polls the lever button every 120 ms, so a gear change could show D5 on the
     // lever and D3 in the strip for one tick. Write both here, in the same frame.
+    const gearNote = document.getElementById('gearnote');
+    if (gearNote) {
+      const refused = truck.dl && truck.dl.refuse === 'reverse';
+      if (refused) { gearNote.hidden = false; clearTimeout(gearNote.__t); gearNote.__t = setTimeout(() => { gearNote.hidden = true; if (truck.dl) truck.dl.refuse = null; }, 1600); }
+    }
     const stripGear = document.getElementById('dhStripGear');
     if (stripGear && hud.gearD) stripGear.textContent = hud.gearD.textContent;
     hitchLabel();
