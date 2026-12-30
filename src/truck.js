@@ -1154,7 +1154,7 @@ export class Truck {
     if (!part) return false;
     this.engineId = id;
     this.dl.engine = part;
-    if (Math.abs(this.speed) < 0.5) { this.dl.gear = this.dl.pickStartGear(); }
+    if (Math.abs(this.speed) < 0.5) { this.dl.startGear = this.dl.pickStartGear(); this.dl.gear = this.dl.startGear; }
     else this.gearRepick = true;
     this.tractionMax = 0;
     return true;
@@ -1214,7 +1214,13 @@ export class Truck {
     // moment it is below walking pace - otherwise a bobtail keeps the loaded truck's 2L and
     // pays about a second to 60 for it.
     this.gearRepick = true;
-    if (Math.abs(this.speed) < 0.5) { this.dl.gear = this.dl.pickStartGear(); this.gearRepick = false; }
+    // startGear has to move with the gear. decideShift holds the box at or below startGear
+    // during take-up, and it is armed from the gear this mass actually starts in: re-pick the
+    // gear alone and the gate is left holding the PREVIOUS mass's gear, which does not stop the
+    // box rejecting its own start gear. Measured at 7,677 kg: 3L was rejected for 1H at 0.40 s,
+    // 0.4 s with no drive, 0-40 in 6.52 s and first-second acceleration 1.80 - slower off the
+    // line than the same truck at 40 t. With startGear moved too: 4.15 s and 3.14.
+    if (Math.abs(this.speed) < 0.5) { this.dl.startGear = this.dl.pickStartGear(); this.dl.gear = this.dl.startGear; this.gearRepick = false; }
     this.tractionMax = 0;                     // recomputed on the next step
     return true;
   }
