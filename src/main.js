@@ -840,10 +840,20 @@ function setCam(mode) {
   if (mode === 'chase') camera.up.set(0, 1, 0);
 }
 function applyCabVisibility() {
+  // A screen-locked quad belongs to the cockpit camera and to nothing else. The tint is sized to
+  // a box in the cockpit's own frame, so any other camera shows it as a floating grey rectangle
+  // over the world (measured on v49 in chase: 195 x 300 px over the desert). The camera switch
+  // owns its visibility here, so a camera added later cannot inherit the bug.
+  if (camera.userData.glassTint) camera.userData.glassTint.visible = camMode === 'cockpit';
   if (!truck) return;
   const inside = camMode === 'cockpit';
   const full = !!(truck.cab && truck.cab.full);
   if (truck.cab) truck.cab.group.visible = full ? true : inside;
+  // The trim we build - headliner, header band, A-pillars, rear posts - is interior geometry
+  // placed in world metres around the driver's head. It is not part of the cab's exterior shell,
+  // so from outside it sticks out of the silhouette as a black plate at the front of the cab
+  // (measured on v49 in the side view). It belongs to the cockpit view only.
+  if (truck.cab && truck.cab.trim) truck.cab.trim.visible = inside;
   // The old semi's bodywork used to be switched on here in every non-cockpit view, which
   // resurrected the blue tractor on top of the Scania the moment the camera changed. It is
   // now removed from the scene graph at load, so there is nothing to switch on. The only

@@ -168,7 +168,10 @@ function makeSkyTexture(env) {
     c.fillRect(0, horizonY, W, H - horizonY);
   }
 
-  const blob = (x, y, rx, ry, alpha, rgb) => {
+  // Draw every blob three times, at x-W, x and x+W. The texture wraps at u=0/1, so a blob that
+  // reaches the canvas edge is cut there and the sky shows a vertical seam at due east (measured
+  // on v49: a lighter band about 50 px wide from the top of the frame down to the horizon).
+  const blobAt = (x, y, rx, ry, alpha, rgb) => {
     const rg = c.createRadialGradient(x, y, 0, x, y, 1);
     rg.addColorStop(0, 'rgba(' + rgb + ',' + alpha.toFixed(3) + ')');
     rg.addColorStop(0.5, 'rgba(' + rgb + ',' + (alpha * 0.6).toFixed(3) + ')');
@@ -182,6 +185,11 @@ function makeSkyTexture(env) {
     c.arc(x, y, 1, 0, 6.2832);
     c.fill();
     c.restore();
+  };
+  const blob = (x, y, rx, ry, alpha, rgb) => {
+    blobAt(x, y, rx, ry, alpha, rgb);
+    if (x - rx * 1.2 < 0) blobAt(x + W, y, rx, ry, alpha, rgb);
+    if (x + rx * 1.2 > W) blobAt(x - W, y, rx, ry, alpha, rgb);
   };
 
   // high thin cloud

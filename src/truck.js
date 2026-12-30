@@ -938,7 +938,7 @@ export class Truck {
           console.log('STEERING RIM skipped: no wheel node');
         }
       }
-      cab = { group: holder, wheel: wheelNode, wheelSpin: wheelRig ? wheelRig.spin : null,
+      cab = { group: holder, wheel: wheelNode, wheelSpin: wheelRig ? wheelRig.spin : null, trim: trim,
         rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
         glb: true, full: fullBody, bbox: { size: size.toArray(), centre: centre.toArray() } };
       // live needles sitting on the painted dial faces
