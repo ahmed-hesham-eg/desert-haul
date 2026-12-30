@@ -139,6 +139,12 @@ let routeDone = false, routeT0 = 0, topKmh = 0;
 const MASS_BOBTAIL = 7677;   // kg, tractor unit only, from the reference vehicle's kerb weight
 const MASS_LOADED = 40000;
 let loadMode = 'loaded';
+// The run's clock is the simulation's, not the wall's. When a frame needs more than fifteen
+// steps the loop drops the leftover accumulator, so a slow device runs the simulation below
+// real time; a wall clock then reports the run as longer and the average speed as lower than
+// they were. This counts fixed steps, and the HUD's trip clock reads the same counter.
+let simSeconds = 0;
+window.__simSeconds = () => simSeconds;
 // portrait: the rotate hint is up, so the world must stop. It used to keep running
 // underneath - the rig went on at 112 km/h behind the overlay and arrived while nobody drove.
 let portraitPaused = false;
@@ -372,7 +378,7 @@ function frame(now) {
     if (!window.__MANUAL) {
       simAcc = Math.min(0.30, simAcc + dtRaw);
       let n = 0;
-      while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); if (window.__csvRow) window.__csvRow(); simAcc -= FIXED_DT; n++; }
+      while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); if (window.__csvRow) window.__csvRow(); simAcc -= FIXED_DT; n++; simSeconds += FIXED_DT; }
       if (n >= 15) simAcc = 0;
     }
     audio.update(truck.rpm, input.throttle * truck.shiftLoad, truck.speed, undefined, input.brake);
@@ -449,7 +455,7 @@ function frame(now) {
 //   window.__CSV.dump()   -> the CSV text, header included
 //   window.__CSV.stop()   -> stop recording, return the row count
 if (QP.get('csv')) {
-  const COLS = ['mode', 't', 'speed_kmh', 'rpm', 'gear', 'throttle', 'brake', 'steer_in', 'road_deg',
+  const COLS = ['mode', 't', 'sim_t', 'speed_kmh', 'rpm', 'gear', 'throttle', 'brake', 'steer_in', 'road_deg',
     'steer_lock_deg', 'yaw_deg', 'trailer_yaw_deg', 'hinge_deg', 'x', 'z', 'roadZ',
     'odometer', 'mu', 'offroad'];
   const rows = [];
@@ -472,6 +478,9 @@ if (QP.get('csv')) {
     rows.push({
       mode: loadMode,
       t: f((performance.now() - t0) / 1000, 3),
+      // the physics clock: `t` runs ahead of the simulation when a frame needs more than
+      // fifteen steps, because the leftover accumulator is dropped
+      sim_t: f(rows.length * FIXED_DT, 3),
       speed_kmh: f(truck.speed * 3.6, 2),
       rpm: f(truck.rpm, 0),
       gear: String(truck.gear),
@@ -535,7 +544,7 @@ document.querySelectorAll('#loadMode button').forEach((b) => b.addEventListener(
     truck.mass = loadMode === 'bobtail' ? MASS_BOBTAIL : MASS_LOADED;
     if (truck.dl) truck.dl.mass = truck.mass;
     truck.reset();                       // recomputes the traction limit for the new mass
-    routeT0 = performance.now(); window.__routeT0 = routeT0; topKmh = 0; routeDone = false;
+    routeT0 = performance.now(); window.__routeT0 = routeT0; topKmh = 0; routeDone = false; simSeconds = 0;
     document.body.classList.remove('route-done');
     const dn = $('done'); if (dn) dn.classList.remove('on');
   }
@@ -560,10 +569,12 @@ $('go').addEventListener('click', () => {
 function finishRoute() {
   routeDone = true;
   window.__ROUTE_DONE = true;
-  const secs = Math.max(1, (performance.now() - routeT0) / 1000);
+  const secs = Math.max(1, simSeconds);   // simulated seconds, not wall
   const km = (truck.odometer || 0) / 1000;
   const avg = (truck.odometer || 0) / secs * 3.6;
-  const mm = Math.floor(secs / 60), ss = Math.round(secs % 60);
+  // floor, not round: the card's formatter floors, and rounding here made the same 1.82 s
+  // read 0:02 on the panel and 0:01 on the card - the disagreement this change exists to end
+  const mm = Math.floor(secs / 60), ss = Math.floor(secs % 60);
   const fmt = (v) => (Math.round(v * 10) / 10).toFixed(1);
   const el = $('doneStats');
   if (el) {
@@ -583,7 +594,7 @@ function driveAgain() {
     camPos.set(-Math.sin(truck.yaw) * 26 + truck.pos.x, 13.5, -Math.cos(truck.yaw) * 26 + truck.pos.z);
     camLook.set(Math.sin(truck.yaw) * 14 + truck.pos.x, 5.6, Math.cos(truck.yaw) * 14 + truck.pos.z);
   }
-  routeT0 = performance.now(); topKmh = 0; window.__routeT0 = routeT0;
+  routeT0 = performance.now(); topKmh = 0; simSeconds = 0; window.__routeT0 = routeT0;
   document.body.classList.remove('route-done');
   const dn = $('done');
   if (dn) dn.classList.remove('on');
@@ -601,7 +612,7 @@ function startGame() {
     camLook.set(Math.sin(truck.yaw) * 14 + truck.pos.x, 5.6, Math.cos(truck.yaw) * 14 + truck.pos.z);
   }
   $('start').classList.remove('on');
-  routeDone = false; routeT0 = performance.now(); topKmh = 0;
+  routeDone = false; routeT0 = performance.now(); topKmh = 0; simSeconds = 0;
   window.__routeT0 = routeT0;   // the one clock the card and the panel both read
   document.body.classList.remove('route-done');
   const dn = $('done'); if (dn) dn.classList.remove('on');
