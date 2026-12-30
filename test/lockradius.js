@@ -39,7 +39,7 @@ const srv = http.createServer((q, s) => { let u = decodeURIComponent(q.url.split
       await new Promise((r) => setTimeout(r, 250));
     };
     const out = [];
-    for (const kmh of [10, 20, 30, 40]) {
+    for (const kmh of [5, 10, 20, 30]) {
       key('keyup', 'ArrowRight');
       await new Promise((r) => setTimeout(r, 900));       // wheel centres
       await settle(kmh);

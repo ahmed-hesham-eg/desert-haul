@@ -12,7 +12,10 @@ const MASS_LOADED = 40000;   // kg, 5-axle combination at the EU limit [Dir. 96/
 const MASS_EMPTY = 16000;    // kg, tractor + empty trailer
 const G = 9.81;
 const WHEEL_R = 0.52;
-const WHEELBASE = 5.45;
+// 3.70 m is the R440's own wheelbase. It used to be 5.45, which was not the truck's number:
+// it was a fudge that made the turn radius come out near the right size. With the real
+// wheelbase in place the lock angle is what sets the radius, so the lock is the real one too.
+const WHEELBASE = 3.70;
 const TRAILER_LEN = 7.4;
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
 const PUSH_GAIN = 0;                 // rad/s of yaw the trailer can pull back at full hinge
@@ -998,8 +1001,13 @@ export class Truck {
     // --- steering: deadzone, shaped curve, speed-scaled lock, capped rate ---
     const sp = Math.abs(this.speed);
     const spN = THREE.MathUtils.clamp(sp / 26, 0, 1);
-    // usable lock shrinks with speed: 42 deg of road wheel parked, 6 deg at 94 km/h
-    const lockMax = THREE.MathUtils.lerp(0.733, 0.105, Math.pow(spN, 0.6));
+    // The parked lock is the angle that gives the R440's published 7.40 m turning radius on
+    // its own 3.70 m wheelbase: atan(3.70 / 7.40) = 26.6 deg. Usable lock then shrinks with
+    // speed to 6 deg at 94 km/h. The exponent was 0.6, which collapsed the lock straight away
+    // (78% of it gone by 10 km/h); 1.6 holds the real lock at walking pace, where the 7.40 m
+    // actually lives, and only tapers once the truck is moving.
+    const LOCK_PARK = Math.atan(WHEELBASE / 7.40);      // 0.4637 rad = 26.57 deg
+    const lockMax = THREE.MathUtils.lerp(LOCK_PARK, 0.105, Math.pow(spN, 1.6));
     // input deadzone 3% of travel, then a gentle-centre curve (45% linear + 55% cubic)
     const DEAD = 0.01;
     const raw = THREE.MathUtils.clamp(input.steer || 0, -1, 1);
