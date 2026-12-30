@@ -1779,14 +1779,19 @@ export async function buildWorld(scene, renderer, onProgress) {
     // small stones along the verge
     const pebbleGeo = new THREE.IcosahedronGeometry(0.34, 0);
     const pebbleMat = new THREE.MeshStandardMaterial({ color: 0x7d6d52, roughness: 1, metalness: 0, flatShading: true });
-    const N = 520;
+    const N = 820;
     const pebbles = new THREE.InstancedMesh(pebbleGeo, pebbleMat, N);
     const tint = new THREE.Color();
     for (let i = 0; i < N; i++) {
       const side = hash(i * 2.9) > 0.5 ? 1 : -1;
-      const x = side * (ROAD_W / 2 + 0.15 + Math.pow(hash(i * 5.1), 2.6) * 22);
+      // the 0 to 6 m band beside the shoulder is the strip he sees under his own window, so
+      // the stones are biased hard toward it: most land within 4 m of the asphalt edge
+      const off = Math.pow(hash(i * 5.1), 3.4) * 14;
+      const x = side * (ROAD_W / 2 + 0.15 + off);
       const z = -60 + Math.pow(hash(i * 7.7), 1.8) * (ROAD_LEN + 120);   // the whole route, not the first 520 m
-      const s = 0.22 + Math.pow(hash(i * 9.3), 2.2) * 1.5;
+      // stones in the 0 to 6 m band are bigger as well as more common: at 0.22 to 1.5 m of
+      // scale they were invisible from the driver's height, which is where they have to read
+      const s = (0.22 + Math.pow(hash(i * 9.3), 2.2) * 1.5) * (off < 6 ? 1.8 : 1.0);
       const P = pathPlace(z, x);
       v3.set(P.x, terrainH(P.x, P.z) + s * 0.10, P.z);
       q4.setFromEuler(new THREE.Euler(hash(i * 11.1) * 0.7, hash(i * 13.9) * 6.283, hash(i * 15.7) * 0.7));
