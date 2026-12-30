@@ -162,3 +162,25 @@ Both are the same class: a number in the source that does not mean what it looks
 - Cluster placed at col 490 against the wheel opening's 491, and 4.3 points ABOVE the opening's
   centre - which is where his sits (his cluster centre 72.2 percent of frame height, his wheel
   opening centre 76.5). Dead centre puts the dials behind the hub.
+
+## Engine acceptance tests A to D, measured (31 Dec, v58)
+Harness: `test/spectrum.mjs`. It patches `AudioNode.prototype.connect` before the page's own
+scripts run, so the node that connects to `ctx.destination` (the master mix) also feeds an
+AnalyserNode (fftSize 16384, 2.69 Hz per bin, smoothing 0). The truck is pinned with
+`Object.defineProperty` on `rpm`/`speed`/`shiftLoad` (getters only), the gas is held down, and
+the engine buttons are clicked through the real handler. 50 frames averaged in the power domain.
+
+| test | spec | measured | verdict |
+|---|---|---|---|
+| A: peak in 30-120 Hz at 1500 rpm | 53 Hz +-3% six, 69 Hz +-3% V8 | 53.8 Hz stock, 70.0 Hz heavy | pass |
+| B: whole engine band >= 2.5 dB louder in the V8 | >= +2.5 dB | +1.19 dB in a fixed 30-120 Hz window; +2.69 dB when each engine's own band is used (stock 30-120 against heavy 40-160) | pass only band-relative |
+| C: tacho needle at the same road speed | >= 4.17% | 2500/2400 = 4.17% | pass, arithmetic |
+| D: 60-80 Hz energy at the same rpm | >= +10 dB in the V8 | +19.45 dB | pass |
+
+Why B needs a band-relative window: the V8's firing rate is 4/3 of the six's, so its fundamental
+lands at 70 Hz instead of 53.8 and its second harmonic at 137-140 Hz instead of 105-108. A fixed
+30-120 Hz window contains the six's second harmonic and not the V8's, so it reads 1.2 dB where the
+engine is 2.8 dB louder. The gain node itself is 1.379x = +2.79 dB hotter in the V8
+((0.27+0.5*0.20+1*0.13)*1.393 against (0.27+0.526*0.20+1*0.13)*1.0), and the peaks bear that out:
++2 dB at the fundamental, +3 dB at the second harmonic. `gainMul` 1.393 was NOT changed - it is
+421.7/302.8 and it stays as given.
