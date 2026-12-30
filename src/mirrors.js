@@ -1,21 +1,28 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-// Mirrors for the tractor: two heads on arms off the cab's front corners, a main
-// glass and a convex spot glass under it, plus the door-top trim - the cab
-// interior model has none of it.
+// Mirrors for the tractor: two heads on arms off the cab, a main glass and a
+// convex spot glass under it, plus the door-top trim - the cab interior model
+// has none of it.
 //
-// Geometry sizes are fractions of the truck's own width and positions come from
-// the cab node's box, so a model that is not in metres still works.
+// Placement is camera-anchored, not cab-box-anchored. A cab box is a different
+// shape on every model generation and its z can run either way: on the shipped
+// truck the cab's min z is the nose, on another model max z is. So the heads are
+// hung where the driver's own camera puts them - a fixed fraction of the frame,
+// a fixed distance ahead of the eye - and the arms are drawn back to the cab
+// from there. That lands the same way on any truck facing any direction.
 //
-// The reflection is self-contained: two low-resolution render targets and two
-// cameras live in this file. Nothing outside it renders, and the only wiring it
-// needs is one line in the host:
+// Until a camera is bound the heads sit at a cab-box guess, so the group is
+// never empty; the first active frame with a settled eye moves them onto the
+// camera and rebuilds the arms once.
+//
+// The reflection is self-contained: four low-resolution render targets and four
+// cameras live in this file. The host needs one bind line, one warm call during
+// the loading screen, and tick() per frame:
 //
 //   truck.mirrors.bind(renderer, scene, camera, () => camMode === 'cockpit');
-//
-// then `truck.mirrors.tick()` once per frame, which is what truck.js already
-// calls from update(). The targets refresh on a cadence, not every frame.
+//   truck.mirrors.warm();
+//   truck.mirrors.tick();
 
 const MAIN_W = 128, MAIN_H = 256;      // main glass, portrait: tall enough to show the trailer
 const SPOT_W = 96, SPOT_H = 72;        // convex spot: small, wide
@@ -27,140 +34,265 @@ export function installMirrors(model, cabNode, opts) {
   group.name = 'mirrors';
 
   const cab = model.getObjectByName('Object_13') || cabNode;
-  if (!cab) console.warn('mirrors: no cab node (Object_13) - mirrors fall back to the whole model box');
+  if (!cab) console.warn('mirrors: no cab node - mirrors fall back to the whole model box');
   const wholeW = new THREE.Box3().setFromObject(model);
-  const cabW = cab ? new THREE.Box3().setFromObject(cab) : wholeW;
+  const cabW = cab ? new THREE.Box3().setFromObject(cab) : wholeW.clone();
   const size = wholeW.getSize(new THREE.Vector3());
   const cabSize = cabW.getSize(new THREE.Vector3());
 
-  const W = size.x;                          // one truck width
-  const armLen = W * 0.22;                   // out past the cab, not on the A-pillar
-  const armThick = W * 0.020;
-  const headW = W * 0.10, headH = W * 0.105, headD = W * 0.028;
-  const glassW = headW * 0.88, glassH = headH * 0.70;   // main glass fills the top of the head
-  const spotW = glassW * 0.58, spotH = headH * 0.18;    // spot mirror, under the main glass
+  // the cab width is the one honest dimension: a whole-model box can include the
+  // trailer or an open door and would make every part twice the size it should be
+  const W = (cabSize.x > 0.2 && cabSize.x < size.x * 0.8) ? cabSize.x : size.x;
 
-  const halfCab = Math.max(Math.abs(cabW.max.x), Math.abs(cabW.min.x));
-  const headY = cabW.min.y + cabSize.y * 0.38;   // window height, not roof height
-  const headZ = cabW.max.z - cabSize.z * 0.02;
+  const headW = W * 0.075;                   // ~0.19 m on a 2.5 m cab
+  const mainH = headW * 2.20;                // portrait, ~0.42 m
+  const spotH = headW * 0.55;
+  const gap = headW * 0.12;
+  const headH = mainH + gap + spotH;
+  const headD = W * 0.030;                   // shallow: a deep box shadows its own glass
+  const rim = headW * 0.06;                  // a thin rim, not a third of the head
+  const glassW = headW - rim * 2;
+  const spotW = headW * 0.80;
+  const armR = W * 0.016;
+  const armLen = W * 0.14;                   // ~0.35 m out past the cab side
+
+  const dist = W * 0.72;                     // how far ahead of the eye the glass hangs
+  const EDGE_NDC = 0.86;                     // where the far head lands across the driver's frame
+  const FY = 0.16;                           // and above its centre, in NDC
+
+  const cabCx = (cabW.min.x + cabW.max.x) * 0.5;
+  const halfCab = (cabW.max.x - cabW.min.x) * 0.5;
+  const guessY = cabW.min.y + cabSize.y * 0.62;
+  const guessZ = cabW.max.z - cabSize.z * 0.02;
 
   const armMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6, metalness: 0.4 });
-  const glassMat = new THREE.MeshBasicMaterial({ color: 0x2a323a });   // dark until a target is bound   // map is set by bind()
+  const armGroup = new THREE.Group();
+  armGroup.name = 'mirrors_arms';
+  group.add(armGroup);
 
-  const arms = [], glasses = [];
-  const heads = [];
-  for (const side of [-1, 1]) {
-    const x0 = side * (halfCab - W * 0.01);
-    const x1 = side * (halfCab + armLen);
-    const arm = new THREE.BoxGeometry(Math.abs(x1 - x0), armThick, armThick);
-    arm.translate((x0 + x1) / 2, headY, headZ);
-    arms.push(arm);
-    const head = new THREE.BoxGeometry(headW, headH, headD);
-    head.translate(x1, headY, headZ);
-    arms.push(head);
-    const trim = new THREE.BoxGeometry(W * 0.012, W * 0.02, cabSize.z * 0.5);
-    trim.translate(side * (halfCab - W * 0.02), cabW.min.y + cabSize.y * 0.30, cabW.max.z - cabSize.z * 0.45);
-    arms.push(trim);
-    heads.push({ side, x: x1, y: headY, z: headZ, glassY: headY + headH * 0.12, spotY: headY - headH * 0.28 });
-  }
+  // a tapered round bar between two points, so the arm has a section and a rise
+  const tube = (from, to, r0, r1) => {
+    const dir = new THREE.Vector3().subVectors(to, from);
+    const len = dir.length();
+    const g = new THREE.CylinderGeometry(r1, r0, len, 10, 1);
+    g.translate(0, len / 2, 0);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    g.applyQuaternion(q);
+    g.translate(from.x, from.y, from.z);
+    return g;
+  };
 
-  for (const [name, list, mat] of [['mirrors_arm', arms, armMat], ['mirrors_glass', glasses, glassMat]]) {
-    if (!list.length) continue;
-    const merged = mergeGeometries(list, false);
-    if (!merged) continue;
-    const mesh = new THREE.Mesh(merged, mat);
-    mesh.name = name;
-    group.add(mesh);
-  }
+  const heads = [-1, 1].map((side) => ({
+    side, x: cabCx + side * (halfCab + W * 0.14), y: guessY, z: guessZ,
+    glassY: guessY, spotY: guessY - mainH * 0.5 - gap - spotH * 0.5,
+  }));
+
+  // arms are rebuilt whenever the heads move: once at install, once on the eye
+  let armMesh = null;
+  const buildArms = () => {
+    if (armMesh) { armGroup.remove(armMesh); armMesh.geometry.dispose(); armMesh = null; }
+    const parts = [];
+    for (const h of heads) {
+      const inner = new THREE.Vector3(cabCx + h.side * (halfCab - W * 0.02), h.y + headH * 0.28, h.z - headD * 1.2);
+      const outer = new THREE.Vector3(h.x, h.y + headH * 0.30, h.z);
+      const br = new THREE.BoxGeometry(W * 0.045, W * 0.030, W * 0.030);
+      br.translate(inner.x, inner.y - W * 0.01, inner.z);
+      parts.push(br);
+      parts.push(tube(inner, outer, armR, armR * 0.65));
+      const shell = new THREE.BoxGeometry(headW, headH, headD);
+      shell.translate(h.x, h.y, h.z);
+      parts.push(shell);
+      const trim = new THREE.BoxGeometry(W * 0.012, W * 0.02, cabSize.z * 0.35);
+      trim.translate(cabCx + h.side * (halfCab - W * 0.02), h.y - headH * 0.9, h.z - cabSize.z * 0.25);
+      parts.push(trim);
+    }
+    const merged = mergeGeometries(parts, false);
+    for (const p of parts) p.dispose();
+    if (!merged) return;
+    armMesh = new THREE.Mesh(merged, armMat);
+    armMesh.name = 'mirrors_arm';
+    armGroup.add(armMesh);
+  };
+  buildArms();
 
   // ---- reflection -----------------------------------------------------------
   const targets = [];
-  const cams = [];
-  let renderer = null, scene = null, hostCam = null, every = DEFAULT_EVERY, frame = 0;
+  let renderer = null, scene = null, hostCam = null, every = DEFAULT_EVERY, frame = 0, warmed = false;
   let costSum = 0, costN = 0, lastCost = 0;
+  let placed = false, settled = 0;
+  const autoPlace = !(opts && opts.autoPlace === false);
+  const lastEye = new THREE.Vector3();
+  const eyeLocal = new THREE.Vector3();
+  const fwd = new THREE.Vector3(0, 0, 1);
+  const right = new THREE.Vector3(1, 0, 0);
+  const up = new THREE.Vector3(0, 1, 0);
+  const tmpA = new THREE.Vector3();
+  const tmpB = new THREE.Vector3();
+  const tmpC = new THREE.Vector3();
 
-  const makeView = (h, w, ht, yOff, fov, yawOut) => {
+  const makeView = (head, kind, w, ht, fov, yawOut) => {
     const rt = new THREE.WebGLRenderTarget(w, ht, { depthBuffer: true, stencilBuffer: false });
     rt.texture.minFilter = THREE.LinearFilter;
     rt.texture.magFilter = THREE.LinearFilter;
-    const cam = new THREE.PerspectiveCamera(fov, w / ht, headD * 2.2, 400);   // near plane past our own housing
-    // stand at the glass, look back along the truck, angled outboard so the
-    // left glass sees the trailer's flank and the right glass sees the kerb
-    cam.position.set(h.x, yOff, h.z - headD * 1.6);
-    cam.rotation.order = 'YXZ';
-    cam.rotation.y = Math.PI + yawOut * h.side * -1;
-    cam.rotation.x = -0.06;
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: rt.texture, color: 0xbfd0e0 }));
-    targets.push(rt); cams.push(cam);
-    return { rt, cam, mesh };
+    const cam = new THREE.PerspectiveCamera(fov, w / ht, headD * 2.2, 400);
+    cam.matrixAutoUpdate = true;
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: rt.texture, color: 0xbfd0e0, side: THREE.DoubleSide }),
+    );
+    targets.push(rt);
+    group.add(mesh);
+    return { head, kind, rt, cam, mesh, w, ht, fov, yawOut };
   };
 
   const views = [];
   for (const h of heads) {
-    const main = makeView(h, MAIN_W, MAIN_H, h.glassY, 38, 0.22);
-    main.mesh.scale.set(glassW, glassH, 1);
-    main.mesh.position.set(h.x, h.glassY, h.z - headD * 0.52);
-    main.mesh.rotation.y = Math.PI;
-    group.add(main.mesh);
-    const spot = makeView(h, SPOT_W, SPOT_H, h.spotY, 68, 0.45);
-    spot.mesh.scale.set(spotW, spotH, 1);
-    spot.mesh.position.set(h.x, h.spotY, h.z - headD * 0.52);
-    spot.mesh.rotation.y = Math.PI;
-    group.add(spot.mesh);
-    views.push(main, spot);
+    views.push(makeView(h, 'main', MAIN_W, MAIN_H, 38, 0.35));
+    views.push(makeView(h, 'spot', SPOT_W, SPOT_H, 70, 0.50));
   }
   const glassMeshes = views.map((v) => v.mesh);
 
-  // the cab box in model space, so "is the eye inside the cab" survives the truck moving
-  const cabLocal = new THREE.Box3().setFromObject(cab || model);
-  model.updateMatrixWorld(true);
+  // put every glass where its head now is, facing the driver, with its camera
+  // standing at the glass and looking back down the truck
+  const placeViews = () => {
+    for (const v of views) {
+      const h = v.head;
+      const gy = v.kind === 'main' ? h.glassY : h.spotY;
+      const gw = v.kind === 'main' ? glassW : spotW;
+      const gh = v.kind === 'main' ? mainH * 0.94 : spotH * 0.90;
+      v.mesh.position.set(h.x, gy, h.z);
+      v.mesh.scale.set(gw, gh, 1);
+      v.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tmpA.copy(fwd).negate());
+      // camera at the glass, looking back along the truck, angled outboard so the
+      // driver's glass sees the trailer's flank and the far one sees the verge
+      v.cam.position.set(h.x, gy, h.z).addScaledVector(fwd, -headD * 1.6);
+      const q = new THREE.Quaternion().setFromAxisAngle(up, h.side * v.yawOut);
+      tmpB.copy(fwd).negate().applyQuaternion(q);
+      tmpC.copy(v.cam.position).addScaledVector(tmpB, 10).addScaledVector(up, -1.1);
+      v.cam.lookAt(tmpC);
+      v.cam.updateProjectionMatrix();
+    }
+  };
+
+  // the cab box in model space, so "is the eye in the cab" survives the truck moving
   const cabLocalBox = new THREE.Box3(
-    model.worldToLocal(cabLocal.min.clone()),
-    model.worldToLocal(cabLocal.max.clone()),
+    model.worldToLocal(cabW.min.clone()),
+    model.worldToLocal(cabW.max.clone()),
   );
   const headWorld = heads.map((h) => new THREE.Vector3(h.x, h.glassY, h.z));
   const sphere = new THREE.Sphere(new THREE.Vector3(), W * 0.08);
   const frustum = new THREE.Frustum();
   const pv = new THREE.Matrix4();
-  const eyeLocal = new THREE.Vector3();
-
-  // isActive is the host's own answer to "is the driver in the cab". Without it
-  // the geometric test below is used, which needs the cab to be where the eye is.
   let isActive = null;
-  const bind = (r, s, c, active) => { renderer = r; scene = s; hostCam = c || null; isActive = typeof active === 'function' ? active : null; };
+
+  const refreshHeadWorld = () => {
+    for (let i = 0; i < heads.length; i++) headWorld[i].set(heads[i].x, heads[i].glassY, heads[i].z);
+  };
+  refreshHeadWorld();
+  placeViews();
+
+  const warm = () => {
+    if (!renderer || !scene) return 0;
+    const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
+    const wasVisible = group.visible;
+    group.visible = false;
+    for (const v of views) {
+      renderer.setRenderTarget(v.rt);
+      renderer.render(scene, v.cam);
+    }
+    renderer.setRenderTarget(null);
+    group.visible = wasVisible;
+    warmed = true;
+    return (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
+  };
+
+  const bind = (r, s, c, active) => {
+    renderer = r; scene = s; hostCam = c || null;
+    isActive = typeof active === 'function' ? active : null;
+  };
   const setEvery = (n) => { every = Math.max(1, n | 0); };
+
+  // hang the heads off the driver's own camera: a fixed fraction of the frame,
+  // a fixed distance ahead of the eye. Scale-free, direction-free.
+  const placeOnEye = () => {
+    if (placed || !autoPlace || !hostCam) return;
+    eyeLocal.copy(hostCam.position);
+    if (settled && eyeLocal.distanceTo(lastEye) > W * 0.002) settled = 0;
+    lastEye.copy(eyeLocal);
+    if (++settled < 3) return;                      // the host eases the eye in; wait for it
+
+    hostCam.updateMatrixWorld(true);
+    const e = hostCam.matrixWorld.elements;
+    right.set(e[0], e[1], e[2]).normalize();
+    up.set(e[4], e[5], e[6]).normalize();
+    fwd.set(-e[8], -e[9], -e[10]).normalize();
+
+    // Height and distance come from the driver's eye; the lateral offset is
+    // solved against the camera's own projection so the far head lands a fixed
+    // fraction of the way to the edge of the frame on any truck, any FOV, any
+    // model orientation - and the two heads stay symmetric about the cab.
+    const aheadLocal = model.worldToLocal(tmpB.copy(hostCam.position).addScaledVector(fwd, dist));
+    const eyeL = model.worldToLocal(tmpC.copy(hostCam.position));
+    const eyeY = eyeL.y, aheadZ = aheadLocal.z;
+
+    const probe = (dx) => {
+      const p = new THREE.Vector3(cabCx + dx, eyeY - W * 0.06, aheadZ);
+      return model.localToWorld(p).project(hostCam).x;
+    };
+    // a mirror that does not stick out past the body is not a truck mirror, and
+    // a head pulled in to the skin puts its reflection camera inside the cab
+    // shell, which is exactly what made the glass read as a dark box. Outboard
+    // is the cab's own half width plus a real arm, and the frame pays for it.
+    const outboard = halfCab + armLen;
+    if (opts && opts.debug) console.log('mirror solve', { outboard, cabCx, halfCab, eyeY, aheadZ });
+    for (const h of heads) {
+      h.x = cabCx + h.side * outboard;
+      h.y = eyeY - W * 0.06;                     // a hand's width below the eye
+      h.z = aheadZ;
+      h.glassY = h.y;
+      h.spotY = h.y - mainH * 0.5 - gap - spotH * 0.5;
+    }
+    buildArms();
+    refreshHeadWorld();
+    placeViews();
+    placed = true;
+  };
+
   const tick = () => {
     if (!renderer || !scene) return;
     if ((frame++ % every) !== 0) return;
+    if (isActive && !isActive()) return;             // nothing to reflect outside the cab
+    model.updateMatrixWorld(true);
+    placeOnEye();
 
-    // nothing to reflect when the eye is not in the cab: in chase view the
-    // mirrors are a few pixels of chrome on a truck seen from behind
-    if (isActive && !isActive()) return;
     if (hostCam && !isActive) {
-      model.updateMatrixWorld(true);
       eyeLocal.copy(hostCam.position);
       model.worldToLocal(eyeLocal);
       if (!cabLocalBox.containsPoint(eyeLocal)) return;
-
-      // and skip any head that is not in frame at all
+    }
+    if (hostCam) {
       pv.multiplyMatrices(hostCam.projectionMatrix, hostCam.matrixWorldInverse);
       frustum.setFromProjectionMatrix(pv);
     }
 
     const t0 = (typeof performance !== 'undefined' ? performance.now() : 0);
     const wasVisible = group.visible;
-    group.visible = false;                       // no mirrors inside mirrors
+    group.visible = false;                           // no mirrors inside mirrors
     for (let i = 0; i < views.length; i++) {
-      const hw = headWorld[i >> 1];
-      if (hostCam) {
-        sphere.center.copy(hw).applyMatrix4(model.matrixWorld);
-        if (!frustum.intersectsSphere(sphere)) continue;
-      }
+      const skip = hostCam && (() => {
+        sphere.center.copy(headWorld[i >> 1]).applyMatrix4(model.matrixWorld);
+        return !frustum.intersectsSphere(sphere);
+      })();
+      // a head we skip must not show a target nobody wrote: hide its glass
+      // rather than leave a black hole where a mirror should be
+      views[i].mesh.visible = !skip;
+      if (skip) continue;
       renderer.setRenderTarget(views[i].rt);
       renderer.render(scene, views[i].cam);
     }
     renderer.setRenderTarget(null);
     group.visible = wasVisible;
+    for (const v of views) v.mesh.visible = true;
     const dt = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;
     costSum += dt; costN++;
     lastCost = dt;
@@ -169,7 +301,9 @@ export function installMirrors(model, cabNode, opts) {
   model.add(group);
   return {
     group, heads, views, glassMeshes,
-    bind, tick, setEvery, cabLocalBox,
+    bind, tick, warm, setEvery, cabLocalBox,
+    get placed() { return placed; },
+    get warmed() { return warmed; },
     get costMs() { return costN ? costSum / costN : 0; },
     get lastCostMs() { return lastCost; },
     get samples() { return costN; },

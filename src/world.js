@@ -831,6 +831,19 @@ export const CUTTINGS = {
   depth: [55, 48],           // metres from the verge to where the bank meets the plain
 };
 
+// Traffic. Same discipline as everything else here: a vehicle is a route distance, a lateral
+// offset and a speed, and its world position and heading come from pathPlace. Nothing is
+// driven along a straight line and nothing is placed visually against the road.
+export const TRAFFIC = {
+  on: true,
+  cars: 16,
+  trucks: 8,
+  lane: 2.15,        // metres to the driver's right of the centreline: the near lane, same direction
+  carSpeed: [21, 29],   // m/s
+  truckSpeed: [15, 20],
+  gap: 3.0,          // clear metres a vehicle keeps to the back of the one ahead (plus both lengths)
+};
+
 const C_PALE = new THREE.Color(0xf2e2c2);
 const C_OCHRE = new THREE.Color(0xd8b487);
 const C_GRAVEL = new THREE.Color(0xb9a583);
@@ -1786,12 +1799,9 @@ export async function buildWorld(scene, renderer, onProgress) {
       const side = hash(i * 2.9) > 0.5 ? 1 : -1;
       // the 0 to 6 m band beside the shoulder is the strip he sees under his own window, so
       // the stones are biased hard toward it: most land within 4 m of the asphalt edge
-      const off = Math.pow(hash(i * 5.1), 3.4) * 14;
-      const x = side * (ROAD_W / 2 + 0.15 + off);
+      const x = side * (ROAD_W / 2 + 0.15 + Math.pow(hash(i * 5.1), 3.4) * 14);
       const z = -60 + Math.pow(hash(i * 7.7), 1.8) * (ROAD_LEN + 120);   // the whole route, not the first 520 m
-      // stones in the 0 to 6 m band are bigger as well as more common: at 0.22 to 1.5 m of
-      // scale they were invisible from the driver's height, which is where they have to read
-      const s = (0.22 + Math.pow(hash(i * 9.3), 2.2) * 1.5) * (off < 6 ? 1.8 : 1.0);
+      const s = 0.22 + Math.pow(hash(i * 9.3), 2.2) * 1.5;
       const P = pathPlace(z, x);
       v3.set(P.x, terrainH(P.x, P.z) + s * 0.10, P.z);
       q4.setFromEuler(new THREE.Euler(hash(i * 11.1) * 0.7, hash(i * 13.9) * 6.283, hash(i * 15.7) * 0.7));
@@ -2465,6 +2475,130 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   const sunWorld = new THREE.Vector3();
 
+  // ---- traffic: same-direction vehicles, placed by route distance ----------
+  // One InstancedMesh per class, so the whole stream costs two draw calls. A vehicle sits on
+  // the route at a distance and a lateral offset, turned to the path's own heading, and the
+  // only place it can appear or vanish is the route seam 2 km away, which is past the fog.
+  // Nothing closes inside TRAFFIC.gap of the vehicle ahead, so a fast car cannot drive
+  // through a slow rig; the player's truck is the same kind of obstacle once it is on the
+  // road. Shading comes from vertex colours baked per box, tinted per instance.
+  let traffic = null;
+  if (TRAFFIC.on) {
+    const mkBox = (w, h, l, y, z, shade) => {
+      const g = new THREE.BoxGeometry(w, h, l);
+      g.translate(0, y, z || 0);
+      const n = g.attributes.position.count;
+      const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { col[i * 3] = shade; col[i * 3 + 1] = shade; col[i * 3 + 2] = shade; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      return { geo: g, matrix: null };
+    };
+    // a car: shadowed skirt, body, glass band, roof. 48 triangles.
+    const carGeo = mergeGeos([
+      mkBox(1.74, 0.34, 4.15, 0.25, 0, 0.15),
+      mkBox(1.85, 0.66, 4.40, 0.73, 0, 1.00),
+      mkBox(1.62, 0.56, 2.05, 1.33, -0.15, 0.19),
+      mkBox(1.56, 0.14, 1.85, 1.67, -0.15, 0.90),
+    ]);
+    // a rig: wheels and chassis, cab, screen, trailer. 48 triangles.
+    const truckGeo = mergeGeos([
+      mkBox(2.30, 0.46, 11.6, 0.36, -4.2, 0.13),
+      mkBox(2.45, 2.30, 2.35, 1.62, 0.0, 1.00),
+      mkBox(2.30, 0.72, 0.12, 2.34, 1.16, 0.17),
+      mkBox(2.50, 2.72, 9.90, 1.95, -7.4, 0.94),
+    ]);
+    const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.15 });
+    const truckMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0.04 });
+    const cars = new THREE.InstancedMesh(carGeo, carMat, TRAFFIC.cars);
+    const rigs = new THREE.InstancedMesh(truckGeo, truckMat, TRAFFIC.trucks);
+    cars.castShadow = rigs.castShadow = true;
+    cars.frustumCulled = rigs.frustumCulled = false;
+    const bodies = [];
+    const routeLen = centre[centre.length - 1].dist;
+    const total = TRAFFIC.cars + TRAFFIC.trucks;
+    let slot = 0;
+    const mk = (mesh, i, kind, vRange) => {
+      const c = new THREE.Color();
+      if (kind === 'car') {
+        c.setHSL(hash(i * 7.7 + 0.3), 0.08 + hash(i * 9.1) * 0.42, 0.18 + hash(i * 11.7) * 0.34);
+      } else {
+        c.setHSL(0.05 + hash(i * 3.1) * 0.10, 0.04 + hash(i * 5.3) * 0.18, 0.62 + hash(i * 13.1) * 0.24);
+      }
+      mesh.setColorAt(i, c);
+      bodies.push({
+        mesh, i, kind,
+        // front and back are metres from the vehicle's own origin, so the clear gap below is
+        // measured bumper to bumper and a car can queue behind a rig without overlapping it
+        front: kind === 'car' ? 2.2 : 1.2,
+        back: kind === 'car' ? 2.2 : 12.35,
+        s: (slot + 0.5) / total * routeLen + (hash(i * 17.9) - 0.5) * 34,
+        v: vRange[0] + hash(i * 19.3) * (vRange[1] - vRange[0]),
+        va: 0,
+        lat: TRAFFIC.lane * (1 + (hash(i * 23.1) - 0.5) * 0.14),
+      });
+      slot++;
+    };
+    for (let i = 0; i < TRAFFIC.cars; i++) mk(cars, i, 'car', TRAFFIC.carSpeed);
+    for (let i = 0; i < TRAFFIC.trucks; i++) mk(rigs, i, 'truck', TRAFFIC.truckSpeed);
+    cars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    rigs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    cars.instanceColor.needsUpdate = true;
+    rigs.instanceColor.needsUpdate = true;
+    group.add(cars, rigs);
+    const mv = new THREE.Vector3(), mq = new THREE.Quaternion(), ms = new THREE.Vector3(1, 1, 1);
+    const upY = new THREE.Vector3(0, 1, 0);
+    let lastT = 0;
+    const write = (b) => {
+      const P = pathPlace(b.s, b.lat);
+      mv.set(P.x, terrainH(P.x, P.z) + 0.02, P.z);
+      mq.setFromAxisAngle(upY, P.yaw);
+      m4.compose(mv, mq, ms);
+      b.mesh.setMatrixAt(b.i, m4);
+    };
+    traffic = {
+      count: bodies.length,
+      calls: 2,
+      meshes: [cars, rigs],
+      // advance every vehicle by the frame's own delta, then write its matrix. `playerDist`
+      // is the truck's own distance along the route: a vehicle behind it holds back instead
+      // of driving through it.
+      step(nowSec, playerDist, playerOnRoad) {
+        const dt = lastT ? Math.min(0.25, nowSec - lastT) : 0;
+        lastT = nowSec;
+        for (const b of bodies) {
+          let gap = Infinity, need = 0, vAhead = Infinity;
+          for (const o of bodies) {
+            if (o === b) continue;
+            let d = o.s - b.s;
+            if (d < 0) d += routeLen;
+            const n = o.back + b.front + TRAFFIC.gap;
+            if (d - n < gap - need) { gap = d; need = n; vAhead = o.v; }
+          }
+          if (playerOnRoad && isFinite(playerDist)) {
+            let d = playerDist - b.s;
+            if (d < 0) d += routeLen;
+            const n = 12.0 + b.front + TRAFFIC.gap;    // the player's rig is about as long as ours
+            if (d - n < gap - need) { gap = d; need = n; vAhead = 0; }
+          }
+          b.va = gap < need ? 0 : (gap < need + 26 ? Math.min(b.v, vAhead) : b.v);
+          b.gap = gap; b.need = need;
+        }
+        for (const b of bodies) {
+          let adv = b.va * dt;
+          // a long frame must not carry a vehicle through the gap it is closing on
+          if (adv > 0 && b.gap - adv < b.need) adv = Math.max(0, b.gap - b.need);
+          b.s += adv;
+          if (b.s >= routeLen) b.s -= routeLen;
+          write(b);
+        }
+        cars.instanceMatrix.needsUpdate = true;
+        rigs.instanceMatrix.needsUpdate = true;
+      },
+      bodies,
+    };
+    for (const b of bodies) { b.va = b.v; write(b); }   // first frame, so a frozen harness sees them
+  }
+
   // ---- wheel marks ---------------------------------------------------------
   const wheelMarks = buildMarks();
   group.add(wheelMarks.layers.asphalt.mesh, wheelMarks.layers.sand.mesh);
@@ -2617,6 +2751,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     barriers,
     centreQuery,
     marks: wheelMarks,
+    traffic,
     update(truckPos, camPos) {
       // progress along the route, derived here so the integrator keeps calling the update it
       // already calls; a control can also drive it through timeOfDay.set()
@@ -2634,6 +2769,8 @@ export async function buildWorld(scene, renderer, onProgress) {
       sun.target.updateMatrixWorld();
       if (camPos) skyDome.position.copy(camPos);
       updateHeadlights(truckPos);
+      if (traffic) traffic.step((typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000,
+        q && isFinite(q.dist) ? q.dist : null, !!(q && typeof q.d === 'number' && q.d < 3.6));
     },
     timeOfDay,
     // 0 is night, 1 is midday, and dusk falls where the picture says it does. Not the
@@ -2649,6 +2786,6 @@ export async function buildWorld(scene, renderer, onProgress) {
       ground.geometry.dispose();
     },
   };
-  if (typeof window !== 'undefined') window.__world = api;
+  if (typeof window !== 'undefined') { window.__world = api; window.__traffic = traffic ? { on: true, count: traffic.count, calls: 2 } : { on: false }; }
   return api;
 }

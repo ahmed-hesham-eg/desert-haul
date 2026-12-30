@@ -201,6 +201,12 @@ async function boot() {
   scene.add(truck.root);
   world.update(truck.pos, camera.position);
   renderer.compile(scene, camera);
+  // mirrors: bind now that the model is in, and pay the four cameras' shader compile behind the
+  // loading bar rather than on the first cockpit switch, which is the first thing he does.
+  if (truck.mirrors) {
+    truck.mirrors.bind(renderer, scene, camera, () => camMode === 'cockpit');
+    try { truck.mirrors.warm(); } catch (e) { console.warn('mirror warm failed: ' + (e && e.message)); }
+  }
   const wait = Math.max(0, 600 - (Date.now() - warm));
   setTimeout(() => {
     bump('ready');
