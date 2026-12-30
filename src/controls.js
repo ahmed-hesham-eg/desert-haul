@@ -290,7 +290,7 @@ export function createAudio(opts) {
   const layers = {}; const missingAudio = [];   // brake/air layer, filled by start()
   let lastPress = 0;                              // previous frame's pedal, for the release edge
   let airPressure = 1;                            // 0-1, the air system: spent by each release, refilled by the compressor
-  let squealOn = false, squealNext = 0;           // the squeal window, re-decided every 0.4-1.2 s
+  let squealOn = false;                           // latched once per brake application, never re-rolled while held
   let lastT = 0;                                  // for a frame-rate independent recharge
   let releaseCount = 0;                           // every air release ever requested, for a harness that cannot hear
   let lastRelease = null;                         // { n, reason, t, hasBuffer }
@@ -344,7 +344,6 @@ export function createAudio(opts) {
       // brake sample sitting in it is what made a light press read as a generic whoosh instead of
       // as a brake. Each file below is already band-limited to its own regime, so, as the warning
       // above says, the code adds no filter: the table gain is the only level control.
-      ['groan', './assets/brake-friction-light.ogg', 0.55],      // < 100 Hz, creep groan
       ['brakeHard', './assets/brake-friction-hard.ogg', 0.45],   // 1-16 kHz, hard application
       ['squeal', './assets/brake-squeal-loop.ogg', 0.40],        // 1-16 kHz tonal, windowed
       ['scrub', './assets/tyre-scrub.ogg', 0.34],                // tyre squeal, slip-gated
@@ -482,9 +481,12 @@ export function createAudio(opts) {
       // could not place. At 0.004 it measures +22.4 dB, below the engine's own 4th-order peak at
       // +23.8 dB: present as a turbo, no longer the loudest thing.
       turbo.frequency.setTargetAtTime(1200 + r * 3300, t, 0.12);
-      turboGain.gain.setTargetAtTime(loadGate * (0.0008 + load * 0.004), t, 0.15);
+      // On a phone-speaker model the tone at 0.0040 measured -32.8 dB in 1.5-3.5 kHz against the
+      // engine's own roughness band at -36.9 dB in 250-800 Hz: 3.9 dB ABOVE it, so the air was
+      // louder than the roughness. At 0.0008 it sits about 10 dB under it.
+      turboGain.gain.setTargetAtTime(loadGate * (0.0002 + load * 0.0008), t, 0.15);
     }
-    if (turboWhoosh) turboWhoosh.g.gain.setTargetAtTime(loadGate * (0.010 + load * 0.030) * (0.4 + 0.6 * r), t, 0.20);
+    if (turboWhoosh) turboWhoosh.g.gain.setTargetAtTime(loadGate * (0.005 + load * 0.015) * (0.4 + 0.6 * r), t, 0.20);
 
     // --- brake, tyre scrub and air, driven from the same frame -------------------
     // Brake noise is two disjoint regimes with almost nothing between them: creep groan below
@@ -497,26 +499,36 @@ export function createAudio(opts) {
     const dt = Math.max(0, Math.min(0.25, t - lastT)); lastT = t;
     const L = layers;
 
-    // creep groan: a low-speed phenomenon, so it is gated by speed as well as pressure
-    const slow = Math.min(1, Math.max(0, 1 - v / 3));          // gone by about 11 km/h
-    if (L.groan) L.groan.g.gain.setTargetAtTime(moving ? L.groan.base * press * slow : 0, t, 0.08);
+    // NO sub-100 Hz layer. The only <100 Hz material available is the disc-brake recording, and
+    // every 3.2 s window of it swings 28-40 dB in a 20 ms envelope with 6-10 discrete peaks: it is
+    // a train of low-frequency thumps at about 1.9 per second, which is a knock, not a groan.
+    // Measured on the file that used to sit here: envelope swing 28.8 dB, 6 peaks in 3.2 s. It is
+    // out until there is a steady sub-100 Hz source. The light press is carried by the squeal band.
 
     // hard application: the broad 1-16 kHz friction band, needs pedal above half and road speed
     const groove = Math.max(0, (press - 0.5) / 0.5);
     if (L.brakeHard) {
-      L.brakeHard.g.gain.setTargetAtTime(moving ? L.brakeHard.base * groove * Math.min(1, v / 10) : 0, t, 0.06);
+      L.brakeHard.g.gain.setTargetAtTime(moving ? L.brakeHard.base * groove * Math.min(1, v / 10) : 0, t, 0.020);
       L.brakeHard.s.playbackRate.setTargetAtTime(0.9 + Math.min(1, v / 25) * 0.3, t, 0.15);
     }
 
-    // Squeal is explicitly non-repeatable: a small change in speed, pressure or temperature moves
-    // it. Re-decided every 0.4-1.2 s inside a pressure and speed window, so it never settles into
-    // a steady layer, and it cannot fire outside the window however hard the pedal is held.
-    if (t > squealNext) {
-      squealNext = t + 0.4 + Math.random() * 0.8;
-      const open = moving && press > 0.12 && press < 0.75 && v < 25;
+    // Squeal is non-repeatable BETWEEN applications - the same brake can be silent on one stop and
+    // screaming on the next. It is decided once, on the press edge, and then held: re-rolling it
+    // every few hundred ms while the pedal is held makes the layer tick on and off at about 1 Hz,
+    // and a repeating tick at a constant pressure is a knock, not a squeal.
+    if (press > 0.05 && lastPress <= 0.05) {
+      const open = press > 0.12 && press < 0.75 && v < 25;
       squealOn = open && Math.random() < 0.65;
     }
-    if (L.squeal) L.squeal.g.gain.setTargetAtTime((squealOn && moving) ? L.squeal.base * (0.4 + 0.6 * press) : 0, t, 0.09);
+    // With the sub-100 Hz layer gone, the squeal band is the ONLY thing carrying a light press, so
+    // it cannot be all-or-nothing: the window holds a floor of 35% whenever the pedal is in it, and
+    // the latch adds the tonal 65% on top. A light press is then always audible above 1 kHz, and
+    // still differs from one application to the next.
+    if (L.squeal) {
+      const inWindow = moving && press > 0.12 && press < 0.75 && v < 25;
+      const lvl = inWindow ? L.squeal.base * (0.4 + 0.6 * press) * (squealOn ? 1 : 0.35) : 0;
+      L.squeal.g.gain.setTargetAtTime(lvl, t, 0.020);
+    }
 
     // Tyre scrub. SCS keys it on skid_speed in m/s, and measured squeal onset is 1.1-1.7 m/s of
     // sliding velocity, independent of load and tread. This build has no per-wheel slip - the
@@ -526,7 +538,7 @@ export function createAudio(opts) {
     const slip = press > 0.6 ? v : 0;
     if (L.scrub) {
       const on = slip > 1.4;
-      L.scrub.g.gain.setTargetAtTime(on ? L.scrub.base * Math.min(1, (slip - 1.4) / 2 + 0.35) : 0, t, on ? 0.08 : 0.12);
+      L.scrub.g.gain.setTargetAtTime(on ? L.scrub.base * Math.min(1, (slip - 1.4) / 2 + 0.35) : 0, t, 0.020);
       L.scrub.s.playbackRate.setTargetAtTime(0.85 + Math.min(1, v / 25) * 0.4, t, 0.20);
     }
 
