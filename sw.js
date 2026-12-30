@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v19';   // v19: engine.ogg and tyre.ogg were replaced at the same URLs, and a cache that keeps the name keeps the old audio
+const CACHE = 'desert-haul-v20';   // v20 staged with audio-pass-2: the cache name moves so a returning player takes the current build
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

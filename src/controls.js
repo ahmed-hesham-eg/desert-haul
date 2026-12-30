@@ -269,6 +269,20 @@ export function createInput(root) {
   return state;
 }
 
+// Park brake decision, pure and exported: the one claim in this module that cannot be measured
+// through the page, because a render harness that writes brake = 0 every frame overwrites a
+// scripted press between ticks. Call this directly instead - no AudioContext, no pedal, no
+// human. Feed it the same (parkSet, speed, brake) the frame would have produced.
+//   park-set     : the truck reached a stop with the pedal down - the park brake going on
+//   park-release : it is rolling again - the park brake coming off
+// Everything between those two is silence, which is the point: taps while moving fire nothing.
+export function parkEvent(parkSet, speed, brake) {
+  const v = Math.abs(speed || 0);
+  if (!parkSet && v < 0.15 && (brake || 0) > 0.05) return { parkSet: true, reason: 'park-set' };
+  if (parkSet && v > 0.5) return { parkSet: false, reason: 'park-release' };
+  return { parkSet, reason: null };
+}
+
 export function createAudio(opts) {
   opts = opts || {};
   let ctx = null, master = null;
@@ -278,6 +292,8 @@ export function createAudio(opts) {
   let started = false, muted = false;
   const layers = {}; const missingAudio = [];   // brake/air layer, filled by start()
   let parkSet = false;                            // park brake applied: set once when the truck stops, released once when it pulls away
+  let releaseCount = 0;                           // every air release ever requested, for a harness that cannot hear
+  let lastRelease = null;                         // { n, reason, t, hasBuffer }
   let duckStart = -1;
   let mixN = 0;                             // the air release ducks the engine, linear, over 350 ms
   const VMAX = 40;                                // m/s, the truck's top speed: C = v / VMAX
@@ -470,7 +486,9 @@ export function createAudio(opts) {
     // --- brake and air layer, driven from the same frame -------------------
     const b = Math.min(1, Math.max(0, brake || 0));
     // The service pedal is a pressure, not a switch. g = base * b^0.8, so 10 percent pedal gives
-    // 0.074 where the old gate gave 0.42 - 15 dB down, not a full-volume step in 60 ms.
+    // 0.42 * 0.1^0.8 = 0.0666 where the old gate gave 0.42 - 16.0 dB down, not a full-volume
+    // step in 60 ms. Measured in the page: 0.0656, the difference being setTargetAtTime
+    // approaching the target rather than landing on it.
     // At full pedal the two layers still sum to 0.42 + 0.50 = 0.92, exactly what the old
     // two-step gate produced at the loudest case.
     const press = Math.pow(b, 0.8);
@@ -498,8 +516,8 @@ export function createAudio(opts) {
     // The air release belongs to the park brake, not the service pedal: a truck does not hiss
     // every time the driver touches the brake. One release when it comes to a stop under the
     // pedal, one when it pulls away again. Two events per stop instead of one per tap.
-    if (!parkSet && Math.abs(speed) < 0.15 && b > 0.05) { parkSet = true; airBrake(); }
-    else if (parkSet && Math.abs(speed) > 0.5) { parkSet = false; airBrake(); }
+    const pe = parkEvent(parkSet, speed, b);
+    if (pe.reason) { parkSet = pe.parkSet; airBrake(pe.reason); }
     if (L.squeal) {
       // C is the normalised speed, v / vmax, with vmax the truck's own 40 m/s top
       const C = Math.min(1, Math.abs(speed) / VMAX);
@@ -522,7 +540,11 @@ export function createAudio(opts) {
   }
 
   // one event, one source: the retired air.ogg is gone, this is the release
-  function airBrake() {
+  function airBrake(reason) {
+    // counted before the early return: a harness must be able to tell "the decision never fired"
+    // from "the decision fired but the asset was missing", and those look identical otherwise
+    releaseCount++;
+    lastRelease = { n: releaseCount, reason: reason || 'manual', t: ctx ? +ctx.currentTime.toFixed(3) : null, hasBuffer: !!airRelease };
     if (!ctx || !airRelease) return;
     const t = ctx.currentTime;
     const s = ctx.createBufferSource();
@@ -557,6 +579,8 @@ export function createAudio(opts) {
     missing: missingAudio.slice(),
     mix: lastMix,
     duck: !!(ctx && duckStart >= 0 && ctx.currentTime >= duckStart && ctx.currentTime < duckStart + 0.15),
+    releases: releaseCount,
+    lastRelease: lastRelease,
     hasRelease: !!airRelease,
     // the clock, so a harness can tell "the ramp did not run" from "the ramp had no clock":
     // a frozen AudioContext leaves dt0 at 0, which pins duck at exactly 1 and looks identical
