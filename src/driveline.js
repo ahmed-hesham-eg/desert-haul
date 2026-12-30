@@ -2,44 +2,85 @@
 // Every constant is either quoted from a source (see drive-report.md) or marked ASSUMPTION.
 // No dependencies. Units: SI (m, s, kg, N, rad/s), rpm only at the interfaces.
 
-export const ENGINE = {
-  // Scania DC13 112 440 (R 440): 440 hp (324 kW) @1900 rpm, 2300 Nm @1000-1300 rpm
-  T_PEAK: 2300,          // Nm, flat 1000-1300   [Scania R440 spec sheet, Jun 2014]
-  RPM_PEAK_LO: 1000,
-  RPM_PEAK_HI: 1300,
-  P_RATED: 324000,       // W @1900 rpm          [same]
-  RPM_RATED: 1900,
-  RPM_GOV: 2400,         // fuel cut             [engine-brake rating 261 kW @2400 rpm, same sheet]
-  RPM_IDLE: 550,         // ASSUMPTION (Scania idle speed not in the sheet; 550 is typical for DC13)
-  J: 4.0,                // kg m^2, crank+flywheel+clutch ASSUMPTION (13 L diesel 3-5 kg m^2)
-  T_FRIC_AT_1300: 290,   // Nm motoring torque at 1300 rpm ASSUMPTION (~12.6% of peak, typical diesel FMEP)
+// Engine parts, as data. A profile is everything the driveline needs to know about the
+// engine: the torque curve, the governed speed, the inertia, the braking torque and the
+// heaviest combination it is rated to pull. The upgrade shop adds an entry to this table;
+// nothing else in the driveline changes when it does.
+export const ENGINES = {
+  stock: {
+    id: 'stock',
+    name: 'Scania DC13 440',
+    tPeak: 2300,          // Nm, flat 1000-1300   [Scania R440 spec sheet, Jun 2014]
+    rpmPeakLo: 1000,
+    rpmPeakHi: 1300,
+    pRated: 324000,       // W @1900 rpm          [same]
+    rpmRated: 1900,
+    rpmGov: 2400,         // fuel cut             [engine-brake rating 261 kW @2400, same sheet]
+    rpmIdle: 550,         // ASSUMPTION (Scania idle speed not in the sheet; 550 is typical)
+    j: 4.0,               // kg m^2, crank+flywheel+clutch ASSUMPTION (13 L diesel 3-5)
+    tFric1300: 290,       // Nm motoring torque at 1300 rpm ASSUMPTION (~12.6% of peak)
+    brakeNm: 1039,        // Nm at the governor: the sheet's 261 kW at 2400 rpm
+    maxGcw: 66000,        // kg, the R440 sheet's CMT
+    note: 'The truck as built. Every accepted number in this project is this profile.',
+  },
+  heavy: {
+    id: 'heavy',
+    name: 'Scania DC16 620 V8',
+    // The R620's figures from the same cab range: 620 hp, 3,000 Nm flat 1000-1400. It is a
+    // real engine, not a fantasy one - it is just not the 440 the truck was audited against.
+    tPeak: 3000,
+    rpmPeakLo: 1000,
+    rpmPeakHi: 1400,
+    pRated: 456000,       // W @1900 rpm
+    rpmRated: 1900,
+    rpmGov: 2500,         // the V8 revs a little higher
+    rpmIdle: 550,
+    j: 4.6,               // ASSUMPTION, bigger crank and flywheel than the DC13
+    tFric1300: 330,       // ASSUMPTION, 16 L V8 has more friction
+    brakeNm: 1250,        // CHOSEN: a stronger retarder, not sourced
+    maxGcw: 75000,        // CHOSEN: the heaviest combination this profile is rated to pull
+    note: 'Upgrade profile. Faster and heavier, at the cost of being a different engine.',
+  },
 };
+export const DEFAULT_ENGINE = 'heavy';
+export const ENGINE = ENGINES.stock;   // the old name, so nothing that imports it breaks
+
+// A profile, a profile id, or nothing. Nothing means stock, so every harness and every
+// accepted number keeps meaning what it meant; the game passes 'heavy' itself.
+function resolveEngine(e) {
+  if (!e) return ENGINE;
+  if (typeof e === 'string') return ENGINES[e] || ENGINE;
+  return e;
+}
 
 // Full-load brake torque, read off Scania's own DC13 440 torque graph (G-series sheet, AU 2016):
 // flat 2300 from 1000 to 1300, then a straight decline that passes 1628 Nm at 1900 rpm
 // (which is exactly 324 kW) and would reach 1069 Nm at the 2400 rpm governor.
-export function torqueFullLoad(rpm) {
-  if (rpm >= ENGINE.RPM_GOV) return 0;
-  if (rpm <= 600) return 1500;                       // below the published graph; ASSUMPTION
-  if (rpm < ENGINE.RPM_PEAK_LO) {
-    const u = (rpm - 600) / (ENGINE.RPM_PEAK_LO - 600);
+export function torqueFullLoad(rpm, e) {
+  e = resolveEngine(e);
+  if (rpm >= e.rpmGov) return 0;
+  const tLow = 0.652 * e.tPeak;                      // 1,500 Nm on the 440: the graph starts at 1000, ASSUMPTION below it
+  if (rpm < e.rpmPeakLo) {
+    const u = (rpm - 600) / (e.rpmPeakLo - 600);
     const s = u * u * (3 - 2 * u);
-    return 1500 + (ENGINE.T_PEAK - 1500) * s;
+    return tLow + (e.tPeak - tLow) * s;
   }
-  if (rpm <= ENGINE.RPM_PEAK_HI) return ENGINE.T_PEAK;
-  const tRated = ENGINE.P_RATED / (ENGINE.RPM_RATED * 2 * Math.PI / 60);   // 1628.4 Nm
-  const slope = (ENGINE.T_PEAK - tRated) / (ENGINE.RPM_RATED - ENGINE.RPM_PEAK_HI); // Nm/rpm
-  return Math.max(0, ENGINE.T_PEAK - slope * (rpm - ENGINE.RPM_PEAK_HI));
+  if (rpm <= e.rpmPeakHi) return e.tPeak;
+  const tRated = e.pRated / (e.rpmRated * 2 * Math.PI / 60);   // 1,628.4 Nm on the 440
+  const slope = (e.tPeak - tRated) / (e.rpmRated - e.rpmPeakHi); // Nm/rpm
+  return Math.max(0, e.tPeak - slope * (rpm - e.rpmPeakHi));
 }
 
 // Engine brake: Scania R440 sheet rates the engine brake at 261 kW at 2400 rpm.
 // 261 kW at 2400 rpm = 1039 Nm; torque is taken proportional to rpm (constant power).
-export function engineBrakeTorque(rpm) {
-  return 1039 * Math.min(1, Math.max(0, rpm / 2400));
+export function engineBrakeTorque(rpm, e) {
+  e = resolveEngine(e);
+  return e.brakeNm * Math.min(1, Math.max(0, rpm / e.rpmGov));
 }
 
-export function frictionTorque(rpm) {
-  return ENGINE.T_FRIC_AT_1300 * (0.35 + 0.65 * rpm / 1300);
+export function frictionTorque(rpm, e) {
+  e = resolveEngine(e);
+  return e.tFric1300 * (0.35 + 0.65 * rpm / 1300);
 }
 
 // Scania GRS905 with Opticruise, 12 forward gears + 2 crawler [R440 spec sheet, Jun 2014]
@@ -93,8 +134,9 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 export class Drivetrain {
   constructor(opts = {}) {
     this.v = 0;                 // m/s
+    this.engine = resolveEngine(opts.engine);   // the engine part this truck is built with
     this.mass = opts.mass || VEHICLE.massLaden;
-    this.we = ENGINE.RPM_IDLE * RPM2RAD;   // engine speed rad/s
+    this.we = this.engine.rpmIdle * RPM2RAD;   // engine speed rad/s
     this.gear = this.pickStartGear();      // index into ratios
     this.launchHold = true;
     this.dir = 1;                          // 1 = D, 0 = N
@@ -125,7 +167,7 @@ export class Drivetrain {
   // reason. Slip time rises monotonically with the gear, so the first miss ends the search.
   pickStartGear() {
     const we = LAUNCH_RPM * RPM2RAD;
-    const Te = torqueFullLoad(LAUNCH_RPM);         // what the clutch carries while slipping
+    const Te = torqueFullLoad(LAUNCH_RPM, this.engine);   // what the clutch carries while slipping
     let best = GEARBOX.firstRoadGear;
     for (let g = GEARBOX.firstRoadGear; g < GEARBOX.ratios.length; g++) {
       const i = GEARBOX.ratios[g] * GEARBOX.finalDrive;
@@ -145,8 +187,8 @@ export class Drivetrain {
   // engine torque for a throttle command, rad/s engine speed
   engineTorque(throttle, we) {
     const rpm = we / RPM2RAD;
-    if (rpm >= ENGINE.RPM_GOV) return -frictionTorque(rpm);        // fuel cut at the governor
-    if (this.cutting) return -frictionTorque(rpm);                 // torque cut: fuel off
+    if (rpm >= this.engine.rpmGov) return -frictionTorque(rpm, this.engine);   // fuel cut
+    if (this.cutting) return -frictionTorque(rpm, this.engine);    // torque cut: fuel off
     if (this.revMatchTarget !== null) {                            // shift: ECU drives to target
       const err = this.revMatchTarget - we;
       return clamp(err * 18, -frictionTorque(rpm), torqueFullLoad(rpm) * 0.6);
@@ -158,17 +200,17 @@ export class Drivetrain {
       // 4 kg m^2 crank, and it left the engine hunting between 600 and 620 rpm. 1.7 Nm per
       // rpm gives a 0.25 s first-order settle and no overshoot.
       if (Math.abs(this.v) < 0.6) {
-        const target = ENGINE.RPM_IDLE + 60;                      // 610 rpm, as before
+        const target = this.engine.rpmIdle + 60;                  // 610 rpm on the 440
         // No friction feed-forward: in this model friction is only a torque the engine
         // returns, not a separate loss on the crank, so adding it here would push the
         // settle point up until the proportional term cancelled it (measured: 732 rpm
         // instead of 610). Pure proportional holds the target with no droop.
-        return clamp((target - rpm) * 1.7, -frictionTorque(rpm), torqueFullLoad(rpm) * 0.5);
+        return clamp((target - rpm) * 1.7, -frictionTorque(rpm, this.engine), torqueFullLoad(rpm, this.engine) * 0.5);
       }
       // rolling: the driveline is turning the engine, so motoring plus the retarder
-      return -(frictionTorque(rpm) + engineBrakeTorque(rpm));
+      return -(frictionTorque(rpm, this.engine) + engineBrakeTorque(rpm, this.engine));
     }
-    return throttle * torqueFullLoad(rpm) - (1 - throttle) * frictionTorque(rpm) * 0;
+    return throttle * torqueFullLoad(rpm, this.engine) - (1 - throttle) * frictionTorque(rpm, this.engine) * 0;
   }
 
   roadLoadForce(v) {
@@ -288,14 +330,14 @@ export class Drivetrain {
     } else {
       // locked: one body, engine inertia reflected through the gearing
       const mEff = this.mass * VEHICLE.rotFactor;
-      const jRefl = ENGINE.J * (iNow / VEHICLE.wheelR) ** 2 * GEARBOX.efficiency;
+      const jRefl = this.engine.j * (iNow / VEHICLE.wheelR) ** 2 * GEARBOX.efficiency;
       const Fdrive = gripClamp(Te * iNow * GEARBOX.efficiency / VEHICLE.wheelR * dirSign, tractionMax);
       const Froad = this.roadLoadForce(this.v) + this.brakeForce(input.brake, this.v);
       const a = (Fdrive - Froad) / (mEff + jRefl);
       this.v += a * h;
       this.accel = a;
       this.we = Math.abs(this.v) * iNow / VEHICLE.wheelR;
-      Tc = Te - ENGINE.J * a * (iNow / VEHICLE.wheelR);
+      Tc = Te - this.engine.j * a * (iNow / VEHICLE.wheelR);
       this.slipping = false;
       this.locked = true;
       this.launching = false;
@@ -304,8 +346,8 @@ export class Drivetrain {
     }
 
     // ---------- slipping / open: two bodies ----------
-    this.we += (Te - Tc) / ENGINE.J * h;
-    if (this.we < ENGINE.RPM_IDLE * RPM2RAD) this.we = ENGINE.RPM_IDLE * RPM2RAD;
+    this.we += (Te - Tc) / this.engine.j * h;
+    if (this.we < this.engine.rpmIdle * RPM2RAD) this.we = this.engine.rpmIdle * RPM2RAD;
     const Fdrive = gripClamp(Tc * iNow * GEARBOX.efficiency / VEHICLE.wheelR * dirSign, tractionMax);
     const Froad = this.roadLoadForce(this.v) + this.brakeForce(input.brake, this.v);
     const a = (Fdrive - Froad) / (this.mass * VEHICLE.rotFactor);

@@ -5,7 +5,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { buildCab, gaugeFaceTexture, centreDisplay } from './interior.js';
 import { installWheelSpin } from './wheel.js';
 import { splitWheelSpin } from './wheelsplit.js';
-import { Drivetrain, GEARBOX, ENGINE, VEHICLE } from './driveline.js';
+import { Drivetrain, GEARBOX, ENGINE, ENGINES, DEFAULT_ENGINE, VEHICLE } from './driveline.js';
 import { OFFROAD_X } from './road.js';
 
 
@@ -223,7 +223,8 @@ export class Truck {
     this.parkedTrailer = null;     // world pose the trailer keeps when it is dropped
     this.trailerWrap = null;       // the trailer node that is actually drawn
     this.tractionMax = 0;          // tyre limit, first frame unlimited
-    this.dl = new Drivetrain({ mass: this.mass });
+    this.engineId = DEFAULT_ENGINE;   // the part fitted today; the shop will change this
+    this.dl = new Drivetrain({ mass: this.mass, engine: this.engineId });
     this._models = new Map();   // one decode per URL: the body and the cab are the same file
   }
 
@@ -948,6 +949,19 @@ export class Truck {
   // because there |x| IS the distance to the centre line
   setCentreQuery(fn) { this.centreQuery = typeof fn === 'function' ? fn : null; }
 
+  // Fit an engine part by id. 'stock' restores the truck the project was audited against,
+  // so the reference is always one call away and never a code change.
+  setEngine(id) {
+    const part = ENGINES[id];
+    if (!part) return false;
+    this.engineId = id;
+    this.dl.engine = part;
+    if (Math.abs(this.speed) < 0.5) { this.dl.gear = this.dl.pickStartGear(); }
+    else this.gearRepick = true;
+    this.tractionMax = 0;
+    return true;
+  }
+
   // Drop the trailer or pick it up. This is the only way to be a bobtail: the mass, the
   // tyre limit and the articulation all follow the coupling, and a dropped trailer keeps
   // the world pose it had when it came off, so the driver has to go back for it.
@@ -1003,7 +1017,7 @@ export class Truck {
     this.coupled = true; this.parkedTrailer = null; this.mass = MASS_LOADED; this.gearRepick = false;
     if (this.trailerPivot) this.trailerPivot.visible = true;
     this.rpm = ENGINE.RPM_IDLE; this.shiftT = 0;
-    this.dl = new Drivetrain({ mass: this.mass });
+    this.dl = new Drivetrain({ mass: this.mass, engine: this.engineId });
     this.pitchVel = 0; this.squat = 0; this.shiftBlip = 0; this.shiftFlare = 0; this.shiftLoad = 1;
   }
 

@@ -710,6 +710,16 @@ try {
   const sl = $('ctrlSens');
   if (sl) {
     sl.value = String(Math.round(((input.ctrl && input.ctrl.sens) || 1) * 100));
+    // the engine part: 'heavy' is fitted, 'stock' is the truck every accepted number was
+    // measured on, and it has to be one press away or "he can go back" is not true
+    document.querySelectorAll('#engseg button').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (!truck) return;
+        if (truck.setEngine(b.dataset.eng)) {
+          document.querySelectorAll('#engseg button').forEach((o) => o.classList.toggle('on', o === b));
+        }
+      });
+    });
     const sensVal = document.getElementById('ctrlSensVal');
     const showSens = () => { if (sensVal) sensVal.textContent = (Number(sl.value) / 100).toFixed(2); };
     showSens();
