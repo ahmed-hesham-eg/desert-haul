@@ -37,6 +37,30 @@ FILES = [
     'assets/ui/hud.css', 'assets/ui/hud.js', 'assets/ui/garage.css', 'assets/ui/garage.js',
 ]
 
+# --- the list must match the tree ---------------------------------------------------
+# The three audio files existed, the game requested them, and FILES did not contain them, so
+# a deploy shipped a site with three 404s while every table said the audio was fine. That was
+# invisible from the tree. This check FAILS CLOSED: if it cannot run, nothing is uploaded.
+try:
+    _missing = [f for f in FILES if not os.path.exists(os.path.join(ROOT, f))]
+    if _missing:
+        raise SystemExit('deploy aborted: %d file(s) in FILES do not exist:' % len(_missing) + ' ' + ', '.join(_missing))
+    import re as _re
+    _pat = _re.compile(r'[./](assets/[A-Za-z0-9_./-]+)')
+    _refs = set()
+    for _f in ('index.html', 'bundle.js', 'sw.js'):
+        _p = os.path.join(ROOT, _f)
+        if os.path.exists(_p):
+            _refs.update(_pat.findall(open(_p, 'r', errors='ignore').read()))
+    _unlisted = sorted(r for r in _refs if r not in FILES)
+    if _unlisted:
+        raise SystemExit('deploy aborted: the build references %d file(s) not in FILES:' % len(_unlisted) + ' ' + ', '.join(_unlisted))
+    print('list check: %d entries on disk, every referenced asset listed' % len(FILES))
+except SystemExit:
+    raise
+except Exception as _e:
+    raise SystemExit('deploy aborted: the FILES check itself failed (%s) - failing closed' % _e)
+
 tree = []
 total = 0
 

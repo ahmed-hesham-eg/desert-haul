@@ -34,6 +34,11 @@
   .title{font-size:clamp(26px,7vw,44px);font-weight:650;letter-spacing:-.02em;margin:-8px 0 0}
   .bar{width:min(240px,52vw);height:2px;background:rgba(244,237,226,.14);overflow:hidden;border-radius:2px}
   .bar i{display:block;height:100%;width:0%;background:var(--amber);transition:width .25s ease}
+  /* the model phase is a download whose progress we cannot see: a moving stripe says "working"
+     instead of a bar that pretends to be finished */
+  .bar i.indet{background:repeating-linear-gradient(90deg,var(--amber) 0 14px,rgba(255,176,74,.35) 14px 28px);
+    background-size:56px 100%;animation:sweep .9s linear infinite}
+  @keyframes sweep{from{background-position:0 0}to{background-position:56px 0}}
   .pct{font-size:11px;letter-spacing:.18em;color:var(--dim)}
   .err{max-width:min(520px,86vw);font-size:12.5px;line-height:1.5;color:#ff9c8a;text-align:center;white-space:pre-wrap}
 

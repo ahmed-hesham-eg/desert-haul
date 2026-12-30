@@ -41,7 +41,7 @@ const TRAILER_SCRUB = (() => {
 // launch and 0-60 are unchanged. Steps are all 1.52-1.53, so an upshift at 1,750
 // lands near 1,150 rpm and nothing hunts.
 // The driveline itself is documented in src/driveline.js: Scania DC13 440, GRS905 12+2,
-// 3.08 final drive, 40 t. The two numbers below are game rules, not vehicle figures.
+// 2.71 final drive, 40 t. The two numbers below are game rules, not vehicle figures.
 const DRIVE_TOP = 40.0;        // m/s = 144 km/h, above the model's own 138 km/h top, so the
                                // old 33.333 clamp can no longer stop the truck short of 120
 const REV_TOP = 9.3 / 3.6;     // m/s, the crawler's governed reverse speed
@@ -197,12 +197,30 @@ export class Truck {
     this.wheels = [];
     this.time = 0;
     this.mass = MASS_LOADED;
+    this.tractionMax = 0;          // tyre limit, first frame unlimited
     this.dl = new Drivetrain({ mass: this.mass });
+    this._models = new Map();   // one decode per URL: the body and the cab are the same file
   }
 
   // A GLB that never fires load or error hangs the boot on a promise that cannot settle:
   // measured on the live build, the loading screen sat on "model" for over a minute with
   // nothing behind it. Every model fetch gets a deadline and one retry, like the textures.
+  // TRUCK_MODEL.body and TRUCK_MODEL.cab are the same file, so the boot used to fetch and
+  // decode scania-v8.glb twice: 3.2 MB of an 11.4 MB cold load, on mobile data, for nothing.
+  // Both consumers mutate what they are handed - the body path re-parents parts into the cab
+  // pivot and sets rotation.order on the wheels, the cab path recolours materials - so sharing
+  // one scene would have one consumer eating the other's edits. Each gets a CLONE of the
+  // pristine scene instead; clone(true) shares geometry and materials, so the cost is the
+  // scene graph, not the meshes.
+  async loadModel(loader, url, label) {
+    let pristine = this._models.get(url);
+    if (!pristine) {
+      pristine = await this.loadGLB(loader, url, undefined, label);
+      this._models.set(url, pristine);
+    }
+    return { scene: pristine.scene.clone(true), animations: pristine.animations };
+  }
+
   loadGLB(loader, url, onProgress, label) {
     // ONE 30 s budget for the whole load, shared by both attempts. It used to be 30 s per
     // attempt, so a stalled model reached the failed state at 61.5 s: measured on a blocked
@@ -326,7 +344,7 @@ export class Truck {
     // +Z. Placement = scale(0.07746) then move the rear axle onto the rig's origin.
     const bodyUrl = (typeof window !== 'undefined' && window.__BODY_URL) || TRUCK_MODEL.body;
     if (bodyUrl && /scania/.test(bodyUrl)) {
-      const bg = await this.loadGLB(loader, bodyUrl, undefined, 'body');
+      const bg = await this.loadModel(loader, bodyUrl, 'body');
       const bm = bg.scene;
       stripTransmission(bm, 'scania body');
       const sc = 0.07746;
@@ -406,7 +424,7 @@ export class Truck {
     const cabUrl = (typeof window !== 'undefined' && window.__CAB_URL) || TRUCK_MODEL.cab;
     if (cabUrl) {
       try {
-      const g = await this.loadGLB(loader, cabUrl, undefined, 'cab');
+      const g = await this.loadModel(loader, cabUrl, 'cab');
       const root = g.scene;
       root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
       // recolour: the source model is stylised coral; a truck dash should read dark
@@ -1057,11 +1075,14 @@ export class Truck {
     const brake = input.brake;
     const dir = input.dir === undefined ? 1 : input.dir;
 
-    // --- driveline: documented Scania DC13 440 / GRS905 / 3.08, 40 t ---
+    // --- driveline: documented Scania DC13 440 / GRS905 / 2.71, 40 t ---
     // Everything below the wheel force - torque curve, clutch slip, the 12+2 box, the 0.40 s
     // shift, the rev-match, road load - is driveline.js. This block only adapts it to the
     // chassis state the rest of truck.js reads.
-    this.dl.step(h, { throttle, brake, dir });
+    // tractionMax is last step's tyre limit: the axle load it comes from depends on the
+    // acceleration this step produces, so it is fed back one frame late rather than
+    // solved inside the driveline. Without it a bobtail launched as if grip were infinite.
+    this.dl.step(h, { throttle, brake, dir, tractionMax: this.tractionMax });
     this.speed = THREE.MathUtils.clamp(this.dl.v, -REV_TOP, DRIVE_TOP);
     this.rpm = this.dl.rpm;
     this.gear = this.dl.gear;                       // 0..13, an index into GEARBOX.labels
@@ -1113,6 +1134,7 @@ export class Truck {
     const Nf = Math.max(0, this.mass * G * FRONT_SHARE - (this.mass * this.accel * HCG) / WHEELBASE);
     const Nr = Math.max(0, this.mass * G * (1 - FRONT_SHARE) + (this.mass * this.accel * HCG) / WHEELBASE);
     const tractionMax = mu * Nr;            // rear axle does the driving
+    this.tractionMax = tractionMax;         // handed to the driveline next step
     if (drive > tractionMax) { this.wheelSlip = (drive - tractionMax) / Math.max(1, tractionMax); drive = tractionMax; }
     else this.wheelSlip = 0;
 

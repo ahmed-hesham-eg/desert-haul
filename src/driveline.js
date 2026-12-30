@@ -48,7 +48,9 @@ export const GEARBOX = {
   ratios: [16.41, 13.28, 11.32, 9.16, 7.19, 5.82, 4.63, 3.75, 3.02, 2.44, 1.92, 1.55, 1.24, 1.00],
   labels: ['CL', 'CH', '1L', '1H', '2L', '2H', '3L', '3H', '4L', '4H', '5L', '5H', '6L', '6H'],
   firstRoadGear: 2,      // index of 1L: crawlers are for heavy starts only
-  finalDrive: 3.08,      // Scania R780 single reduction, standard ratio [same sheet]
+  finalDrive: 2.71,      // single reduction as built on the reference vehicle [Scania chassis
+                         // datasheet, VIN YS2R4X20005304641]. 3.08 was one of the ratios on the
+                         // R780 sheet; 2.71 is the axle this vehicle actually runs.
   efficiency: 0.92,      // ASSUMPTION, driveline mechanical efficiency
   T_CAP: 2700,           // Nm clutch/gearbox rating [Scania gearbox data sheet: GRS905 max 2700 Nm]
   shiftTime: 0.40,       // s, full torque interruption [Scania press release 21 Sep 2016: GRS905 changes gear in 0.4 s]
@@ -66,6 +68,23 @@ export const VEHICLE = {
 };
 
 const RPM2RAD = 2 * Math.PI / 60;
+
+// A drive force larger than the tyres can hold does not reach the road. The excess is
+// wheelspin, which this model does not simulate (no wheel inertia), so the engine keeps
+// its road-speed rpm while the force is capped: first-order, and the part that shows on
+// screen - the truck accelerating at the grip limit instead of as if grip were infinite.
+function gripClamp(F, tractionMax) {
+  if (!(tractionMax > 0)) return F;
+  return Math.sign(F) * Math.min(Math.abs(F), tractionMax);
+}
+
+// No automated start above 3L, whatever the load. pickStartGear() below picks the
+// tallest gear that can still launch the mass, which is right for a laden combination
+// but puts a light tractor in 6H: at 7,677 kg it chose the top gear, lugged to 21 km/h
+// and then cascaded back down through four gears (0-60 in 12.3 s instead of 6.5).
+// 3L is the gear a 40 t combination starts in, so capping there leaves the laden launch
+// untouched and keeps a bobtail start sensible.
+const START_GEAR_MAX = 6;   // index of 3L in GEARBOX.ratios
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
 export class Drivetrain {
@@ -100,7 +119,7 @@ export class Drivetrain {
     for (let g = GEARBOX.firstRoadGear; g < GEARBOX.ratios.length; g++) {
       const i = GEARBOX.ratios[g] * GEARBOX.finalDrive;
       const F = ENGINE.T_PEAK * i * GEARBOX.efficiency / VEHICLE.wheelR;
-      if (F <= want) return g;
+      if (F <= want) return Math.min(g, START_GEAR_MAX);
     }
     return GEARBOX.firstRoadGear;
   }
@@ -142,9 +161,15 @@ export class Drivetrain {
     return this;
   }
 
+  // input.tractionMax (N, optional): the drive force the tyres can actually put down.
+  // The caller supplies the PREVIOUS step's value, because the axle load it comes from
+  // depends on this step's acceleration: one frame of lag at 120 Hz, invisible, and the
+  // alternative is a circular dependency inside the step. Omit it and the driveline
+  // behaves exactly as before, so nothing that does not pass it changes.
   step(h, input) {
     const throttle = clamp(input.throttle || 0, 0, 1);
     const dir = input.dir === undefined ? 1 : input.dir;
+    const tractionMax = input.tractionMax;
     if (dir !== this.dir) {
       this.dir = dir;
       this.v = 0;
@@ -224,7 +249,7 @@ export class Drivetrain {
       // locked: one body, engine inertia reflected through the gearing
       const mEff = this.mass * VEHICLE.rotFactor;
       const jRefl = ENGINE.J * (iNow / VEHICLE.wheelR) ** 2 * GEARBOX.efficiency;
-      const Fdrive = Te * iNow * GEARBOX.efficiency / VEHICLE.wheelR * dirSign;
+      const Fdrive = gripClamp(Te * iNow * GEARBOX.efficiency / VEHICLE.wheelR * dirSign, tractionMax);
       const Froad = this.roadLoadForce(this.v) + this.brakeForce(input.brake, this.v);
       const a = (Fdrive - Froad) / (mEff + jRefl);
       this.v += a * h;
@@ -240,7 +265,7 @@ export class Drivetrain {
     // ---------- slipping / open: two bodies ----------
     this.we += (Te - Tc) / ENGINE.J * h;
     if (this.we < ENGINE.RPM_IDLE * RPM2RAD) this.we = ENGINE.RPM_IDLE * RPM2RAD;
-    const Fdrive = Tc * iNow * GEARBOX.efficiency / VEHICLE.wheelR * dirSign;
+    const Fdrive = gripClamp(Tc * iNow * GEARBOX.efficiency / VEHICLE.wheelR * dirSign, tractionMax);
     const Froad = this.roadLoadForce(this.v) + this.brakeForce(input.brake, this.v);
     const a = (Fdrive - Froad) / (this.mass * VEHICLE.rotFactor);
     this.v += a * h;
@@ -266,7 +291,7 @@ export class Drivetrain {
     // slips the two are different, and using the engine made the box climb gears at rest.
     const winRpm = this.v * this.ratio() / VEHICLE.wheelR / RPM2RAD;
     const ref = winRpm;
-    const upAt = 1250 + 600 * throttle;      // 1850 rpm at full throttle
+    const upAt = 1250 + 800 * throttle;      // 2050 rpm at full throttle
     const downAt = 900;
     if (ref > upAt) {
       let target = -1;
