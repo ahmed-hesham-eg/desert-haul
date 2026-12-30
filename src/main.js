@@ -348,6 +348,9 @@ if (hitchBtn) {
         n.hidden = false; clearTimeout(n.__t); n.__t = setTimeout(() => { n.hidden = true; }, 1800);
       }
     }
+    // the button is written on the HUD tick, so without this it keeps showing the state from
+    // before the press for up to a second - a button that lies about the thing it just did
+    hitchLabel();
   };
   hitchBtn.addEventListener('click', (e) => { e.preventDefault(); toggle(); });
   hitchBtn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
@@ -823,7 +826,7 @@ window.addEventListener('keydown', (e) => {
   // H drops the trailer or picks it up: the only way to drive the tractor as a bobtail.
   // Dropping it leaves it where it came off; picking it up needs the tractor within 10 m
   // of the kingpin and under 2 m/s, so it cannot be collected from across the map.
-  if (e.key.toLowerCase() === 'h' && truck && started) truck.setCoupled(!truck.coupled);
+  if (e.key.toLowerCase() === 'h' && truck && started) { truck.setCoupled(!truck.coupled); hitchLabel(); }
 });
 {
   const cv = $('c');
