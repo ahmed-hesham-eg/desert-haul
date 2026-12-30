@@ -7,7 +7,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Desert Haul — Phase 0</title>
+<title>Desert Haul</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%230d0b09%27/%3E%3Cpath d=%27M6 22h20M9 22V12h9l3 4h5v6%27 stroke=%27%23ffb04a%27 stroke-width=%272.4%27 fill=%27none%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./assets/ui/hud.css">
+<link rel="stylesheet" href="./assets/ui/garage.css">
 <style>
   :root{
     --ink:#f4ede2;
@@ -45,58 +48,32 @@
   #go:active{transform:scale(.97);background:rgba(255,176,74,.22)}
   .keys{font-size:11.5px;color:rgba(244,237,226,.42);letter-spacing:.03em;text-align:center;line-height:1.7;max-width:86vw}
 
-  /* ---------- hud ---------- */
-  #hud{position:fixed;inset:0;z-index:20;pointer-events:none;opacity:0;transition:opacity .6s ease}
-  #hud.on{opacity:1}
-
-  #speed{position:absolute;left:calc(14px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top));
-    display:flex;align-items:flex-end;gap:8px}
-  #spd{font-size:clamp(30px,7.4vh,44px);font-weight:650;line-height:.86;letter-spacing:-.03em;text-shadow:0 2px 12px rgba(0,0,0,.5)}
-  #speed .unit{font-size:11px;letter-spacing:.16em;color:var(--dim);padding-bottom:5px}
-  #gear{position:absolute;left:calc(15px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top) + 44px);
-    font-size:11px;letter-spacing:.18em;color:var(--dim)}
-  #gear b{color:var(--amber);font-weight:600}
-
-  #rpm{position:absolute;left:calc(15px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top) + 62px);
-    width:96px;height:3px;background:rgba(244,237,226,.16);border-radius:2px;overflow:hidden}
-  #rpm i{display:block;height:100%;width:0%;background:var(--amber);transition:width .08s linear}
-
-  #meta{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top));
-    text-align:right;font-size:10.5px;letter-spacing:.14em;color:rgba(244,237,226,.4);line-height:1.6}
-  #fps b{color:rgba(244,237,226,.72);font-weight:600}
-
-  #track{position:absolute;left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top));
-    width:min(260px,36vw);height:2px;background:rgba(244,237,226,.14)}
-  #track i{display:block;height:100%;width:0%;background:rgba(255,176,74,.85)}
-  #track span{position:absolute;left:50%;top:8px;transform:translateX(-50%);font-size:9.5px;letter-spacing:.2em;color:rgba(244,237,226,.34);white-space:nowrap}
-
-  /* ---------- controls ---------- */
-  #ctl{position:fixed;inset:0;z-index:30;pointer-events:none;opacity:0;transition:opacity .4s ease}
-  #ctl.on{opacity:1}
-  .pad{position:absolute;pointer-events:auto;display:flex;align-items:center;justify-content:center;
-    border:1px solid rgba(244,237,226,.22);background:rgba(18,15,12,.34);
-    color:rgba(244,237,226,.82);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
-    transition:background .08s ease,border-color .08s ease,transform .06s ease}
-  .pad.hit{background:rgba(255,176,74,.28);border-color:rgba(255,176,74,.7)}
-  .pad svg{width:46%;height:46%;display:block;fill:currentColor}
-
-  #left{left:calc(16px + env(safe-area-inset-left));bottom:calc(20px + env(safe-area-inset-bottom));
-    width:clamp(62px,15vh,84px);height:clamp(62px,15vh,84px);border-radius:18px}
-  #right{left:calc(16px + env(safe-area-inset-left) + clamp(62px,15vh,84px) + 10px);bottom:calc(20px + env(safe-area-inset-bottom));
-    width:clamp(62px,15vh,84px);height:clamp(62px,15vh,84px);border-radius:18px}
-
-  #gas{right:calc(16px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));
-    width:clamp(78px,19vh,104px);height:clamp(78px,19vh,104px);border-radius:50%;
-    border-color:rgba(255,176,74,.5);background:rgba(255,176,74,.13)}
-  #gas.hit{background:rgba(255,176,74,.42)}
-  #brake{right:calc(16px + env(safe-area-inset-right) + clamp(78px,19vh,104px) + 12px);bottom:calc(20px + env(safe-area-inset-bottom));
-    width:clamp(62px,15vh,84px);height:clamp(62px,15vh,84px);border-radius:50%}
-  .pad .lbl{position:absolute;font-size:9px;letter-spacing:.18em;color:rgba(244,237,226,.45)}
-
+  /* ---------- sound + settings ---------- */
   #mute{position:fixed;right:calc(14px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));
     z-index:31;pointer-events:auto;width:34px;height:34px;border-radius:50%;border:1px solid rgba(244,237,226,.18);
     background:rgba(18,15,12,.3);color:rgba(244,237,226,.6);display:none;align-items:center;justify-content:center;font-size:13px}
   #mute.on{display:flex}
+
+  #settingsBtn{position:fixed;right:calc(14px + env(safe-area-inset-right));top:calc(60px + env(safe-area-inset-top));
+    z-index:33;pointer-events:auto;width:36px;height:36px;border-radius:50%;border:1px solid rgba(244,237,226,.18);
+    background:rgba(18,15,12,.34);color:rgba(244,237,226,.7);display:none;align-items:center;justify-content:center}
+  #settingsBtn.on{display:flex}
+  #settingsBtn:active{background:rgba(255,176,74,.24)}
+  #panel{position:fixed;right:calc(14px + env(safe-area-inset-right));top:calc(102px + env(safe-area-inset-top));z-index:33;
+    display:none;flex-direction:column;gap:11px;padding:13px 14px;border-radius:14px;border:1px solid rgba(244,237,226,.16);
+    background:rgba(14,12,10,.86);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);min-width:216px;max-width:min(340px,calc(100vw - 28px))}
+  #panel.on{display:flex}
+  .prow{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:12px;color:rgba(244,237,226,.72)}
+  .seg{display:flex;gap:6px}
+  .seg button{font:inherit;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;padding:8px 12px;border-radius:9px;
+    border:1px solid rgba(244,237,226,.18);background:rgba(244,237,226,.05);color:rgba(244,237,226,.66)}
+  .seg button.on{background:rgba(255,176,74,.22);border-color:rgba(255,176,74,.6);color:#fff}
+  .buildrow{display:flex;flex-direction:column;gap:3px;padding-bottom:10px;border-bottom:1px solid rgba(244,237,226,.14)}
+  .buildrow .blabel{font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:rgba(244,237,226,.55)}
+  #ver{font-size:15px;font-weight:600;letter-spacing:.01em;color:#fff;white-space:nowrap}
+  .credit{font-size:9.5px;line-height:1.35;color:rgba(244,237,226,.42)}
+  .credit a{color:rgba(244,237,226,.62);text-decoration:underline}
+  #ctrlSens{width:118px;accent-color:#ffb04a;height:22px}
 
   /* ---------- rotate hint ---------- */
   #rotate{position:fixed;inset:0;z-index:60;display:none;flex-direction:column;align-items:center;justify-content:center;
@@ -107,12 +84,17 @@
   @keyframes turn{0%,35%{transform:rotate(0)}55%,100%{transform:rotate(-90deg)}}
   #rotate p{font-size:13px;color:var(--dim);letter-spacing:.05em;margin:0}
 </style>
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#0e0c0a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Desert Haul">
 </head>
 <body>
 <canvas id="c"></canvas>
 
 <div id="loading">
-  <div class="brand">Phase 0 Prototype</div>
   <div class="title">Desert Haul</div>
   <div class="bar"><i id="bar"></i></div>
   <div class="pct mono" id="pct">0%</div>
@@ -120,42 +102,169 @@
 </div>
 
 <div id="start">
-  <div class="brand">Phase 0 Prototype</div>
   <div class="title" style="margin-top:-6px">Desert Haul</div>
   <div class="sub">One truck. Two kilometres of desert road.<br>Drive it and see how it feels.</div>
   <button id="go">Tap to drive</button>
-  <div class="keys">Phone: steer left, gas right, brake next to it.<br>Desktop: arrows or WASD, space to stop, R to reset.</div>
+  <div class="keys">Phone: drag the wheel to steer, gas and brake on the right.<br>Desktop: arrows or WASD, space to stop, R to reset, C for cockpit.</div>
 </div>
 
+<!-- ===================== HUD (HUD/screens lane) ===================== -->
 <div id="hud">
-  <div id="speed"><div id="spd" class="mono">0</div><div class="unit">KM/H</div></div>
-  <div id="gear" class="mono">GEAR <b>1</b></div>
-  <div id="rpm"><i></i></div>
-  <div id="meta" class="mono">
-    <div id="fps"><b>--</b> FPS</div>
-    <div id="scale">--x</div>
+
+  <!-- speedometer: 0 bottom-left, 120 bottom-right, red band from 90 -->
+  <div class="gauge" id="gL">
+    <svg viewBox="0 0 100 100">
+      <circle class="g-rim" cx="50" cy="50" r="47"/>
+      <circle class="g-face" cx="50" cy="50" r="41"/>
+      <circle class="g-red" cx="50" cy="50" r="46.5" stroke-dasharray="54.78 237.39" transform="rotate(337.50 50 50)"/>
+      <line class="g-tick maj" x1="23.13" y1="76.87" x2="18.89" y2="81.11"/>
+      <line class="g-tick" x1="12.12" y1="65.69" x2="9.35" y2="66.84"/>
+      <line class="g-tick maj" x1="12.00" y1="50.00" x2="6.00" y2="50.00"/>
+      <line class="g-tick" x1="12.12" y1="34.31" x2="9.35" y2="33.16"/>
+      <line class="g-tick maj" x1="23.13" y1="23.13" x2="18.89" y2="18.89"/>
+      <line class="g-tick" x1="34.31" y1="12.12" x2="33.16" y2="9.35"/>
+      <line class="g-tick maj" x1="50.00" y1="12.00" x2="50.00" y2="6.00"/>
+      <line class="g-tick" x1="65.69" y1="12.12" x2="66.84" y2="9.35"/>
+      <line class="g-tick maj" x1="76.87" y1="23.13" x2="81.11" y2="18.89"/>
+      <line class="g-tick" x1="87.88" y1="34.31" x2="90.65" y2="33.16"/>
+      <line class="g-tick maj" x1="88.00" y1="50.00" x2="94.00" y2="50.00"/>
+      <line class="g-tick" x1="87.88" y1="65.69" x2="90.65" y2="66.84"/>
+      <line class="g-tick maj" x1="76.87" y1="76.87" x2="81.11" y2="81.11"/>
+      <text class="g-num" x="31.34" y="72.26">0</text>
+      <text class="g-num" x="31.34" y="34.94">40</text>
+      <text class="g-num" x="68.66" y="34.94">80</text>
+      <text class="g-num" x="68.66" y="72.26">120</text>
+      <line id="needleSpd" class="g-needle" x1="50" y1="56" x2="50" y2="12"/>
+      <circle class="g-hub" cx="50" cy="50" r="3.4"/>
+      <g id="ticksL" class="g-hidden"></g>
+    </svg>
+    <div class="gval"><span id="spd" class="mono">0</span><em>KM/H</em></div>
   </div>
-  <div id="track"><i></i><span id="tracklbl">0 / 2000 M</span></div>
+
+  <!-- tachometer: 0 to 2100 rpm, labels x100, red band from 1750 -->
+  <div class="gauge" id="gR">
+    <svg viewBox="0 0 100 100">
+      <circle class="g-rim" cx="50" cy="50" r="47"/>
+      <circle class="g-face" cx="50" cy="50" r="41"/>
+      <circle class="g-red" cx="50" cy="50" r="46.5" stroke-dasharray="36.52 255.65" transform="rotate(360.00 50 50)"/>
+      <line class="g-tick maj" x1="23.13" y1="76.87" x2="18.89" y2="81.11"/>
+      <line class="g-tick" x1="10.03" y1="59.12" x2="7.10" y2="59.79"/>
+      <line class="g-tick maj" x1="14.13" y1="37.45" x2="8.47" y2="35.47"/>
+      <line class="g-tick" x1="24.44" y1="17.94" x2="22.57" y2="15.60"/>
+      <line class="g-tick maj" x1="45.75" y1="12.24" x2="45.07" y2="6.28"/>
+      <line class="g-tick" x1="67.79" y1="13.06" x2="69.09" y2="10.36"/>
+      <line class="g-tick maj" x1="82.18" y1="29.78" x2="87.26" y2="26.59"/>
+      <line class="g-tick" x1="91.00" y1="50.00" x2="94.00" y2="50.00"/>
+      <line class="g-tick maj" x1="82.18" y1="70.22" x2="87.26" y2="73.41"/>
+      <text class="g-num" x="31.34" y="72.26">0</text>
+      <text class="g-num" x="25.08" y="44.88">5</text>
+      <text class="g-num" x="47.04" y="27.37">10</text>
+      <text class="g-num" x="72.35" y="39.56">15</text>
+      <text class="g-num" x="72.35" y="67.64">20</text>
+      <line id="needleRpm" class="g-needle" x1="50" y1="56" x2="50" y2="12"/>
+      <circle class="g-hub" cx="50" cy="50" r="3.4"/>
+      <g id="ticksR" class="g-hidden"></g>
+    </svg>
+    <div class="gval"><span id="dhRpm" class="mono">0</span><em>RPM</em><span id="rpmval" class="mono" style="display:none">0</span></div>
+  </div>
+
+  <div id="gearsel">
+    <button data-dir="1" class="on">D</button>
+    <button data-dir="0">N</button>
+    <button data-dir="-1">R</button>
+  </div>
+
+  <!-- main.js still writes progress into these two; the HUD shows it in the card -->
+  <div id="track" hidden><i></i></div>
+  <span id="tracklbl" hidden>0 / 2000 M</span>
+
+  <!-- minimap: road ahead from the world's road line, truck at the centre -->
+  <div class="dh-map" id="dhMap" aria-label="minimap">
+    <canvas id="dhMapCanvas" width="260" height="260"></canvas>
+  </div>
+
+  <!-- mission card -->
+  <div class="dh-mission" id="dhMission">
+    <i class="dh-mission__flag"></i>
+    <div class="dh-mission__body">
+      <div class="dh-mission__row"><b id="dhJob">Desert Highway</b><em id="dhStatus">1,994 m</em></div>
+      <div class="dh-mission__row dh-mission__row--sub"><span id="dhObj">Reach the end of the route</span><i id="dhTime">0:00</i></div>
+    </div>
+  </div>
+
+  <div class="dh-top">
+    <button id="dhCam" class="dh-rnd" aria-label="camera view">
+      <svg viewBox="0 0 24 24"><path d="M4 8.5h3l1.4-2h7.2L17 8.5h3V19H4z"/><circle cx="12" cy="13.4" r="3.3"/></svg>
+    </button>
+    <button id="dhSet" class="dh-rnd" aria-label="settings">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.4v2.4M12 18.2v2.4M3.4 12h2.4M18.2 12h2.4M5.9 5.9l1.7 1.7M16.4 16.4l1.7 1.7M18.1 5.9l-1.7 1.7M7.6 16.4l-1.7 1.7"/></svg>
+    </button>
+  </div>
 </div>
 
+<!-- ================== driving controls (HUD/screens lane) ================== -->
 <div id="ctl">
-  <div class="pad" id="left" aria-label="steer left">
-    <svg viewBox="0 0 24 24"><path d="M15.5 3.5 7 12l8.5 8.5 1.9-1.9L10.8 12l6.6-6.6z"/></svg>
+  <div id="wheel" aria-label="steering wheel">
+    <div id="wheelInner">
+      <svg viewBox="0 0 100 100">
+        <circle class="rim" cx="50" cy="50" r="41"/>
+        <circle class="rimIn" cx="50" cy="50" r="33"/>
+        <path class="spoke" d="M16 50H39M61 50H84M50 62V86"/>
+        <circle class="hub" cx="50" cy="50" r="13"/>
+        <path class="horn" d="M44.5 50.6h11l-1.1 4.2h-8.8z"/>
+      </svg>
+    </div>
+    <button class="dh-steer dh-steer--l" id="dhLeft" aria-label="steer left">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button class="dh-steer dh-steer--r" id="dhRight" aria-label="steer right">
+      <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
   </div>
-  <div class="pad" id="right" aria-label="steer right">
-    <svg viewBox="0 0 24 24"><path d="M8.5 3.5 17 12l-8.5 8.5-1.9-1.9L13.2 12 6.6 5.4z"/></svg>
-  </div>
+
   <div class="pad" id="brake" aria-label="brake">
-    <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+    <svg viewBox="0 0 24 24" class="pedal"><path d="M9.2 4h5.6a1.6 1.6 0 0 1 1.6 1.5l1.1 10.9a2.6 2.6 0 0 1-2.6 2.9h-5.8a2.6 2.6 0 0 1-2.6-2.9l1.1-10.9A1.6 1.6 0 0 1 9.2 4z"/><path class="rib" d="M7.6 8.4h8.8M7.9 12h8.2M8.2 15.6h7.6"/></svg>
   </div>
   <div class="pad" id="gas" aria-label="throttle">
-    <svg viewBox="0 0 24 24"><path d="M12 5.5 18.5 13H14v5.5h-4V13H5.5z"/></svg>
+    <svg viewBox="0 0 24 24" class="pedal"><path d="M9.2 4h5.6a1.6 1.6 0 0 1 1.6 1.5l1.1 10.9a2.6 2.6 0 0 1-2.6 2.9h-5.8a2.6 2.6 0 0 1-2.6-2.9l1.1-10.9A1.6 1.6 0 0 1 9.2 4z"/><path class="rib" d="M7.6 8.4h8.8M7.9 12h8.2M8.2 15.6h7.6"/></svg>
+  </div>
+
+  <div class="dh-icons">
+    <button class="dh-ico" id="dhSnd" aria-label="sound">
+      <svg viewBox="0 0 24 24"><path d="M4 9.5h3.2L12 5.4v13.2L7.2 14.5H4z"/><path d="M15.6 9.2a3.6 3.6 0 0 1 0 5.6"/><path d="M18 6.6a7.2 7.2 0 0 1 0 10.8"/></svg>
+    </button>
+    <button class="dh-ico" id="dhReset" aria-label="reset truck">
+      <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20.2 4.4v5h-5"/></svg>
+    </button>
+    <button class="dh-ico" id="dhFull" aria-label="fullscreen">
+      <svg viewBox="0 0 24 24"><path d="M4 9.4V4h5.4M20 9.4V4h-5.4M4 14.6V20h5.4M20 14.6V20h-5.4"/></svg>
+    </button>
   </div>
 </div>
+
+<!-- main.js still owns these two; the HUD calls them -->
 <div id="mute" title="sound">♪</div>
+<div id="settingsBtn" aria-label="settings">
+  <svg viewBox="0 0 24 24" width="19" height="19"><path fill="currentColor" d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.9 3.5c0-.5-.1-1-.2-1.5l1.9-1.4-1.9-3.3-2.2.9a7.3 7.3 0 0 0-2.6-1.5L15.5 3h-3.9l-.4 2.2c-1 .3-1.9.8-2.6 1.5l-2.2-.9L4.5 9.1l1.9 1.4a7.7 7.7 0 0 0 0 3l-1.9 1.4 1.9 3.3 2.2-.9c.7.7 1.6 1.2 2.6 1.5l.4 2.2h3.9l.4-2.2c1-.3 1.9-.8 2.6-1.5l2.2.9 1.9-3.3-1.9-1.4c.1-.5.2-1 .2-1.5z"/></svg>
+</div>
+<div id="panel">
+  <div class="buildrow"><span class="blabel">Build</span><span id="ver" class="mono">v1.0</span></div>
+  <div class="credit">Scania R440 by <a href="https://sketchfab.com/3d-models/scania-r440-02b3b13f266f464681b2e5fe03e582d7" target="_blank" rel="noopener">zairiq-123</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, via Sketchfab (download page: <a href="https://sketchfab.com/3d-models/scania-truckinterior-61fb8e301ea34f92a0b7e8bfc38ed7b4" target="_blank" rel="noopener">r34maxpro</a>) - modified: atlases split, wheels and needles separated, gauge faces repainted, interior details added.</div>
+  <div class="credit">Engine: "Big diesel engine" by Joseph SARDIN, CC0, via BigSoundBank</div>
+  <div class="prow"><span>Camera</span><div class="seg"><button data-cam="chase" class="on">Outside</button><button data-cam="orbit">Orbit</button><button data-cam="cockpit">Cockpit</button></div></div>
+  <div class="prow"><span>Truck</span><div class="seg"><button id="resetBtn">Reset</button></div></div>
+  <div class="prow"><span>Steering</span><div class="seg" id="ctrlMode"><button data-mode="wheel" class="on">Wheel</button><button data-mode="buttons">Buttons</button><button data-mode="tilt">Tilt</button></div></div>
+  <div class="prow"><span>Sensitivity</span><input id="ctrlSens" type="range" min="40" max="150" step="5" value="100"></div>
+  <div class="credit" id="tiltNote" style="display:none">Tilt: not available yet on this build - this phone has not given motion access.</div>
+  <div class="prow"><span>Sound</span><div class="seg"><button id="soundRow">On</button></div></div>
+  <div class="prow"><span>Quality</span><div class="seg" id="qseg"><button data-q="2" class="on">High</button><button data-q="1.5">Medium</button><button data-q="1">Low</button></div></div>
+  <div class="prow stats mono"><span id="fps"><b>--</b> FPS</span><span id="scale">--x</span></div>
+</div>
 
 <div id="rotate"><div class="ph"></div><p>Turn your phone sideways to drive.</p></div>
 
 <script src="./bundle.js"></script>
+<script src="./assets/ui/hud.js" defer></script>
+<script src="./assets/ui/garage.js" defer></script>
 </body>
 </html>

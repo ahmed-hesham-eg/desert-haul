@@ -1,0 +1,295 @@
+// Desert Haul — documented driveline model (proposal)
+// Every constant is either quoted from a source (see drive-report.md) or marked ASSUMPTION.
+// No dependencies. Units: SI (m, s, kg, N, rad/s), rpm only at the interfaces.
+
+export const ENGINE = {
+  // Scania DC13 112 440 (R 440): 440 hp (324 kW) @1900 rpm, 2300 Nm @1000-1300 rpm
+  T_PEAK: 2300,          // Nm, flat 1000-1300   [Scania R440 spec sheet, Jun 2014]
+  RPM_PEAK_LO: 1000,
+  RPM_PEAK_HI: 1300,
+  P_RATED: 324000,       // W @1900 rpm          [same]
+  RPM_RATED: 1900,
+  RPM_GOV: 2400,         // fuel cut             [engine-brake rating 261 kW @2400 rpm, same sheet]
+  RPM_IDLE: 550,         // ASSUMPTION (Scania idle speed not in the sheet; 550 is typical for DC13)
+  J: 4.0,                // kg m^2, crank+flywheel+clutch ASSUMPTION (13 L diesel 3-5 kg m^2)
+  T_FRIC_AT_1300: 290,   // Nm motoring torque at 1300 rpm ASSUMPTION (~12.6% of peak, typical diesel FMEP)
+};
+
+// Full-load brake torque, read off Scania's own DC13 440 torque graph (G-series sheet, AU 2016):
+// flat 2300 from 1000 to 1300, then a straight decline that passes 1628 Nm at 1900 rpm
+// (which is exactly 324 kW) and would reach 1069 Nm at the 2400 rpm governor.
+export function torqueFullLoad(rpm) {
+  if (rpm >= ENGINE.RPM_GOV) return 0;
+  if (rpm <= 600) return 1500;                       // below the published graph; ASSUMPTION
+  if (rpm < ENGINE.RPM_PEAK_LO) {
+    const u = (rpm - 600) / (ENGINE.RPM_PEAK_LO - 600);
+    const s = u * u * (3 - 2 * u);
+    return 1500 + (ENGINE.T_PEAK - 1500) * s;
+  }
+  if (rpm <= ENGINE.RPM_PEAK_HI) return ENGINE.T_PEAK;
+  const tRated = ENGINE.P_RATED / (ENGINE.RPM_RATED * 2 * Math.PI / 60);   // 1628.4 Nm
+  const slope = (ENGINE.T_PEAK - tRated) / (ENGINE.RPM_RATED - ENGINE.RPM_PEAK_HI); // Nm/rpm
+  return Math.max(0, ENGINE.T_PEAK - slope * (rpm - ENGINE.RPM_PEAK_HI));
+}
+
+// Engine brake: Scania R440 sheet rates the engine brake at 261 kW at 2400 rpm.
+// 261 kW at 2400 rpm = 1039 Nm; torque is taken proportional to rpm (constant power).
+export function engineBrakeTorque(rpm) {
+  return 1039 * Math.min(1, Math.max(0, rpm / 2400));
+}
+
+export function frictionTorque(rpm) {
+  return ENGINE.T_FRIC_AT_1300 * (0.35 + 0.65 * rpm / 1300);
+}
+
+// Scania GRS905 with Opticruise, 12 forward gears + 2 crawler [R440 spec sheet, Jun 2014]
+export const GEARBOX = {
+  name: 'Scania GRS905 + Opticruise',
+  ratios: [16.41, 13.28, 11.32, 9.16, 7.19, 5.82, 4.63, 3.75, 3.02, 2.44, 1.92, 1.55, 1.24, 1.00],
+  labels: ['CL', 'CH', '1L', '1H', '2L', '2H', '3L', '3H', '4L', '4H', '5L', '5H', '6L', '6H'],
+  firstRoadGear: 2,      // index of 1L: crawlers are for heavy starts only
+  finalDrive: 3.08,      // Scania R780 single reduction, standard ratio [same sheet]
+  efficiency: 0.92,      // ASSUMPTION, driveline mechanical efficiency
+  T_CAP: 2700,           // Nm clutch/gearbox rating [Scania gearbox data sheet: GRS905 max 2700 Nm]
+  shiftTime: 0.40,       // s, full torque interruption [Scania press release 21 Sep 2016: GRS905 changes gear in 0.4 s]
+};
+
+export const VEHICLE = {
+  massLaden: 40000,      // kg, 5-axle combination at the EU legal limit [Dir. 96/53/EC]
+  massEmpty: 15000,      // kg, tractor 7,677 kg + trailer ~7,000 kg [R440 sheet kerb 7,677 kg]
+  wheelR: 0.52,          // m loaded radius, 295/80R22.5 or 315/80R22.5
+  Crr: 0.0055,           // rolling resistance, VECTO standard trailer tyre RRC 5.5 N/kN
+  rho: 1.225,            // kg/m^3 air density at 15 C, sea level
+  CdA: 5.5,              // m^2, Cd 0.62 x A 8.9 (see report for the source)
+  rotFactor: 1.05,       // rotating-mass factor for wheels/axles ASSUMPTION
+  brakeDecel: 3.1,       // m/s^2 at full pedal, kept from the current build (not re-sourced)
+};
+
+const RPM2RAD = 2 * Math.PI / 60;
+const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+
+export class Drivetrain {
+  constructor(opts = {}) {
+    this.v = 0;                 // m/s
+    this.mass = opts.mass || VEHICLE.massLaden;
+    this.we = ENGINE.RPM_IDLE * RPM2RAD;   // engine speed rad/s
+    this.gear = this.pickStartGear();      // index into ratios
+    this.launchHold = true;
+    this.dir = 1;                          // 1 = D, 0 = N
+    this.shiftT = 0;                       // seconds left in the current shift
+    this.shiftFrom = this.gear;
+    this.shiftTo = this.gear;
+    this.clutch = 1;                       // 0..1 commanded engagement
+    this.accel = 0;
+    this.roadLoad = 0;
+    this.wheelForce = 0;
+    this.engTorque = 0;
+    this.clutchTorque = 0;
+    this.slipping = false;
+    this.shifts = 0;
+    this.lastShift = null;
+    this.launching = false;
+    this.revMatchTarget = null;
+    this.cutting = false;
+    this.launchHold = true;
+    this.cutting = false;
+  }
+
+  pickStartGear() {
+    const want = 1.6 * this.mass;   // N at the wheels that a laden combination launches with
+    for (let g = GEARBOX.firstRoadGear; g < GEARBOX.ratios.length; g++) {
+      const i = GEARBOX.ratios[g] * GEARBOX.finalDrive;
+      const F = ENGINE.T_PEAK * i * GEARBOX.efficiency / VEHICLE.wheelR;
+      if (F <= want) return g;
+    }
+    return GEARBOX.firstRoadGear;
+  }
+
+  get rpm() { return this.we / RPM2RAD; }
+  get kmh() { return Math.abs(this.v) * 3.6; }
+
+  ratio() { return GEARBOX.ratios[this.gear] * GEARBOX.finalDrive; }
+
+  // engine torque for a throttle command, rad/s engine speed
+  engineTorque(throttle, we) {
+    const rpm = we / RPM2RAD;
+    if (rpm >= ENGINE.RPM_GOV) return -frictionTorque(rpm);        // fuel cut at the governor
+    if (this.cutting) return -frictionTorque(rpm);                 // torque cut: fuel off
+    if (this.revMatchTarget !== null) {                            // shift: ECU drives to target
+      const err = this.revMatchTarget - we;
+      return clamp(err * 18, -frictionTorque(rpm), torqueFullLoad(rpm) * 0.6);
+    }
+    if (throttle < 0.02) {
+      if (rpm < ENGINE.RPM_IDLE + 60) return frictionTorque(rpm) * 1.10;   // idle governor
+      return -(frictionTorque(rpm) + engineBrakeTorque(rpm));               // engine brake + motoring
+    }
+    return throttle * torqueFullLoad(rpm) - (1 - throttle) * frictionTorque(rpm) * 0;
+  }
+
+  roadLoadForce(v) {
+    return VEHICLE.Crr * this.mass * 9.81 * Math.sign(v) + 0.5 * VEHICLE.rho * VEHICLE.CdA * v * Math.abs(v);
+  }
+
+  brakeForce(brake, v) {
+    // unchanged from the current build: 3.1 m/s^2 at full pedal, scaled by mass
+    return (brake || 0) * VEHICLE.brakeDecel * this.mass * Math.sign(v);
+  }
+
+  update(dt, input) {
+    const h = 1 / 120;
+    const steps = Math.max(1, Math.ceil(dt / h));
+    for (let i = 0; i < steps; i++) this.step(dt / steps, input);
+    return this;
+  }
+
+  step(h, input) {
+    const throttle = clamp(input.throttle || 0, 0, 1);
+    const dir = input.dir === undefined ? 1 : input.dir;
+    if (dir !== this.dir) {
+      this.dir = dir;
+      this.v = 0;
+      this.gear = dir < 0 ? 0 : this.pickStartGear();   // reverse uses the CL crawler ratio
+      this.shiftT = 0; this.cutting = false; this.revMatchTarget = null;
+    }
+    const dirSign = this.dir < 0 ? -1 : 1;
+
+    const i = this.ratio();
+    const win = Math.abs(this.v) * i / VEHICLE.wheelR;   // gearbox input shaft, rad/s (positive)
+
+    // ---------- shift state machine: 0.40 s total, documented ----------
+    if (this.shiftT > 0) {
+      this.shiftT -= h;
+      const el = GEARBOX.shiftTime - this.shiftT;   // elapsed
+      if (el < 0.12) {                              // A: fuel cut, clutch opens
+        this.clutch = Math.max(0, 1 - el / 0.12);
+        this.gear = this.shiftFrom;
+        this.cutting = true;
+        this.revMatchTarget = null;
+      } else if (el < 0.28) {                       // B: gear in, ECU rev-matches
+        this.clutch = 0;
+        this.gear = this.shiftTo;
+        this.cutting = false;
+        this.revMatchTarget = this.v * this.ratio() / VEHICLE.wheelR;
+      } else {                                      // C: clutch closes, still no fuel
+        this.gear = this.shiftTo;
+        this.clutch = Math.min(1, (el - 0.28) / 0.12);
+        this.cutting = true;
+        this.revMatchTarget = null;
+      }
+      if (this.shiftT <= 0) {
+        this.shiftT = 0;
+        this.clutch = 1;
+        this.revMatchTarget = null;
+        this.cutting = false;
+        this.gear = this.shiftTo;
+      }
+    }
+
+    const iNow = this.ratio();
+    const winNow = Math.abs(this.v) * iNow / VEHICLE.wheelR;
+    const slip = this.we - winNow;
+
+    // ---------- engine ----------
+    let Te = this.engineTorque(throttle, this.we);
+
+    // ---------- clutch ----------
+    let Tc = 0;
+    const lockWindow = 1.5;   // rad/s
+    if (this.shiftT > 0 && this.clutch < 1) {
+      Tc = 0;
+      this.slipping = true;
+    } else if (throttle < 0.05 && Math.abs(this.v) < 0.6) {
+      // rolling to a stop: the automated clutch opens so the engine does not stall
+      Tc = 0;
+      this.slipping = true;
+      this.launching = false;
+    } else if (Math.abs(slip) > lockWindow && this.clutch > 0.02) {
+      this.launching = this.v < 6.0 && this.shiftT === 0 && this.launchHold;
+      // slipping: the clutch carries what the engine makes, up to its capacity,
+      // while a launch governor holds the engine near 950 rpm
+      const launchTarget = 950 * RPM2RAD;
+      let mag;
+      if (this.launching && slip > 0) {
+        // launch governor: the clutch carries exactly what holds the engine at ~950 rpm
+        mag = Math.max(0, Te + 45 * (this.we - launchTarget));
+      } else {
+        // closed clutch: it drags the engine to the driveline speed, up to its capacity.
+        // The SIGN follows the slip, so on a closed throttle the wheels drive the engine
+        // (engine braking) instead of the clutch inventing torque.
+        mag = GEARBOX.T_CAP;
+      }
+      Tc = Math.sign(slip) * clamp(mag, 0, GEARBOX.T_CAP) * this.clutch;
+      this.slipping = true;
+    } else {
+      // locked: one body, engine inertia reflected through the gearing
+      const mEff = this.mass * VEHICLE.rotFactor;
+      const jRefl = ENGINE.J * (iNow / VEHICLE.wheelR) ** 2 * GEARBOX.efficiency;
+      const Fdrive = Te * iNow * GEARBOX.efficiency / VEHICLE.wheelR * dirSign;
+      const Froad = this.roadLoadForce(this.v) + this.brakeForce(input.brake, this.v);
+      const a = (Fdrive - Froad) / (mEff + jRefl);
+      this.v += a * h;
+      this.accel = a;
+      this.we = Math.abs(this.v) * iNow / VEHICLE.wheelR;
+      Tc = Te - ENGINE.J * a * (iNow / VEHICLE.wheelR);
+      this.slipping = false;
+      this.launching = false;
+      this.postStep(h, throttle, Te, Tc, Froad);
+      return;
+    }
+
+    // ---------- slipping / open: two bodies ----------
+    this.we += (Te - Tc) / ENGINE.J * h;
+    if (this.we < ENGINE.RPM_IDLE * RPM2RAD) this.we = ENGINE.RPM_IDLE * RPM2RAD;
+    const Fdrive = Tc * iNow * GEARBOX.efficiency / VEHICLE.wheelR * dirSign;
+    const Froad = this.roadLoadForce(this.v) + this.brakeForce(input.brake, this.v);
+    const a = (Fdrive - Froad) / (this.mass * VEHICLE.rotFactor);
+    this.v += a * h;
+    this.accel = a;
+    this.postStep(h, throttle, Te, Tc, Froad);
+  }
+
+  postStep(h, throttle, Te, Tc, Froad) {
+    this.engTorque = Te;
+    this.clutchTorque = Tc;
+    this.wheelForce = Tc * this.ratio() * GEARBOX.efficiency / VEHICLE.wheelR * (this.dir < 0 ? -1 : 1);
+    this.roadLoad = Froad;
+    if (this.prevV !== undefined && this.prevV !== 0 && Math.sign(this.v) !== Math.sign(this.prevV)) this.v = 0;
+    this.prevV = this.v;
+    this.decideShift(throttle);
+  }
+
+  decideShift(throttle) {
+    if (this.shiftT > 0) return;
+    if (this.launching) return;      // the clutch is still taking up: no gear hunting at rest
+    if (this.v < 2.0) return;        // below 7 km/h the box stays where it is
+    // shift decisions read the GEARBOX INPUT speed, not the engine: while the clutch
+    // slips the two are different, and using the engine made the box climb gears at rest.
+    const winRpm = this.v * this.ratio() / VEHICLE.wheelR / RPM2RAD;
+    const ref = winRpm;
+    const upAt = 1250 + 600 * throttle;      // 1850 rpm at full throttle
+    const downAt = 900;
+    if (ref > upAt) {
+      let target = -1;
+      for (let g = this.gear + 1; g < GEARBOX.ratios.length; g++) {
+        const r = this.v * GEARBOX.ratios[g] * GEARBOX.finalDrive / VEHICLE.wheelR / RPM2RAD;
+        if (r >= 1300) target = g; else break;
+      }
+      if (target > this.gear) this.beginShift(target);
+    } else if (ref < downAt && this.gear > GEARBOX.firstRoadGear) {
+      let target = this.gear - 1;
+      for (let g = this.gear - 1; g >= GEARBOX.firstRoadGear; g--) {
+        const r = this.v * GEARBOX.ratios[g] * GEARBOX.finalDrive / VEHICLE.wheelR / RPM2RAD;
+        if (r <= 1900) { target = g; break; }
+      }
+      this.beginShift(target);
+    }
+  }
+
+  beginShift(to) {
+    this.shiftFrom = this.gear;
+    this.shiftTo = to;
+    this.shiftT = GEARBOX.shiftTime;
+    this.shifts++;
+    this.lastShift = { from: GEARBOX.labels[this.shiftFrom], to: GEARBOX.labels[to], atKmh: this.kmh, rpm: this.rpm };
+  }
+}

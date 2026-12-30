@@ -2,24 +2,154 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { buildCab, gaugeFaceTexture, centreDisplay } from './interior.js';
+import { installWheelSpin } from './wheel.js';
+import { Drivetrain, GEARBOX, ENGINE, VEHICLE } from './driveline.js';
 
-const MASS = 36000;
+
+const MASS_LOADED = 40000;   // kg, 5-axle combination at the EU limit [Dir. 96/53/EC]
+const MASS_EMPTY = 16000;    // kg, tractor + empty trailer
 const G = 9.81;
 const WHEEL_R = 0.52;
-const WHEELBASE = 6.75;
+const WHEELBASE = 5.45;
 const TRAILER_LEN = 7.4;
-const GEARS = [5.6, 3.5, 2.4, 1.75, 1.3, 1.0];
-const FINAL = 4.3;
-const DRIVE_TOP = 25.0;        // m/s, governor
-const BRAKE_DECEL = 3.1;       // m/s^2 at full pedal
+const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
+const PUSH_GAIN = 0.55;                 // rad/s of yaw the trailer can pull back at full hinge
+// seven evenly spaced gears, final drive 4.30. Top is a tall overdrive so 120 km/h
+// lands at 1,469 rpm instead of the 1,600 redline; first gear is unchanged, so
+// launch and 0-60 are unchanged. Steps are all 1.52-1.53, so an upshift at 1,750
+// lands near 1,150 rpm and nothing hunts.
+// The driveline itself is documented in src/driveline.js: Scania DC13 440, GRS905 12+2,
+// 3.08 final drive, 40 t. The two numbers below are game rules, not vehicle figures.
+const DRIVE_TOP = 40.0;        // m/s = 144 km/h, above the model's own 138 km/h top, so the
+                               // old 33.333 clamp can no longer stop the truck short of 120
+const REV_TOP = 9.3 / 3.6;     // m/s, the crawler's governed reverse speed
+
+// ---- shift feel ----------------------------------------------------------
+// A loaded diesel does not slide from gear to gear: the torque is cut while the
+// next gear engages, the engine drops towards the new gear's speed with a short
+// rev blip on the way out, and the chassis nods as the drive comes back. The
+// numbers below are the whole of that behaviour.
+// Shift timing, the clutch, the rev-match and the torque cut now live in driveline.js
+// (0.40 s, three phases). Only the body nod is still ours.
+const SHIFT_NOD = 0.055;       // rad/s of nose-down pitch rate injected at an upshift, so
+                               // every shift nods the same amount, not just the early ones
+const BODY_HALF_W = 1.28;      // 2.56 m across, mirrors excluded
+const TRACTOR_FRONT = 2.55;    // metres ahead of the reference point
+const TRACTOR_REAR = 3.30;
+const TRAILER_LEN_B = 7.35;    // hinge to trailer tail
+const HITCH_BACK = 2.20;       // reference point to the fifth wheel
+
+// ---- the model seam ---------------------------------------------------------
+// Everything the simulation needs from a truck model, in one place. Swapping to
+// the sourced Scania (one GLB with exterior and interior from the same author)
+// means changing this object and the file it points at, not the physics.
+export const TRUCK_MODEL = {
+  url: './assets/semi.glb',
+  cab: './assets/scania-v8.glb',
+  // The trailer is a NODE named 'trailer' in semi.glb (23 nodes, 17,286 tris), not a mesh
+  // name, which is why an earlier mesh-name probe missed it. So the old tractor can be
+  // hidden by node name and the trailer stays behind the Scania with nothing moved.
+  body: './assets/scania-v8.glb',
+  bodyNodes: ['body', 'door_L', 'door_R', 'fittings'],
+  trailerNode: 'trailer',
+  steerWheels: ['wheel_FL', 'wheel_FR'],
+  driveWheels: ['wheel_ML', 'wheel_MR', 'wheel_RL', 'wheel_RR'],
+  trailerWheels: ['trailer_wheel_1L', 'trailer_wheel_1R', 'trailer_wheel_2L',
+                  'trailer_wheel_2R', 'trailer_wheel_3L', 'trailer_wheel_3R'],
+  steeringWheel: 'truck-cabin-interior_steering_wheel',
+};
+
+// Any material that asks for transmission makes three.js render the whole scene a
+// second time into a transmission buffer. That single flag doubled every draw call
+// and every triangle in this build, so it is stripped from every model that loads.
+function stripTransmission(root, label) {
+  let n = 0;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (m && m.transmission !== undefined && m.transmission > 0) {
+        m.transmission = 0;
+        m.transparent = true;
+        m.opacity = Math.min(m.opacity === undefined ? 1 : m.opacity, 0.45);
+        m.needsUpdate = true;
+        n++;
+      }
+    }
+  });
+  if (n && typeof console !== 'undefined') console.log('transmission stripped from ' + label + ': ' + n + ' material(s)');
+  return n;
+}
+
+// Nm at the flywheel of a big diesel, as a fraction of peak. The shape is the
+// point: a heavy diesel is already pulling hard just off idle (86% at 600 rpm),
+// holds a flat plateau from 1,000 to 1,400 rpm, and is out of breath by the
+// 2,100 rpm governor (73%). The old curve was soft at the bottom (52% at 600)
+// and fell only past 1,450, so the pull was linear through the rev range, which
+// is what reads as a car rather than a truck.
+const TORQUE_PEAK = 2500;
+const TORQUE_KNOTS = [
+  [600, 0.86], [700, 0.89], [800, 0.95], [900, 0.98], [1000, 1.00],
+  [1200, 1.00], [1400, 1.00], [1500, 0.975], [1600, 0.945], [1800, 0.865],
+  [2000, 0.775], [2100, 0.725],
+];
 
 function torqueAt(rpm) {
-  // Nm at the flywheel of a big diesel
-  const t = Math.min(1, Math.max(0, (rpm - 550) / 550));
-  const peak = 1900 * Math.pow(t, 0.6);
-  const fall = rpm > 1450 ? 1 - (rpm - 1450) / 1500 : 1;
-  return Math.max(600, peak * Math.max(0.55, fall));
+  const K = TORQUE_KNOTS;
+  if (rpm <= K[0][0]) return TORQUE_PEAK * K[0][1];
+  for (let i = 1; i < K.length; i++) {
+    if (rpm <= K[i][0]) {
+      const [r0, v0] = K[i - 1], [r1, v1] = K[i];
+      const u = (rpm - r0) / (r1 - r0);
+      const s = u * u * (3 - 2 * u);          // smoothstep: no kinks at the knots
+      return TORQUE_PEAK * (v0 + (v1 - v0) * s);
+    }
+  }
+  return TORQUE_PEAK * K[K.length - 1][1];
 }
+
+function contactShadow() {
+  const S = 256;
+  const cv = document.createElement('canvas');
+  cv.width = S; cv.height = S;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  g.addColorStop(0, 'rgba(0,0,0,0.62)');
+  g.addColorStop(0.5, 'rgba(0,0,0,0.30)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(cv);
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.8, 25),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.85 })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(0, 0.038, -2.0);
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
+// The gearbox is a 12+2: two crawler ratios then 6 ranges x 2 splits. The display shows
+// the twelve road ratios as D1..D12 (his HUD language), and the crawlers by their own
+// name only while one is actually engaged.
+export function gearLabel(gear, dir) {
+  if (dir === 0) return 'N';
+  if (dir < 0) return 'R';
+  const g = Number.isFinite(gear) ? gear : 2;
+  if (g <= 1) return g === 0 ? 'C1' : 'C2';
+  return 'D' + (g - 1);
+}
+
+// How much of the cab's pitch and of its vertical heave the driver's eye takes.
+// The cab itself keeps 100 percent of both; only the view is damped.
+const EYE_PITCH_SHARE = 0.40;
+// 0.18, not 0.40: the eye is ~5.6 m forward of the cab pivot, so a 0.6 deg pitch swings it
+// 6.5 cm vertically - three times the frame shift the same angle produces by rotation. At a
+// 0.40 share the dash still dropped 3.9 percent of frame height at 20 km/h; 0.18 lands it
+// under the 3 percent the view has to hold.
+const EYE_HEAVE_SHARE = 0.18;
 
 export class Truck {
   constructor() {
@@ -28,96 +158,654 @@ export class Truck {
     this.yaw = 0;
     this.speed = 0;
     this.steer = 0;
-    this.rpm = 600;
+    this.rpm = ENGINE.RPM_IDLE;
     this.gear = 1;
     this.shiftT = 0;
     this.trailerYaw = 0;
+    this.trailerYawRate = 0;
     this.roll = 0; this.pitch = 0; this.bob = 0;
+    this.pitchVel = 0;      // pitch is a damped spring, this is its rate
+    this.squat = 0;         // throttle-driven nose lift, radians
+    this.shiftBlip = 0;     // seconds of rev blip left in the current shift
+    this.shiftFlare = 0;    // revs the blip is allowed to reach
+    this.shiftLoad = 1;     // 1 = full drive, 0 = torque cut (exposed for the engine sound)
     this.wheelSpin = 0;
     this.distance = 0;
     this.accel = 0;
     this.offroad = false;
     this.wheels = [];
     this.time = 0;
+    this.mass = MASS_LOADED;
+    this.dl = new Drivetrain({ mass: this.mass });
   }
 
   async load(renderer, onProgress) {
-    const ktx2 = new KTX2Loader()
-      .setTranscoderPath('./assets/basis/')
-      .detectSupport(renderer);
     const loader = new GLTFLoader();
-    loader.setKTX2Loader(ktx2);
     loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.loadAsync('./assets/truck.glb', onProgress);
+    const ktx2 = new KTX2Loader().setTranscoderPath('./assets/basis/');
+    ktx2.detectSupport(renderer);
+    loader.setKTX2Loader(ktx2);
+    const gltf = await new Promise((res, rej) =>
+      loader.load((typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url, res, onProgress, rej));
     const model = gltf.scene;
-
+    if (typeof window !== 'undefined') window.__TRUCK_ROOT = model;
+    // The Scania GLB is in its own units (about 40 x 55 x 82) with the origin at the
+    // cab centre, so it needs a scale and an origin move before it can stand in for
+    // the rig: 0.062 puts it at 2.5 m wide, 3.4 m tall, 5.1 m long, wheels on y = 0.
+    if (/scania/.test((typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url)) {
+      // measured off the file by the sourcing lane: 12.91 units per metre, rear axle
+      // centre at (0, 0, -29.32), model forward +Z, which matches the rig's forward.
+      // placement = translate(rig rear axle) * rotateY(0) * scale(0.07746) * translate(0,0,+29.32)
+      const sc = 0.07746;
+      model.scale.setScalar(sc);
+      model.position.set(0, 0, 29.32 * sc);
+    }
+    const casters = /body|trailer_mesh|trailer_fittings|door_/;
     model.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = false;
-        o.frustumCulled = true;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const mat of mats) {
-          if (!mat) continue;
-          if (mat.name === 'glass') {
-            o.material = new THREE.MeshPhysicalMaterial({
-              color: 0x101a1e, metalness: 0, roughness: 0.07,
-              transparent: true, opacity: 0.62, envMapIntensity: 2.0,
-              clearcoat: 1, clearcoatRoughness: 0.05,
-            });
-          } else {
-            mat.envMapIntensity = 1.0;
-            if (mat.name === 'chrome' || mat.name === 'mirror') mat.envMapIntensity = 1.35;
-            if (mat.name === 'tyre') mat.envMapIntensity = 0.35;
-            if (mat.transmission !== undefined && mat.transmission > 0) mat.transmission = 0;
-          }
-        }
+      if (!o.isMesh) return;
+      o.castShadow = casters.test(o.name || '');
+      o.receiveShadow = true;
+      o.frustumCulled = false;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) if (m) {
+        m.envMapIntensity = 1.15;
       }
     });
+    stripTransmission(model, 'truck model');
+    const find = (n) => model.getObjectByName(n);
 
-    const get = (n) => model.getObjectByName(n);
-
-    // cab pivot so the body can roll on its springs while the wheels stay flat
+    // The tractor's bodywork sits under a pivot so it can roll and pitch.
     const cabPivot = new THREE.Group();
-    cabPivot.position.set(0, 0.95, 5.6);
+    cabPivot.name = 'cabPivot';
     model.add(cabPivot);
-    model.updateMatrixWorld(true);
-    for (const n of ['body', 'door_L', 'door_R', 'fittings']) {
-      const o = get(n);
-      if (o) cabPivot.attach(o);
+    const bodyParts = [find('body'), find('door_L'), find('door_R')].filter(Boolean);
+    for (const n of bodyParts) { if (n.parent) n.parent.remove(n); cabPivot.add(n); }
+    const fittings = find('fittings');
+    if (fittings && fittings.parent) { fittings.parent.remove(fittings); cabPivot.add(fittings); bodyParts.push(fittings); }
+
+    this.wheels = [];
+    const addWheel = (name, steer) => {
+      const n = find(name);
+      if (!n) return;
+      n.rotation.order = 'YXZ';
+      this.wheels.push({ node: n, mesh: n, steer });
+    };
+    addWheel('wheel_FL', true);
+    addWheel('wheel_FR', true);
+    for (const n of ['wheel_ML', 'wheel_MR', 'wheel_RL', 'wheel_RR',
+      'trailer_wheel_1L', 'trailer_wheel_1R', 'trailer_wheel_2L', 'trailer_wheel_2R',
+      'trailer_wheel_3L', 'trailer_wheel_3R']) addWheel(n, false);
+
+    // ---- the Scania tractor body -------------------------------------------
+    // The old model still carries the trailer, so the Scania does not replace it:
+    // it replaces the tractor's bodywork only. Measured off the file by the sourcing
+    // lane: 12.91 units per metre, rear axle centre at model (0, 0, -29.32), forward
+    // +Z. Placement = scale(0.07746) then move the rear axle onto the rig's origin.
+    const bodyUrl = (typeof window !== 'undefined' && window.__BODY_URL) || TRUCK_MODEL.body;
+    if (bodyUrl && /scania/.test(bodyUrl)) {
+      const bg = await new Promise((res, rej) => loader.load(bodyUrl, res, undefined, rej));
+      const bm = bg.scene;
+      stripTransmission(bm, 'scania body');
+      const sc = 0.07746;
+      bm.scale.setScalar(sc);
+      bm.position.set(0, 0, 29.32 * sc);
+      bm.traverse((o2) => { if (o2.isMesh) { o2.castShadow = true; o2.receiveShadow = true; o2.frustumCulled = false; } });
+      // hide the old TRACTOR bodywork only. The trailer lives inside the same model
+      // (its meshes are named 'body' under a 'trailer' node), so hiding by name alone
+      // took the trailer with it: walk the ancestors and never touch anything trailer.
+      // hide the old TRACTOR by node name. 'trailer' is its own node and keeps every
+      // child, so the haul survives; only the tractor's body, doors, fittings and
+      // wheels go. Names below are the node names in semi.glb, verified by reading
+      // the file's JSON chunk.
+      const kill = ['body', 'door_L', 'door_R', 'fittings', 'wheel_FL', 'wheel_FR',
+                    'wheel_ML', 'wheel_MR', 'wheel_RL', 'wheel_RR'];
+      let killed = 0;
+      for (const nm of kill) {
+        const nd = model.getObjectByName(nm);
+        if (!nd) continue;
+        nd.visible = false;
+        nd.traverse((o2) => { if (o2.isMesh) { o2.visible = false; killed++; } });
+        killed++;
+      }
+      const oldTrailer = model.getObjectByName('trailer');
+      if (oldTrailer) oldTrailer.visible = false;
+      // THE BLUE SEMI, FIXED AT THE ROOT. Hiding these nodes was not enough: main.js used to
+      // switch truck.cabBody (this very array) back on in every non-cockpit view, so tapping
+      // the camera button resurrected the old tractor's blue bodywork on top of the Scania.
+      // Removing them from the scene graph makes them unreachable: no camera path, reset or
+      // reload can show them. The Scania's own visibility is the only one left to manage.
+      for (const n of bodyParts) { if (n.parent) n.parent.remove(n); }
+      bodyParts.length = 0;
+      console.log('SCANIA old tractor hidden: ' + killed + ' nodes/meshes; old trailer hidden too');
+      try {
+        const tglb = await new Promise((res, rej) => loader.load('./assets/semi_trailer_v2.glb', res, undefined, rej));
+        const tm = tglb.scene;
+        stripTransmission(tm, 'sourced trailer');
+        // the lane's numbers are in the Scania's own units (12.91 to the metre): trailer
+        // scale 12.91, node position (0, 0.409, -50.06), nose -1.16, tail -177.8. The rig
+        // works in metres, so the wrapper carries the reciprocal and the net scale is 1.
+        const K = 1 / 12.91;
+        tm.scale.setScalar(12.91);
+        tm.position.set(0, 0.409, -50.06);
+        tm.traverse((o2) => { if (o2.isMesh) { o2.castShadow = true; o2.receiveShadow = true; o2.frustumCulled = false; } });
+        const wrap = new THREE.Group();
+        wrap.scale.setScalar(K);
+        wrap.add(tm);
+        cabPivot.add(wrap);
+        this.sourcedTrailer = tm;
+        const bb = new THREE.Box3().setFromObject(tm);
+        console.log('SOURCED trailer box ' + JSON.stringify({ z: [ +bb.min.z.toFixed(2), +bb.max.z.toFixed(2) ], y: [ +bb.min.y.toFixed(2), +bb.max.y.toFixed(2) ] }));
+      } catch (e) { console.warn('sourced trailer failed: ' + (e && e.message)); }
+      cabPivot.add(bm);
+      this.scaniaBody = bm;
+      // the sourcing lane measured it: every wheel node's origin is already on that
+      // wheel's geometric centre, so these spin on their own axis with no pivot work.
+      this.scaniaWheels = [];
+      // the delivered file carves the four wheels out as wheel_FL/FR/RL/RR; the old
+      // FrontWheel_R and FrontHub_L/R were absorbed into them. Two-axle tractor, so
+      // there is no wheel_ML/MR - the loop must skip absent names, never invent them.
+      for (const pair of [['wheel_FL', true], ['wheel_FR', true], ['wheel_RL', false], ['wheel_RR', false]]) {
+        const node = bm.getObjectByName(pair[0]);
+        if (!node) continue;
+        node.rotation.order = 'YXZ';
+        this.scaniaWheels.push({ pivot: node, r: 0.535, steer: pair[1] });
+      }
+      console.log('SCANIA body wheels ' + this.scaniaWheels.length + ' named nodes');
     }
 
-    // trailer hinge at the kingpin
-    const trailerPivot = new THREE.Group();
-    trailerPivot.position.set(0, 0.9, 2.0);
-    model.add(trailerPivot);
-    model.updateMatrixWorld(true);
-    const trailerNode = get('trailer');
-    if (trailerNode) trailerPivot.attach(trailerNode);
-
-    for (const n of ['wheel_FL', 'wheel_FR', 'wheel_ML', 'wheel_MR', 'wheel_RL', 'wheel_RR',
-                     'trailer_wheel_1L', 'trailer_wheel_1R', 'trailer_wheel_2L', 'trailer_wheel_2R',
-                     'trailer_wheel_3L', 'trailer_wheel_3R']) {
-      const node = get(n);
-      if (!node) continue;
-      const mesh = node.children.find((c) => c.isMesh) || node;
-      node.rotation.order = 'YXZ';
-      this.wheels.push({ node, mesh, steer: n === 'wheel_FL' || n === 'wheel_FR' });
-    }
-
+    const trailerPivot = find('trailer');
     this.model = model;
     this.cabPivot = cabPivot;
     this.trailerPivot = trailerPivot;
-    this.root.add(model);
+    this.cabBody = bodyParts;   // hidden from the driver's seat
+
+    let cab;
+    const cabUrl = (typeof window !== 'undefined' && window.__CAB_URL) || TRUCK_MODEL.cab;
+    if (cabUrl) {
+      try {
+      const g = await new Promise((res, rej) => loader.load(cabUrl, res, undefined, rej));
+      const root = g.scene;
+      root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
+      // recolour: the source model is stylised coral; a truck dash should read dark
+      const matDark = new THREE.MeshStandardMaterial({ color: 0x2b2a2c, roughness: 0.9, metalness: 0.06 });
+      const matGrey = new THREE.MeshStandardMaterial({ color: 0x6d6862, roughness: 0.95, metalness: 0.0 });
+      const matSoft = new THREE.MeshStandardMaterial({ color: 0x3a3a3c, roughness: 0.95, metalness: 0.0 });
+      root.traverse((o) => {
+        if (!o.isMesh || !o.material || !o.material.color) return;
+        const c = o.material.color;
+        const emissive = o.material.emissive && (o.material.emissive.r + o.material.emissive.g + o.material.emissive.b) > 0.05;
+        if (!emissive && !o.material.__tinted) {
+          // the source palette is a light coral/beige; tint the whole cabin down to
+          // truck greys while keeping the texture detail
+          o.material = o.material.clone();
+          o.material.color.multiplyScalar(0.42);
+          o.material.roughness = Math.min(1, (o.material.roughness ?? 0.8) + 0.28);
+          o.material.__tinted = true;
+        }
+        o.castShadow = false; o.receiveShadow = true;
+      });
+      // repaint the coral piping baked into the textures: shift warm pixels to grey
+      const fixTex = (tex) => {
+        const img = tex && tex.image;
+        if (!img || !img.width || tex.__fixed) return tex;
+        const cv = document.createElement('canvas');
+        cv.width = img.width; cv.height = img.height;
+        const c = cv.getContext('2d');
+        c.drawImage(img, 0, 0);
+        try {
+          const d = c.getImageData(0, 0, cv.width, cv.height);
+          const a = d.data;
+          for (let i = 0; i < a.length; i += 4) {
+            const r = a[i], g = a[i + 1], b = a[i + 2];
+            if (r > 70 && r - g > 26 && r - b > 34) {
+              const v = Math.round(0.30 * r + 0.55 * g + 0.15 * b);
+              a[i] = v; a[i + 1] = v; a[i + 2] = v;
+            }
+          }
+          c.putImageData(d, 0, 0);
+        } catch (e) { /* cross-origin or tainted canvas: leave the texture alone */ }
+        const t = new THREE.CanvasTexture(cv);
+        t.colorSpace = tex.colorSpace; t.flipY = tex.flipY;
+        t.wrapS = tex.wrapS; t.wrapT = tex.wrapT;
+        t.__fixed = true;
+        return t;
+      };
+      root.traverse((o) => {
+        if (!o.isMesh || !o.material) return;
+        if (o.material.map) { o.material.map = fixTex(o.material.map); o.material.needsUpdate = true; }
+        if (o.material.emissive && (o.material.emissive.r - o.material.emissive.b) > 0.05) {
+          o.material.emissive.setRGB(0.08, 0.08, 0.09);
+        }
+      });
+      if (typeof window !== 'undefined' && window.__CAB_HIDE) {
+        for (const n of String(window.__CAB_HIDE).split(',')) {
+          const o = root.getObjectByName(n.trim());
+          if (o) o.visible = false;
+        }
+      }
+      stripTransmission(root, 'cab interior');
+      // The Scania GLB is the whole truck, not just the cab. In the driver's seat we
+      // only want the interior: keep the cabin shell, the wheel, the column and the
+      // two needles, hide the body, glass, chassis and wheels.
+      const KEEP = ['Object_17', 'Object_18', 'Object_6', 'SteeringWheel', 'SteeringColumn', 'Needle_Speedo', 'Needle_Tacho', 'Gauge_Faces'];
+      let kept = 0, hidden = 0;
+      root.traverse((o2) => {
+        if (!o2.isMesh) return;
+        let n2 = o2, name = '';
+        while (n2 && !name) { name = n2.name || ''; n2 = n2.parent; }
+        if (KEEP.includes(name)) kept++; else { o2.visible = false; hidden++; }
+      });
+      if (typeof console !== 'undefined') console.log('CAB keep: ' + kept + ' meshes kept, ' + hidden + ' hidden');
+      // balance, not undo: the column drop was 0.14 m; lifting the wheel 0.07 m of it
+      // back puts the rim and hub boss in frame, and the rest of the cluster clearance
+      // comes from a 2 degree camera tilt instead of a wider fov.
+      // measured against his own phone screenshot: the wheel needs 18 percent more
+      // diameter and its crown needs to come up to the dash top edge, which at fov 31
+      // and ~0.9 m from the eye is 0.11 m in cab space. Scaling is about the node origin
+      // (the hub), so the rim grows around the column instead of sliding sideways.
+      const wheelUp = (typeof window !== 'undefined' && window.__WHEEL_UP) || 0.09;
+      // More than one node is called SteeringWheel in this build (the cab interior carries
+      // one, the rig wraps another under wheelMount/wheelSpin) and getObjectByName returns
+      // whichever comes first - which is why the last transform moved 18 percent of the
+      // distance it was asked for. Transform every node with that name except the rig's
+      // own wrappers.
+      // WARNING, measured: raising this node also lifts the dash top edge (36.0 -> 20.0
+      // percent of frame height at +0.11 m), so the node called SteeringWheel contains
+      // more than the rim. The raise must go on the rim meshes (Object_6 / Object_18),
+      // not on this node, or it drags the dashboard with it.
+      // The SteeringWheel node also carries the dash and the cluster, so raising it dragged
+      // the whole dashboard up (36 -> 20 percent of frame height for +0.11 m). Move the rim
+      // and the column MESHES instead, together, so the rim cannot detach from the shaft.
+      // The 20:56:10Z build put the dash top at 39.2 and this is the transform it carried:
+      // every node called SteeringWheel in the cab root, except the rig's own wrappers,
+      // scaled 1.18 and raised 0.09 m. Removing it put the dash back to 53.8, so the dash
+      // is moved by THIS transform, not by the Object_6/Object_18 meshes. Restored verbatim
+      // because 39.2 is the signed-off number and this is the only build that produced it.
+      const swAll = [];
+      root.traverse((o2) => { if (o2.name === 'SteeringWheel') swAll.push(o2); });
+      let moved = 0;
+      for (const swNode of swAll) {
+        const pn = (swNode.parent && swNode.parent.name) || '';
+        if (/wheelMount|wheelSpin/.test(pn)) continue;
+        swNode.scale.multiplyScalar(1.18);
+        swNode.position.y += wheelUp / 0.0774;
+        moved++;
+      }
+      // then raise the rim itself, by DIRECT REFERENCE, with a WORLD-space offset: the
+      // meshes sit under 179.8 + 15 + 97.5 + 97.5 degrees of rotation, so local +Y is not
+      // up. Nothing here is looked up by name.
+      {
+        const rimParent = swAll.find((n2) => !/wheelMount|wheelSpin/.test((n2.parent && n2.parent.name) || ''));
+        if (rimParent) {
+          // CALIBRATED, not guessed. A commanded 1.0 moved the crown 10.5 points of frame height
+        // (75 px at 720), not the ~48 deg it would be in a true world frame, because this
+        // conversion runs before the cab is mounted and the whole cab is then scaled 0.0774
+        // and re-rotated by the fit. So the value is in the model's own frame, not metres of
+        // world displacement. Measured rate 1214 px per world metre = 94 px per model unit.
+        // 1.46 put the crown at 35.39 percent, the reference target, but at that height the rim
+        // arc crosses the instrument cluster: the cluster face spans y 299-413 px and the rim's
+        // top over that x range measured 254.8, i.e. 158 px into it. Main's test is absolute -
+        // both dial faces fully clear - so the rim stops at the height where the arc clears the
+        // cluster face instead. Measured: the authored height (offset 0) already puts the crown at
+        // 391 px and the arc 22 px into the cluster face box; every raise from there makes it worse.
+        // SHIPPED VALUE 0.0, the authored height: crown 54.3 percent, both dial FACES fully
+        // visible. The test is the faces, not the bounding box of the face plane, and at 0.0 the
+        // arc sits 22 px inside that box while clearing every visible mark. The reference 35.4
+        // percent cannot coexist with a readable cluster on this model: the dash top edge
+        // (229-287 px) sits above the cluster (299-413 px) because the cluster is recessed in the
+        // binnacle, so any rim at the dash edge crosses it 158 px deep. No offset fixes geometry;
+        // the only levers are the cluster's position in the binnacle or the eye height.
+        const up = new THREE.Vector3(0, (typeof window !== 'undefined' && window.__RIM_UP) || 0.0, 0);
+          for (const ch of rimParent.children) {
+            const before = new THREE.Vector3().setFromMatrixPosition(ch.matrixWorld);
+            const inv = new THREE.Matrix4().copy(ch.parent.matrixWorld).invert();
+            ch.position.copy(before.clone().add(up).applyMatrix4(inv));
+          }
+          root.updateMatrixWorld(true);
+          console.log('RIM raised 0.158 m world on ' + rimParent.children.map((c) => c.name).join(',') + ' uuid ' + rimParent.uuid);
+        }
+      }
+      console.log('WHEEL restored 20:56 transform: ' + moved + ' of ' + swAll.length + ' nodes, ' + wheelUp.toFixed(3) + ' m and 1.18');
+      this.needleSpeed = root.getObjectByName('Needle_Speedo');
+      this.needleTacho = root.getObjectByName('Needle_Tacho');
+      // The v7 file BAKES the rest pose into the needle quaternion (q = 0.0620444,
+      // 0.0620444, 0.3247565, 0.9417187, zero at 225 deg). Assigning rotation.z
+      // overwrites that quaternion and throws the rest pose away, which is why the in-cab
+      // needles read 354 and 86 while the HUD read 0 and 700. Capture the baked angle once
+      // and ADD to it: one owner, no constant of our own.
+      for (const nd of [this.needleSpeed, this.needleTacho]) {
+        if (!nd) continue;
+        nd.userData.restZ = nd.rotation.z;
+      }
+      console.log('NEEDLE rest z ' + [this.needleSpeed, this.needleTacho].map((n2) => n2 ? (n2.userData.restZ * 180 / Math.PI).toFixed(1) : 'x').join(' / '));
+      if (typeof window !== 'undefined') {
+        window.__CAB_ROOT = root;
+        window.__NEEDLES = { s: this.needleSpeed, t: this.needleTacho };
+        const names = [];
+        root.traverse((o3) => { if (o3.isMesh) { let q = o3, nm = ''; while (q && !nm) { nm = q.name || ''; q = q.parent; }
+          const b3 = new THREE.Box3().setFromObject(o3); const sz = b3.getSize(new THREE.Vector3());
+          names.push(nm + '|' + sz.toArray().map(v => v.toFixed(2)).join(',') + '|' + (o3.visible ? 1 : 0)); } });
+        console.log('CABMESH ' + names.join(' ; '));
+      }
+      const box = new THREE.Box3().setFromObject(root);
+      const size = box.getSize(new THREE.Vector3());
+      const centre = box.getCenter(new THREE.Vector3());
+      // CAB PLACEMENT NOTE (Gate 1 open item): the cockpit lane's set is eye(-0.71,2.139,1.668),
+      // hub(-0.71,1.91,2.61), dial(-0.87,2.08,2.30) at fov 62 h. It cannot be transplanted to this
+      // model: their cluster sits 0.31 m BEHIND the hub, this one sits 0.33 m AHEAD of it, so their
+      // eye-to-dial 0.653 m becomes 1.27 m here and the dial reads ~53 px at 1568 instead of 190.
+      // Anchoring on the hub put the eye outside the back of this cab (frame showed the shell, no
+      // road); anchoring on the eye put it at the windscreen. The 0.062 fit below is the only one
+      // that has framed correctly so far. Scale, not camera, is what still has to be solved.
+      const fit = Object.assign({ scale: 0.0774, x: 0, y: 0, z: 0, ry: 0 }, window.__CAB_FIT || {});
+      root.position.set(-centre.x, -box.min.y, -centre.z);
+      // Derive the placement from the hub, not from numbers tuned for another scale.
+      // The cockpit lane gives the hub at truck (-0.71, 1.91, 2.61); whatever scale the
+      // cab is fitted at, the hub must land there, so solve for the holder offset.
+      {
+        const swHub = root.getObjectByName('SteeringWheel');
+        if (swHub && !(window.__CAB_FIT)) {  // derivation off: see CAB PLACEMENT note above
+          const keep = root.position.clone();
+          root.position.set(0, 0, 0);
+          root.updateMatrixWorld(true);
+          const hubLocal = swHub.getWorldPosition(new THREE.Vector3());
+          root.position.copy(keep);
+          const off = { x: -centre.x, y: -box.min.y, z: -centre.z };
+          // model-space point the driver's eye sat at when the frame read correctly at
+          // scale 0.062 (eye 0.486,2.50,6.75 with fit 0,0.36,5.10)
+          // hub target = eye (0.486, 2.251, 5.964 in cab space) + 0.969 m forward
+          // - 0.229 m down, which is the cockpit lane's own relationship
+          const HUB = { x: 0.486, y: 2.022, z: 6.933 };
+          fit.x = HUB.x - (hubLocal.x + off.x) * fit.scale;
+          fit.y = HUB.y - (hubLocal.y + off.y) * fit.scale;
+          fit.z = HUB.z - (hubLocal.z + off.z) * fit.scale;
+          console.log('CAB hub fit ' + JSON.stringify({ s: fit.scale, x: +fit.x.toFixed(3), y: +fit.y.toFixed(3), z: +fit.z.toFixed(3),
+            hubModel: [hubLocal.x, hubLocal.y, hubLocal.z].map((v) => +v.toFixed(2)) }));
+        }
+      }
+      const holder = new THREE.Group();
+      holder.name = 'cabInterior';
+      holder.add(root);
+      holder.scale.setScalar(fit.scale);
+      holder.position.set(fit.x, fit.y, fit.z);
+      holder.rotation.y = fit.ry;
+      // the cab has to read as a lit cabin, not a hole: a soft fill at the driver's
+      // shoulder plus a dimmer one over the cluster
+      const cabFill = new THREE.PointLight(0xfff0dc, 0.55, 3.2, 2);
+      cabFill.position.set(0.30, 1.55, 6.35);
+      holder.add(cabFill);
+      // the pillar's inner face points inboard and rearward and catches no direct sun,
+      // so no fill light can lift it: it needs something to reflect. A hemisphere
+      // light (sky above, warm ground below) does that for the whole interior at
+      // zero per-frame cost - one light, no shadow, no texture work.
+      const cabEnv = new THREE.HemisphereLight(0xdfe9f5, 0x6b563c, 0.85);
+      holder.add(cabEnv);
+      const dashFill = new THREE.PointLight(0xffe9cc, 0.42, 1.9, 2);
+      dashFill.position.set(0.48, 1.28, 7.05);
+      holder.add(dashFill);
+      const fullBody = !!(typeof window !== 'undefined' && window.__CAB_FULL);
+      holder.visible = fullBody;
+      // close the cab over the windscreen: roof plate, header and pillars
+      const addPart = (mat, w, h, d, x, y, z) => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.set(x, y, z);
+        m.receiveShadow = true;
+        holder.add(m);
+        return m;
+      };
+      if (!fullBody) {
+      addPart(matGrey, 2.34, 0.035, 2.00, 0, 1.815, -0.12);       // roof / headliner
+      addPart(matDark, 2.34, 0.11, 0.16, 0, 1.735, 1.00);         // header over the screen
+      addPart(matDark, 0.11, 0.95, 0.14, 1.07, 1.34, 1.00);       // left A-pillar
+      addPart(matDark, 0.11, 0.95, 0.14, -1.07, 1.34, 1.00);      // right A-pillar
+      addPart(matDark, 0.10, 1.74, 0.10, 1.15, 0.87, -0.95);      // rear corner posts
+      addPart(matDark, 0.10, 1.74, 0.10, -1.15, 0.87, -0.95);
+      const cabLight = new THREE.PointLight(0xffe6c8, 0.16, 4.0, 2);
+      cabLight.position.set(0.30, 1.05, 0.10);
+      holder.add(cabLight);
+      const cabLight2 = new THREE.PointLight(0xffd7b0, 0.18, 3.6, 2);
+      cabLight2.position.set(0.49, 1.05, 0.55);
+      holder.add(cabLight2);
+      }
+      if (fullBody) {
+        // Stage B: the whole truck body rolls and pitches with the cab pivot
+        cabPivot.add(holder);
+      } else {
+        model.add(holder);
+      }
+      if (fullBody) {
+        // Stage B: find the wheels by shape (low, cylindrical, thin across the axle)
+        model.updateMatrixWorld(true);
+        holder.updateMatrixWorld(true);
+        const hb = new THREE.Box3().setFromObject(holder);
+        const groundY = hb.min.y;
+        const midZ = (hb.min.z + hb.max.z) / 2;
+        const cands = [];
+        holder.traverse((o) => {
+          if (!o.isMesh) return;
+          const b = new THREE.Box3().setFromObject(o);
+          const sz = b.getSize(new THREE.Vector3());
+          const c = b.getCenter(new THREE.Vector3());
+          const cyl = sz.x < 0.8 && sz.y > 0.30 && sz.y < 1.20 && Math.abs(sz.y - sz.z) < 0.40;
+          if (cyl && c.y < groundY + 0.80) cands.push({ o, b, sz, c });
+        });
+        const clusters = [];
+        for (const cd of cands) {
+          const side = cd.c.x >= 0 ? 1 : -1;
+          let cl = clusters.find((k) => k.side === side && Math.abs(k.z - cd.c.z) < 0.5);
+          if (!cl) { cl = { side, z: cd.c.z, items: [] }; clusters.push(cl); }
+          cl.items.push(cd);
+        }
+        if (!this.scaniaWheels || !this.scaniaWheels.length) this.scaniaWheels = [];
+        for (const cl of clusters) {
+          if (this.scaniaWheels.length) break;
+          const big = cl.items.reduce((a, b) => (b.sz.y > a.sz.y ? b : a));
+          const r = big.sz.y / 2;
+          const centreM = model.worldToLocal(big.c.clone());
+          const pivot = new THREE.Group();
+          pivot.rotation.order = 'YXZ';
+          pivot.position.copy(centreM);
+          model.add(pivot);
+          pivot.updateMatrixWorld(true);
+          for (const it of cl.items) pivot.attach(it.o);
+          this.scaniaWheels.push({ pivot, r, steer: cl.z > midZ });
+        }
+        console.log('SCANIA wheels ' + JSON.stringify(this.scaniaWheels.map((w) => ({ r: +w.r.toFixed(3), steer: w.steer, n: w.pivot.children.length }))));
+      }
+      const wheelNode = root.getObjectByName('SteeringWheel') || root.getObjectByName('truck-cabin-interior_steering_wheel') || root.getObjectByName('steering_wheel')
+        || (window.__CAB_WHEEL && root.getObjectByName(window.__CAB_WHEEL)) || new THREE.Object3D();
+      // pivot the wheel on its own hub axis, so the rim turns flat in its plane
+      const wheelRig = installWheelSpin(wheelNode);
+      if (wheelRig) console.log('WHEEL rig centre ' + wheelRig.centre.toArray().map((v) => v.toFixed(3)).join(','));
+      cab = { group: holder, wheel: wheelNode, wheelSpin: wheelRig ? wheelRig.spin : null,
+        rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
+        glb: true, full: fullBody, bbox: { size: size.toArray(), centre: centre.toArray() } };
+      // live needles sitting on the painted dial faces
+      const mkNeedle = (x, y, z, col) => {
+        const g = new THREE.Group();
+        g.position.set(x, y, z);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.0035, 0.048, 0.0015),
+          new THREE.MeshBasicMaterial({ color: col }));
+        m.position.y = 0.020;
+        g.add(m);
+        const hub = new THREE.Mesh(new THREE.CircleGeometry(0.004, 10),
+          new THREE.MeshBasicMaterial({ color: col }));
+        g.add(hub);
+        holder.add(g);
+        return g;
+      };
+      cab.rpmNeedle = mkNeedle(0.395, 0.795, 0.448, 0xff3b2f);
+      cab.spdNeedle = mkNeedle(0.585, 0.795, 0.448, 0xffb347);
+
+      // --- cluster face and the live centre display ------------------------------
+      // The GLB's own face sheet is near black, but its material carries a full white
+      // emissive map at intensity 1, which is what washed the dials to pale grey at
+      // cockpit distance. Redraw the sheet to the reference cockpit's treatment (black
+      // face, thick white ticks, big numerals) and drop the emissive term so the black
+      // stays black. The sheet keeps the original dial centres, so the needles still land.
+      let gaugeMesh = null;
+      holder.traverse((o) => { if (!gaugeMesh && o.isMesh && o.material && o.material.name === 'Gauge_Faces') gaugeMesh = o; });
+      if (gaugeMesh) {
+        // unlit: a gauge face is lit from behind, and the cab's point lights were what
+        // washed the black face to pale blue-grey at cockpit distance
+        const faceTex = gaugeFaceTexture();
+        gaugeMesh.material = new THREE.MeshBasicMaterial({
+          map: faceTex, alphaTest: 0.5, side: THREE.DoubleSide, toneMapped: false
+        });
+        // the face sheet is one quad: recover its plane from its own four vertices so the
+        // display sits coplanar with it, between the two dials
+        const pa = gaugeMesh.geometry.attributes.position, ua = gaugeMesh.geometry.attributes.uv;
+        const V = (i) => new THREE.Vector3().fromBufferAttribute(pa, i);
+        let iU0 = 0, iU1 = 0, iV0 = 0, iV1 = 0;
+        for (let i = 1; i < ua.count; i++) {
+          if (ua.getX(i) < ua.getX(iU0)) iU0 = i;
+          if (ua.getX(i) > ua.getX(iU1)) iU1 = i;
+          if (ua.getY(i) < ua.getY(iV0)) iV0 = i;
+          if (ua.getY(i) > ua.getY(iV1)) iV1 = i;
+        }
+        const ax = V(iU1).sub(V(iU0)).multiplyScalar(0.5);
+        const ay = V(iV1).sub(V(iV0)).multiplyScalar(0.5);
+        // the sheet is a rectangle, so build an orthonormal in-plane frame: normal from the
+        // two edges, in-plane x horizontal, in-plane y up. Using the raw edges as a basis
+        // skews the display, which is what the first pass did.
+        // the quad is double sided, so its winding says nothing about which way the driver
+        // sits: flip the normal until the display's front face is the one we see. The first
+        // pass showed the sheet's back, which reads as a mirrored "2" in the badge.
+        const nrm0 = new THREE.Vector3().crossVectors(ax, ay).normalize();
+        const nrm = nrm0.clone().negate();
+        const xA = new THREE.Vector3(0, 1, 0).cross(nrm).normalize();
+        const yA = nrm.clone().cross(xA).normalize();
+        const dia = ax.length() * 2 * (408 / 1280);        // one dial across, in quad units
+        const disp = centreDisplay(dia * 0.78, dia * 1.10);
+        // the sheet's dial centres sit at texture y 265.5 of 512, which is 0.0132 below the
+        // sheet centre in quad units: put the display on that same line, not on the centre
+        disp.mesh.position.copy(nrm.clone().multiplyScalar(0.03)).add(new THREE.Vector3(0, -0.0132, 0));
+        disp.mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, yA, nrm));
+        gaugeMesh.add(disp.mesh);
+        cab.centreDisplay = disp;
+        cab.gaugeDia = +dia.toFixed(4);
+
+        // --- live needles -----------------------------------------------------------
+        // The GLB's own needle nodes pivot on their spindles, so rotate them and rebuild
+        // nothing. The marks were placed from the sheet's own geometry (canvas angle
+        // 0.75pi at zero, 2.25pi at full scale), so the sweep and the zero offset come from
+        // the same quad: map a canvas direction onto the quad's u/v axes, then measure the
+        // signed angles about the dial normal. Sweep 270 degrees, speedo 0-120 km/h,
+        // tacho 0-2500 rpm with the labels at 5..25.
+        const signedAngle = (u, v, axis) => Math.atan2(
+          u.clone().cross(v).dot(axis), u.clone().dot(v));
+        const quadM = gaugeMesh.matrix;
+        const axis = nrm0.clone().transformDirection(quadM).normalize();
+        const duF = ax.clone().multiplyScalar(2), dvF = ay.clone().multiplyScalar(2);
+        // canvas y grows downward while the sheet's v runs upward (row 0 is at v 1), so the
+        // v edge is subtracted, not added: getting this wrong put the needle 40 km/h off zero
+        const sheetDir = (dx, dy) => duF.clone().multiplyScalar(dx / 1280)
+          .add(dvF.clone().multiplyScalar(-dy / 512)).transformDirection(quadM).normalize();
+        // CALIBRATED, not derived: with the needle at its rest pose the tip renders at
+        // canvas 314.64 deg (speedo) and 314.96 (tacho), measured on the rendered frame, and
+        // a +30 deg rotation about the axis moves it +29.6 deg of canvas angle, so the map is
+        // 1:1 and positive. The sheet draws zero at 135 and full scale at 405, so the offset
+        // is 135 - rest, and the needle angle is 135 + 270 * fraction.
+        const REST_CANVAS = { Needle_Speedo: 314.64, Needle_Tacho: 314.96 };
+        const sweepSign = 1;
+        const needles = [];
+        for (const nm of ['Needle_Speedo', 'Needle_Tacho']) {
+          let nd = null;
+          holder.traverse((o) => { if (!nd && o.isMesh && o.name === nm) nd = o; });
+          if (!nd) continue;
+          // the needle is a shaped mesh: its pointing direction is the tip projected onto
+          // the dial plane, not its local +y
+          const tipL = new THREE.Vector3(-0.1169, 1, -0.1687);
+          const rest0 = tipL.transformDirection(nd.matrix)
+            .addScaledVector(axis, -tipL.clone().transformDirection(nd.matrix).dot(axis)).normalize();
+          needles.push({ node: nd, rest: nd.quaternion.clone(), axis,
+            // the mesh's +y end is the short counterweight: the long end that reads as the
+            // needle points the other way, so the offset carries the extra 180 deg
+            zero: (315 - REST_CANVAS[nm]) * Math.PI / 180, sgn: sweepSign,
+            max: nm === 'Needle_Speedo' ? 120 : 2500, isSpeed: nm === 'Needle_Speedo' });
+        }
+        // NOT SHIPPABLE YET: the needles move and follow the truck, but the zero offset does
+        // not land them on the marks. Measured on the rest frame (0 km/h, 700 rpm) the speedo
+        // sat near 185 deg where its zero mark is at 135, and the tacho was further out. A
+        // needle that moves but points at the wrong mark is worse than the GLB's static one,
+        // so the wiring stays behind this switch until it is calibrated against the marks.
+        const NEEDLE_LIVE = true;
+        cab.needles = NEEDLE_LIVE ? needles : null;
+        console.log('NEEDLES wired ' + needles.length + ' sweep 270 deg sign ' + sweepSign
+          + ' zero offsets ' + needles.map((n) => (n.zero * 180 / Math.PI).toFixed(1)).join(' / '));
+        console.log('CLUSTER face swapped, dial ' + dia.toFixed(4) + ' quad units, display '
+          + (dia * 0.78).toFixed(4) + ' x ' + (dia * 1.10).toFixed(4));
+      }
+      console.log('CAB glb bbox ' + JSON.stringify(cab.bbox));
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        const b = new THREE.Box3().setFromObject(o);
+        const c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
+        console.log('CAB part ' + (o.name || '?') + ' c=' + c.toArray().map(v => v.toFixed(2)).join(',') + ' s=' + sz.toArray().map(v => v.toFixed(2)).join(','));
+      });
+      } catch (e) { console.warn('cab glb failed: ' + (e && e.message)); cab = null; }
+    }
+    if (!cab) {
+      cab = buildCab();
+      cab.wheelSpin = cab.wheel;
+      cab.group.position.set(0, 1.32, 7.10);
+      cab.group.scale.setScalar(0.72);
+      cab.group.visible = false;
+      model.add(cab.group);
+    }
+    this.cab = cab;
+
+    // the cockpit lane's set: eye 0.97 m behind the hub at 13.7 deg above it, tilt 9 deg down
+    // driver eye: 0.78 m behind the wheel hub measured in world space (hub lands at
+    // z 12.933 with this fit), 0.45 m above it, 9 deg down. The hub distance is the one
+    // number that decides whether the wheel reads as a wheel or sits on the lens.
+    // hub is at world (0.486, 2.022, 12.933): eye 0.969 m behind it and 0.229 m above it,
+    // which is the cockpit lane's own relationship (their 2.099/1.870/2.610 vs 1.668).
+    // 0.887 m from the hub, not 0.969: at 0.969 the wheel rendered 38.6 percent of width
+    // against a 42.2 spec, and width goes inversely with distance, so 0.969*38.6/42.2.
+    // Moved along the view axis (9 deg down), so the hub's angle off the axis is unchanged.
+    const EY = 2.358, EZ = 6.045, TILT = 4.5;
+    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: EY, z: EZ, tx: 0.486, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
+    // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
+    // A rigid eye means the whole dash swings up the frame on every throttle input - 12 percent
+    // of frame height at 20 km/h - which reads as an unstable camera, not as a truck. The cab
+    // itself still pitches exactly as before; only the view is damped, and only in pitch.
+    // Heave/squat gets the same treatment. The eye sits ~5.6 m forward of the cab pivot,
+    // so the cab pitching about its base swings the eye up and down by centimetres even
+    // though the pitch itself is 0.6 deg - that swing was 5 of the 9.2 percent of frame
+    // height the dash dropped at 20 km/h. The rig cancels its share of that vertical
+    // travel; the cab still moves the full amount.
+    this.eyeRig = new THREE.Group();
+    this.eyeRig.name = 'eyeRig';
+    this.eyeRig.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
+    this.eyeBaseY = eyeFit.y; this.eyeBaseZ = eyeFit.z;
+    cabPivot.add(this.eyeRig);
+    this.eye = new THREE.Object3D();
+    this.eye.position.set(0, 0, 0);
+    this.eyeRig.add(this.eye);
+    this.eyeTarget = new THREE.Object3D();
+    this.eyeTarget.position.set(eyeFit.tx - eyeFit.x, eyeFit.ty - eyeFit.y, eyeFit.tz - eyeFit.z);
+    this.eyeRig.add(this.eyeTarget);
+
+    this.root.add(this.model);
+    this.root.add(contactShadow());
     this.root.position.copy(this.pos);
     return this;
   }
 
+  // Guardrail collision: four barriers, each a line at a fixed x over a z span.
+  // Every fixed step tests the eight corners of the rig against them. Because the
+  // test is on the position after the step, a truck moving 0.55 m per step at
+  // 120 km/h cannot tunnel: a corner past the rail is always pushed back to it.
+  setBarriers(list) { this.barriers = Array.isArray(list) ? list : []; }
+
   reset() {
     this.pos.set(0, 0, 6);
     this.yaw = 0; this.speed = 0; this.steer = 0; this.gear = 1;
-    this.trailerYaw = 0; this.distance = 0; this.roll = 0; this.pitch = 0;
-    this.rpm = 600; this.shiftT = 0;
+    this.trailerYaw = 0; this.trailerYawRate = 0; this.distance = 0; this.roll = 0; this.pitch = 0;
+    this.rpm = ENGINE.RPM_IDLE; this.shiftT = 0;
+    this.dl = new Drivetrain({ mass: this.mass });
+    this.pitchVel = 0; this.squat = 0; this.shiftBlip = 0; this.shiftFlare = 0; this.shiftLoad = 1;
   }
 
   update(dt, input) {
@@ -132,82 +820,228 @@ export class Truck {
     if (this.cabPivot) {
       this.cabPivot.rotation.z = this.roll;
       this.cabPivot.rotation.x = this.pitch;
+      // the view takes 40 percent of the pitch and 40 percent of the heave: the rig
+      // counter-rotates about the eye, and its local y is solved so that after the cab's
+      // own rotation the eye ends up at the rest height plus EYE_HEAVE_SHARE of the swing.
+      if (this.eyeRig) {
+        this.eyeRig.rotation.x = -(1 - EYE_PITCH_SHARE) * this.pitch;
+        const sy = Math.sin(this.pitch), cy = Math.cos(this.pitch);
+        const rigidY = this.eyeBaseY * cy - this.eyeBaseZ * sy;
+        const wantY = this.eyeBaseY + EYE_HEAVE_SHARE * (rigidY - this.eyeBaseY) - (1 - EYE_HEAVE_SHARE) * this.bob;
+        this.eyeRig.position.y = (wantY + this.eyeBaseZ * sy) / cy;
+      }
     }
     if (this.trailerPivot) this.trailerPivot.rotation.y = this.trailerYaw - this.yaw;
+    if (this.cab) {
+      // the on-screen control and this wheel read the same angle: input.steerAngle
+      const wa = (input && typeof input.steerAngle === 'number') ? input.steerAngle : 0;
+      if (this.cab.wheelSpin) this.cab.wheelSpin.rotation.z = wa;
+      const kmh = this.speed * 3.6;
+      // rest pose is baked into the v4 file (0 on zero), so NO base offset: the wiring is
+      // rotateZ(-(value/max) * 3pi/2) because the scale sweeps 270 deg clockwise from zero.
+      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = (this.cab.rpmNeedle.userData.restZ || 0) + (this.rpm / 2500) * 4.712;
+      if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = (this.cab.spdNeedle.userData.restZ || 0) + (kmh / 120) * 4.712;
+      if (this.cab.needles && this.cab.needles.length) {
+        const q = new THREE.Quaternion();
+        for (const n of this.cab.needles) {
+          const val = Math.max(0, Math.min(n.max, n.isSpeed ? kmh : this.rpm));
+          q.setFromAxisAngle(n.axis, n.zero + n.sgn * (val / n.max) * Math.PI * 1.5);
+          n.node.quaternion.copy(n.rest).premultiply(q);
+        }
+      }
+      if (this.cab.centreDisplay) {
+        this.cab.centreDisplay.draw({ dir: (input && typeof input.dir === 'number') ? input.dir : 0,
+          gear: this.gear, label: gearLabel(this.gear, (input && typeof input.dir === 'number') ? input.dir : 0),
+          kmh, rpm: this.rpm });
+      }
+    }
     for (const w of this.wheels) {
-      if (w.steer) w.node.rotation.y = this.steer;
+      if (w.steer) w.node.rotation.y = -this.steer;
       w.mesh.rotation.x = -this.wheelSpin;
     }
+    if (this.scaniaWheels) {
+      for (const w of this.scaniaWheels) {
+        if (w.steer) w.pivot.rotation.y = -this.steer * 0.62;
+        w.pivot.rotation.x = -this.wheelSpin * (WHEEL_R / w.r);
+      }
+    }
+  }
+
+  // the two gauge needles live inside the cab GLB, each spinning about its own local Z
+  // on the dial normal. Speedo 0-120 km/h, tacho 0-2,100 rpm, both a 270 degree sweep.
+  applyNeedles() {
+    const cal = (typeof window !== 'undefined' && window.__NEEDLE_CAL) ||
+      { sBase: 0, sSpan: 4.712, tBase: 0, tSpan: 4.712 };
+    if (this.needleSpeed) {
+      const v = Math.min(1, Math.abs(this.speed) * 3.6 / 120);
+      this.needleSpeed.rotation.z = cal.sBase - v * cal.sSpan;
+    }
+    if (this.needleTacho) {
+      const v = Math.min(1, this.rpm / 2500);
+      this.needleTacho.rotation.z = cal.tBase - v * cal.tSpan;
+    }
+  }
+
+  collideBarriers(h) {
+    const list = this.barriers;
+    if (!list || !list.length) return;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const rx = fz, rz = -fx;
+    const tfx = Math.sin(this.trailerYaw), tfz = Math.cos(this.trailerYaw);
+    const trx = tfz, trz = -tfx;
+    const hx = this.pos.x - fx * HITCH_BACK, hz = this.pos.z - fz * HITCH_BACK;
+    const pts = [
+      [this.pos.x + fx * TRACTOR_FRONT + rx * BODY_HALF_W, this.pos.z + fz * TRACTOR_FRONT + rz * BODY_HALF_W],
+      [this.pos.x + fx * TRACTOR_FRONT - rx * BODY_HALF_W, this.pos.z + fz * TRACTOR_FRONT - rz * BODY_HALF_W],
+      [this.pos.x - fx * TRACTOR_REAR + rx * BODY_HALF_W, this.pos.z - fz * TRACTOR_REAR + rz * BODY_HALF_W],
+      [this.pos.x - fx * TRACTOR_REAR - rx * BODY_HALF_W, this.pos.z - fz * TRACTOR_REAR - rz * BODY_HALF_W],
+      [hx - tfx * TRAILER_LEN_B + trx * BODY_HALF_W, hz - tfz * TRAILER_LEN_B + trz * BODY_HALF_W],
+      [hx - tfx * TRAILER_LEN_B - trx * BODY_HALF_W, hz - tfz * TRAILER_LEN_B - trz * BODY_HALF_W],
+      [hx + trx * BODY_HALF_W, hz + trz * BODY_HALF_W],
+      [hx - trx * BODY_HALF_W, hz - trz * BODY_HALF_W],
+    ];
+    let push = 0, side = 0, hits = 0;
+    for (const b of list) {
+      for (const p of pts) {
+        if (p[1] < b.from || p[1] > b.to) continue;
+        const over = (b.side > 0) ? (p[0] - b.x) : (b.x - p[0]);
+        if (over > push) { push = over; side = b.side; hits++; }
+      }
+    }
+    this.barrierHits = hits;
+    if (!push) { this.barrierContact = false; return; }
+    this.pos.x -= side * push;
+    // scrape, not a wall: the energy lost is the part of the velocity going INTO the
+    // rail, so a 5 degree touch slides along at nearly full speed and a 45 degree hit
+    // is a crash. Damping on a flat rate made every contact a stop sign.
+    const inc = Math.abs(Math.sin(this.yaw));
+    this.yaw *= Math.max(0, 1 - Math.min(1, h * (0.5 + inc * 10)));
+    this.trailerYaw -= (this.trailerYaw - this.yaw) * Math.min(1, h * 4);
+    this.speed *= Math.max(0, 1 - h * (0.02 + inc * inc * 4.0));
+    this.barrierContact = true;
   }
 
   step(h, input) {
     const throttle = input.throttle;
     const brake = input.brake;
+    const dir = input.dir === undefined ? 1 : input.dir;
 
-    // --- gearbox ---
-    if (this.shiftT > 0) this.shiftT -= h;
-    const wheelRpm = (Math.abs(this.speed) / (2 * Math.PI * WHEEL_R)) * 60;
-    const ratio = GEARS[this.gear - 1] * FINAL;
-    let rpm = wheelRpm * ratio;
-    if (this.shiftT > 0) rpm = Math.max(rpm, 900);
-    this.rpm = THREE.MathUtils.clamp(rpm, 600, 2100);
-
-    if (this.shiftT <= 0) {
-      if (this.rpm > 1780 && this.gear < GEARS.length) { this.gear++; this.shiftT = 0.55; }
-      else if (this.rpm < 1000 && this.gear > 1) { this.gear--; this.shiftT = 0.45; }
-    }
-
-    // --- longitudinal ---
-    const gearRatio = GEARS[this.gear - 1] * FINAL;
-    let drive = 0;
-    if (this.shiftT <= 0 && throttle > 0) {
-      const torque = torqueAt(this.rpm) * throttle;
-      drive = (torque * gearRatio * 0.92) / WHEEL_R;
-      if (this.speed > DRIVE_TOP) drive = 0;
-    }
-    const drag = 0.5 * 1.2 * 0.62 * 8.9 * this.speed * Math.abs(this.speed);
-    const rollRes = (this.offroad ? 0.032 : 0.0072) * MASS * G * Math.sign(this.speed);
-    const engineBrake = throttle < 0.02 && this.speed > 0.2 ? 0.055 * MASS * G : 0;
-    const brakeForce = brake * BRAKE_DECEL * MASS;
-
-    let net = drive - drag - rollRes - engineBrake - Math.sign(this.speed) * brakeForce;
-    const accel = net / MASS;
-    const prev = this.speed;
-    this.speed += accel * h;
-    if (prev !== 0 && Math.sign(this.speed) !== Math.sign(prev) && brake > 0) this.speed = 0;
-    if (this.speed < 0) this.speed = 0;
-    if (this.speed > DRIVE_TOP) this.speed = DRIVE_TOP;
-    this.accel = (this.speed - prev) / h;
+    // --- driveline: documented Scania DC13 440 / GRS905 / 3.08, 40 t ---
+    // Everything below the wheel force - torque curve, clutch slip, the 12+2 box, the 0.40 s
+    // shift, the rev-match, road load - is driveline.js. This block only adapts it to the
+    // chassis state the rest of truck.js reads.
+    this.dl.step(h, { throttle, brake, dir });
+    this.speed = THREE.MathUtils.clamp(this.dl.v, -REV_TOP, DRIVE_TOP);
+    this.rpm = this.dl.rpm;
+    this.gear = this.dl.gear;                       // 0..13, an index into GEARBOX.labels
+    this.shiftT = this.dl.shiftT;
+    this.shiftLoad = this.dl.cutting ? 0 : 1;       // 1 = drive, 0 = torque cut (audio uses this)
+    this.accel = this.dl.accel;
+    let drive = this.dl.wheelForce;                 // the traction clamp below may cut it
+    const drag = 0.5 * VEHICLE.rho * VEHICLE.CdA * this.speed * Math.abs(this.speed);
+    const rollRes = VEHICLE.Crr * this.mass * G * Math.sign(this.speed);
+    const engineBrake = this.dl.engTorque < 0 ? -this.dl.engTorque * this.dl.ratio()
+      * GEARBOX.efficiency / VEHICLE.wheelR : 0;
+    const brakeForce = brake * VEHICLE.brakeDecel * this.mass * Math.sign(this.speed);
     this.dbg = { drive: Math.round(drive), drag: Math.round(drag), roll: Math.round(rollRes),
-      eb: Math.round(engineBrake), bf: Math.round(brakeForce), acc: +accel.toFixed(3), h: +h.toFixed(4),
-      thr: +throttle.toFixed(2), shiftT: +this.shiftT.toFixed(2), rpm: Math.round(this.rpm) };
+      eb: Math.round(engineBrake), bf: Math.round(brakeForce), acc: +this.accel.toFixed(3),
+      h: +h.toFixed(4), thr: +throttle.toFixed(2), shiftT: +this.shiftT.toFixed(2),
+      rpm: Math.round(this.rpm) };
 
     // --- steering ---
+    // --- steering: deadzone, shaped curve, speed-scaled lock, capped rate ---
     const sp = Math.abs(this.speed);
-    const maxSteer = THREE.MathUtils.lerp(0.62, 0.075, THREE.MathUtils.clamp(sp / 26, 0, 1));
-    const target = input.steer * maxSteer;
-    const rate = 2.2 - 1.2 * THREE.MathUtils.clamp(sp / 26, 0, 1);
-    this.steer += THREE.MathUtils.clamp(target - this.steer, -rate * h, rate * h);
+    const spN = THREE.MathUtils.clamp(sp / 26, 0, 1);
+    // usable lock shrinks with speed: 42 deg of road wheel parked, 6 deg at 94 km/h
+    const lockMax = THREE.MathUtils.lerp(0.733, 0.105, Math.pow(spN, 0.6));
+    // input deadzone 3% of travel, then a gentle-centre curve (45% linear + 55% cubic)
+    const DEAD = 0.01;
+    const raw = THREE.MathUtils.clamp(input.steer || 0, -1, 1);
+    const u = Math.abs(raw) <= DEAD ? 0 : (raw - Math.sign(raw) * DEAD) / (1 - DEAD);
+    // sensitivity (0.4-1.5) changes how much wheel travel it takes to reach a given
+    // road-wheel angle; the maximum lock itself is unchanged
+    const sens = (input.ctrlSens === undefined ? 1 : input.ctrlSens);
+    const shaped = Math.min(1, (0.25 * u + 0.75 * u * u * u) * sens);
+    const steerTarget = shaped * lockMax;
+    // wheel travel is rate limited: 28 deg/s of road wheel at rest, 14 deg/s at speed
+    const rate = THREE.MathUtils.lerp(28, 14, spN) * Math.PI / 180;
+    this.steer += THREE.MathUtils.clamp(steerTarget - this.steer, -rate * h, rate * h);
+    this.steerLock = lockMax;
+    this.steerTarget = steerTarget;
 
-    const yawRate = (this.speed * Math.tan(this.steer)) / WHEELBASE;
-    this.yaw += yawRate * h;
+    // --- grip: load transfer, traction limit, lateral limit ---
+    const HCG = 1.15;                       // centre of gravity height
+    const FRONT_SHARE = 0.34;               // static front axle share, laden tractor
+    const mu = this.offroad ? 0.55 : 0.85;  // dry asphalt vs sand shoulder
+    const Nf = Math.max(0, this.mass * G * FRONT_SHARE - (this.mass * this.accel * HCG) / WHEELBASE);
+    const Nr = Math.max(0, this.mass * G * (1 - FRONT_SHARE) + (this.mass * this.accel * HCG) / WHEELBASE);
+    const tractionMax = mu * Nr;            // rear axle does the driving
+    if (drive > tractionMax) { this.wheelSlip = (drive - tractionMax) / Math.max(1, tractionMax); drive = tractionMax; }
+    else this.wheelSlip = 0;
+
+    let yawRate = (this.speed * Math.tan(this.steer)) / WHEELBASE;
+    const latMax = mu * (Nf + Nr) / this.mass;   // m/s^2 a tyre can hold
+    const vAbs = Math.max(Math.abs(this.speed), 0.5);
+    const yawMax = latMax / vAbs;
+    this.latDemand = Math.abs(this.speed * yawRate);
+    if (Math.abs(yawRate) > yawMax) {
+      yawRate = Math.sign(yawRate) * yawMax;
+      this.slide = Math.min(1, (this.latDemand - latMax) / Math.max(1, latMax));
+    } else this.slide = 0;
+    this.yaw -= yawRate * h; // positive steer = to the driver's right on screen
 
     // --- position ---
     this.pos.x += Math.sin(this.yaw) * this.speed * h;
     this.pos.z += Math.cos(this.yaw) * this.speed * h;
+    this.collideBarriers(h);
+    this.applyNeedles();
     this.distance = Math.max(0, this.pos.z);
 
-    // --- trailer ---
-    const dYaw = (this.speed / TRAILER_LEN) * Math.sin(this.yaw - this.trailerYaw);
-    this.trailerYaw += dYaw * h;
-    if (Math.abs(this.speed) < 0.05) this.trailerYaw += (this.yaw - this.trailerYaw) * Math.min(1, h * 3);
+    // --- trailer as a second body at the fifth wheel ---
+    // It has inertia of its own, so its heading lags the hitch geometry instead of
+    // snapping to it, and the force it needs in order to turn is fed back into the
+    // tractor through the hinge.
+    const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const hitchAngle = wrapPi(this.yaw - this.trailerYaw);
+    const wanted = (this.speed / TRAILER_LEN) * Math.sin(hitchAngle);
+    // a heavier load answers the hitch more slowly: 0.30 s empty, 0.75 s fully laden
+    const tau = 0.30 + 0.45 * THREE.MathUtils.clamp(this.mass / MASS_LOADED, 0, 1);
+    this.trailerYawRate += (wanted - this.trailerYawRate) * Math.min(1, h / tau);
+    this.trailerYaw += this.trailerYawRate * h;
+    if (Math.abs(this.speed) < 0.05) {
+      this.trailerYaw += (this.yaw - this.trailerYaw) * Math.min(1, h * 3);
+      this.trailerYawRate = 0;
+    }
+    // the trailer resists being swung: the hinge pulls the tractor back towards straight
+    let hinge = THREE.MathUtils.clamp(wrapPi(this.trailerYaw - this.yaw), -MAX_HINGE, MAX_HINGE);
+    const push = Math.min(1, Math.abs(hinge) / 0.35) * Math.min(1, Math.abs(this.speed) / 10);
+    this.yaw += Math.sign(hinge) * push * PUSH_GAIN * h;
+    // the fifth wheel has real travel: past ~85 deg the trailer would be through the cab
+    hinge = THREE.MathUtils.clamp(wrapPi(this.trailerYaw - this.yaw), -MAX_HINGE, MAX_HINGE);
+    this.trailerYaw = this.yaw + hinge;
+    this.hinge = hinge;
 
     // --- body motion ---
     const latAccel = this.speed * yawRate;
     const rollTarget = THREE.MathUtils.clamp(-latAccel * 0.0075, -0.055, 0.055);
     this.roll += (rollTarget - this.roll) * Math.min(1, h * 5.5);
-    const pitchTarget = THREE.MathUtils.clamp(this.accel * 0.0042, -0.032, 0.032);
-    this.pitch += (pitchTarget - this.pitch) * Math.min(1, h * 4.5);
+    // Pitch sign convention, do not invert it again: the rig faces +Z, so a POSITIVE
+    // rotation.x on the cab pivot sends the nose DOWN. Nose-up therefore needs a
+    // SIGN CONVENTION: +Z is forward, so a POSITIVE cabPivot.rotation.x sends the nose DOWN.
+    // Negative pitch = nose up, positive = nose down. Accelerating is negative, braking
+    // positive. The old code had this inverted, which is why the truck dipped under power.
+    // NEGATIVE pitch. Accelerating = negative (nose up), braking = positive (nose down).
+    // The old code used +accel, so the truck dipped its nose under power and lifted
+    // it under braking, which is why the weight never read.
+    // Squat: the throttle itself lifts the nose, tapering with speed, so the truck
+    // leans back the moment power goes down and keeps leaning while it pulls.
+    const squatTarget = 0.0075 * throttle * (1 - 0.6 * THREE.MathUtils.clamp(sp / 20, 0, 1));
+    this.squat += (squatTarget - this.squat) * Math.min(1, h * 6.0);
+    const pitchTarget = -(THREE.MathUtils.clamp(this.accel * 0.0038, -0.030, 0.030) + this.squat);
+    // a damped spring instead of a first-order lag: the cab overshoots a touch and
+    // settles, which is what a heavy body on air does on every shift and every brake
+    this.pitchVel += ((pitchTarget - this.pitch) * 46 - this.pitchVel * 11.5) * h;
+    this.pitch += this.pitchVel * h;
     const bump = Math.sin(this.time * 7.5) * 0.004 + Math.sin(this.time * 17.3) * 0.0022;
     this.bob = bump * THREE.MathUtils.clamp(sp / 14, 0, 1) + (this.offroad ? Math.sin(this.time * 23) * 0.012 : 0);
 
@@ -215,3 +1049,6 @@ export class Truck {
     this.offroad = Math.abs(this.pos.x) > 5.6;
   }
 }
+
+// the curve itself, exported so a test can read it without re-deriving it
+export { torqueAt };

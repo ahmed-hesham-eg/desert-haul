@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { buildWorld, ROAD_LEN } from './world.js';
+import { GEARBOX } from './driveline.js';
+import { gearLabel } from './truck.js';
 import { Truck } from './truck.js';
 import { createInput, createAudio } from './controls.js';
+import { BUILD_STAMP } from './version.js';
 
 const $ = (id) => document.getElementById(id);
 const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || Math.min(screen.width, screen.height) < 600;
@@ -29,7 +32,11 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.98;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+// the shadow map does not need rebuilding every frame: 15 Hz is invisible at speed
+// and it takes half the draw calls off three frames in four
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.4, 4000);
@@ -75,6 +82,7 @@ async function boot() {
   bump(1); // bundle itself
   world = await buildWorld(scene, renderer, () => bump(1));
   truck = new Truck();
+  if (world && world.barriers) truck.setBarriers(world.barriers);
   try {
     await truck.load(renderer, () => {});
     bump(1);
@@ -104,9 +112,55 @@ const camLook = new THREE.Vector3(0, 2, 10);
 const tmpA = new THREE.Vector3();
 const tmpB = new THREE.Vector3();
 let orbit = 0.66;
+let camMode = 'chase';
+let orbYaw = Math.PI, orbPitch = 0.30, orbDist = 21;
+const tmpQ = new THREE.Quaternion();
+const QP = new URLSearchParams(location.search);
+if (QP.get('cab')) window.__CAB_URL = QP.get('cab');
+if (QP.get('hide')) window.__CAB_HIDE = QP.get('hide');
+if (QP.get('full')) window.__CAB_FULL = true;
+const DEBUG = !!QP.get('debug');
+if (QP.get('wheel')) window.__CAB_WHEEL = QP.get('wheel');
+if (QP.get('eyey')) window.__CAB_EYE = { x: +QP.get('eyex'), y: +QP.get('eyey'), z: +QP.get('eyez'), tx: +QP.get('tx'), ty: +QP.get('ty'), tz: +QP.get('tz') };
+if (QP.get('cabs')) window.__CAB_FIT = { scale: +QP.get('cabs'), x: +(QP.get('cabx') || 0), y: +(QP.get('cabyy') || 1.176), z: +(QP.get('cabz') || 7.10), ry: +(QP.get('cabry') || Math.PI) };
 
 function updateCamera(dt) {
   if (!truck) return;
+  if (camMode === 'cockpit' && started) {
+    truck.eye.getWorldPosition(tmpA);
+    truck.eyeTarget.getWorldPosition(tmpB);
+    camera.position.copy(tmpA);
+    (truck.eyeRig || truck.cabPivot).getWorldQuaternion(tmpQ);   // the damped eye, not the cab
+    camera.up.set(0, 1, 0).applyQuaternion(tmpQ);
+    camera.lookAt(tmpB);
+    if (truck.scaniaBody) truck.scaniaBody.visible = false;
+    // 62 degrees HORIZONTAL; at this viewport's 2.16 aspect that is 31 degrees vertical
+    // Snap, do not lerp. The lerp left the cockpit lens at 48.6 deg vertical in a captured
+    // frame while the eye geometry assumed 30.85, which shrank the wheel and the dials by
+    // 1.57x and is what made the framing look wrong when the eye was in fact correct.
+    const fovC = (typeof window !== 'undefined' && window.__CAB_FOV) || 31;
+    if (Math.abs(camera.fov - fovC) > 0.01) {
+      camera.fov = fovC;
+      camera.updateProjectionMatrix();
+    }
+    return;
+  }
+  camera.up.set(0, 1, 0);
+  if (truck.scaniaBody) truck.scaniaBody.visible = true;
+  if (camMode === 'orbit') {
+    tmpB.set(truck.pos.x, 2.3, truck.pos.z);
+    const cp = Math.cos(orbPitch);
+    tmpA.set(tmpB.x + Math.sin(orbYaw) * cp * orbDist,
+             tmpB.y + Math.sin(orbPitch) * orbDist,
+             tmpB.z + Math.cos(orbYaw) * cp * orbDist);
+    tmpA.y = Math.max(tmpA.y, 0.7);
+    camPos.lerp(tmpA, 1 - Math.exp(-dt * 9));
+    camLook.lerp(tmpB, 1 - Math.exp(-dt * 9));
+    camera.position.copy(camPos);
+    camera.lookAt(camLook);
+    if (Math.abs(camera.fov - 58) > 0.05) { camera.fov += (58 - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
+    return;
+  }
   if (!started) {
     orbit += dt * 0.09;
     const r = 34;
@@ -116,13 +170,13 @@ function updateCamera(dt) {
     camLook.lerp(tmpB, 1 - Math.exp(-dt * 3));
   } else {
     const speedN = Math.min(1, truck.speed / 25);
-    const back = 21.0 + speedN * 3.0;
-    const side = truck.steer * 3.0;
-    tmpA.set(-Math.sin(truck.yaw) * back + Math.cos(truck.yaw) * side, 6.4 + speedN * 0.9,
+    const back = 20.0 + speedN * 2.6;
+    const side = truck.steer * 2.6;
+    tmpA.set(-Math.sin(truck.yaw) * back + Math.cos(truck.yaw) * side, 6.5 + speedN * 0.8,
              -Math.cos(truck.yaw) * back - Math.sin(truck.yaw) * side).add(truck.pos);
     tmpA.y = Math.max(tmpA.y, 1.6);
     camPos.lerp(tmpA, 1 - Math.exp(-dt * 6.0));
-    tmpB.set(Math.sin(truck.yaw) * 25, 3.0, Math.cos(truck.yaw) * 25).add(truck.pos);
+    tmpB.set(Math.sin(truck.yaw) * 20, 3.4, Math.cos(truck.yaw) * 20).add(truck.pos);
     camLook.lerp(tmpB, 1 - Math.exp(-dt * 6));
   }
   camera.position.copy(camPos);
@@ -142,28 +196,96 @@ function updateCamera(dt) {
 // ---------------- loop ----------------
 let last = performance.now();
 let fpsEMA = 60;
+const FIXED_DT = 1 / 60;
+let simAcc = 0;
+let dbgT = 0;
+let shadowT = 0;
 let scaleCheckT = 0;
 let slowCount = 0;
-const hud = { spd: $('spd'), gear: $('gear').querySelector('b'), rpm: $('rpm').querySelector('i'),
-  fps: $('fps').querySelector('b'), scale: $('scale'), track: $('track').querySelector('i'), lbl: $('tracklbl') };
+const hud = { spd: $('spd'), rpmval: $('rpmval'), needleSpd: $('needleSpd'), needleRpm: $('needleRpm'),
+  track: $('track').querySelector('i'), lbl: $('tracklbl') };
+
+// dial tick marks, 135deg to 405deg
+(() => {
+  const NS = 'http://www.w3.org/2000/svg';
+  for (const [id, n] of [['ticksL', 12], ['ticksR', 12]]) {
+    const g = $(id);
+    for (let i = 0; i <= n; i++) {
+      const a = Math.PI * 0.75 + (i / n) * Math.PI * 1.5;
+      const maj = i % 2 === 0;
+      const r1 = maj ? 27 : 30, r2 = 35;
+      const l = document.createElementNS(NS, 'line');
+      l.setAttribute('x1', 50 + Math.cos(a) * r1);
+      l.setAttribute('y1', 50 + Math.sin(a) * r1);
+      l.setAttribute('x2', 50 + Math.cos(a) * r2);
+      l.setAttribute('y2', 50 + Math.sin(a) * r2);
+      if (maj) l.setAttribute('class', 'maj');
+      g.appendChild(l);
+    }
+  }
+})();
+
+document.querySelectorAll('#gearsel button').forEach((b) => {
+  b.addEventListener('click', () => {
+    input.dir = Number(b.dataset.dir);
+    document.querySelectorAll('#gearsel button').forEach((o) => o.classList.toggle('on', o === b));
+  });
+});
 let hudT = 0;
+// the D button doubles as the live gear readout: D3, D12, and C1/C2 only in a crawler
+const gearDBtn = document.querySelector('#gearsel button[data-dir="1"]');
+hud.gearD = gearDBtn;
+
+// ---- frame pacing instrumentation -------------------------------------------
+// p50/p95/p99 and the share of frames over 33 ms (below 30 fps). The counter on
+// screen is the only instrument that reflects the real device, so this reports
+// from the same loop the picture is drawn in.
+const ftBuf = new Float32Array(600);
+let ftIdx = 0;
+let ftStats = { p50: 0, p95: 0, p99: 0, long: 0, n: 0 };
+function framePercentiles(buf) {
+  const n = Math.min(ftIdx, buf.length);
+  if (n < 10) return { p50: 0, p95: 0, p99: 0, long: 0, n };
+  const a = Array.prototype.slice.call(buf, 0, n).sort((x, y) => x - y);
+  const at = (q) => a[Math.min(a.length - 1, Math.max(0, Math.round(q * (a.length - 1))))];
+  let long = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] > 33.4) long++;
+  return { p50: +at(0.5).toFixed(1), p95: +at(0.95).toFixed(1), p99: +at(0.99).toFixed(1),
+           long: Math.round(100 * long / a.length), n };
+}
 
 function frame(now) {
   const raw = now - last;
   last = now;
-  const dt = Math.min(0.05, Math.max(0.0005, raw / 1000));
+  const dtRaw = Math.max(0.0005, raw / 1000);
+  const dt = Math.min(0.05, dtRaw);
   fpsEMA += (1000 / raw - fpsEMA) * 0.08;
+  // frame pacing: keep the last 600 frame times and report percentiles, because an
+  // average hides the long frames a player actually feels
+  ftBuf[ftIdx++ % ftBuf.length] = raw;
+  if (ftIdx % 30 === 0) ftStats = framePercentiles(ftBuf);
 
   if (started && truck) {
-    input.update(dt);
+    input.update(dtRaw, truck.speed);
     if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
-    truck.update(dt, input);
-    audio.update(truck.rpm, input.throttle, truck.speed);
+    // fixed timestep: a slow frame slows the picture, never the simulation
+    // __MANUAL exists only so a capture harness can own the clock: it skips the loop's own
+    // stepping and lets window.__step(n) advance the same truck.update with the same input.
+    // It is inert when unset, so the build he runs is this build.
+    if (!window.__MANUAL) {
+      simAcc = Math.min(0.30, simAcc + dtRaw);
+      let n = 0;
+      while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); simAcc -= FIXED_DT; n++; }
+      if (n >= 15) simAcc = 0;
+    }
+    audio.update(truck.rpm, input.throttle * truck.shiftLoad, truck.speed);
     world.update(truck.pos, camera.position);
   } else if (truck) {
     truck.update(dt, { throttle: 0, brake: 0, steer: 0 });
   }
-  updateCamera(dt);
+  shadowT += dtRaw;
+  if (shadowT >= 0.066) { shadowT = 0; renderer.shadowMap.needsUpdate = true; }
+  if (!window.__FREEZE) updateCamera(dt);
 
   // adaptive resolution
   scaleCheckT += dt;
@@ -176,39 +298,192 @@ function frame(now) {
 
   renderer.render(scene, camera);
 
+  if (DEBUG && started && truck) {
+    dbgT += dtRaw;
+    if (dbgT >= 1) {
+      dbgT = 0;
+      const hinge = (truck.hinge || 0) * 57.3;
+      console.log('[dbg] spd ' + (truck.speed * 3.6).toFixed(1) + ' km/h | rpm ' + Math.round(truck.rpm) +
+        ' | gear ' + gearLabel(truck.gear, input.dir) +
+        ' | steer in ' + (input.steer || 0).toFixed(3) + ' | wheel ' + (truck.steer * 57.3).toFixed(1) + ' deg of ' +
+        ((truck.steerLock || 0) * 57.3).toFixed(1) + ' | yaw ' + (truck.yaw * 57.3).toFixed(1) + ' deg | hinge ' + hinge.toFixed(1) + ' deg');
+    }
+  }
   hudT += dt;
   if (hudT > 0.1 && truck) {
     hudT = 0;
-    hud.spd.textContent = Math.round(truck.speed * 3.6);
-    hud.gear.textContent = truck.gear;
-    hud.rpm.style.width = Math.min(100, ((truck.rpm - 500) / 1600) * 100) + '%';
-    hud.fps.textContent = Math.round(fpsEMA);
-    hud.scale.textContent = renderScale.toFixed(2) + 'x';
+    const kmh = Math.abs(truck.speed) * 3.6;
+    hud.spd.textContent = Math.round(kmh);
+    hud.rpmval.textContent = Math.round(truck.rpm / 100);   // the face reads 0-25, not 0-2500
+    hud.needleSpd.style.transform = 'rotate(' + (140.7 + (kmh / 120) * 221.6) + 'deg)';
+    hud.needleRpm.style.transform = 'rotate(' + (138.7 + (Math.min(truck.rpm, 2500) / 2500) * 225) + 'deg)';
+    if (hud.gearD) hud.gearD.textContent = gearLabel(truck.gear, input.dir);
     const d = Math.min(ROAD_LEN, Math.round(truck.distance));
     hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
     hud.lbl.textContent = d + ' / ' + ROAD_LEN + ' M';
+    const fe = $('fps'), se = $('scale'), te = $('ftime');
+    if (fe && fe.querySelector('b')) fe.querySelector('b').textContent = Math.round(fpsEMA);
+    if (se) se.textContent = renderScale.toFixed(2) + 'x';
+    if (te) te.textContent = ftStats.n ? ('p95 ' + ftStats.p95 + ' ms  p99 ' + ftStats.p99 + '  >33ms ' + ftStats.long + '%') : 'p95 --';
   }
   window.__STATS = {
     fps: Math.round(fpsEMA), renderScale, speed: truck ? truck.speed : 0,
     distance: truck ? truck.distance : 0, gear: truck ? truck.gear : 0,
-    calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
-    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer, keys: [...input.keys], pad: { ...input.pad }, started,
+    camMode, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
+    x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
+    ft: ftStats, ftIdx, railContact: truck ? !!truck.barrierContact : false, barrierHits: truck ? (truck.barrierHits || 0) : 0,
+    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer,
+    wheelDeg: input.wheelAngle ? +(input.wheelAngle * 57.2958).toFixed(1) : 0,
+    roadDeg: truck ? +(truck.steer * 57.2958).toFixed(2) : 0, ctrlMode: input.ctrl ? input.ctrl.mode : 'wheel', steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
   };
 }
+// visible without opening settings: he has to be able to say what he is running
+try {
+  const tag = document.createElement('div');
+  tag.id = 'stampTag';
+  tag.className = 'mono';
+  tag.textContent = (typeof BUILD_STAMP !== 'undefined' ? BUILD_STAMP : '').slice(11, 19) + 'Z';
+  tag.style.cssText = 'position:fixed;left:calc(10px + env(safe-area-inset-left));bottom:calc(6px + env(safe-area-inset-bottom));font-size:9px;letter-spacing:.08em;opacity:.42;color:#fff;pointer-events:none;z-index:6;text-shadow:0 1px 2px rgba(0,0,0,.9)';
+  document.body.appendChild(tag);
+} catch (_) {}
+// ask the browser to re-check the worker on every load instead of waiting a day
+try { navigator.serviceWorker?.getRegistration().then((r) => r && r.update()); } catch (_) {}
+// the build stamp goes into the settings panel so he can always say what he is running
+{
+  const el = $('ver');
+  if (el) {
+    el.textContent = 'build ' + BUILD_STAMP;
+    el.style.fontSize = '12px';
+    el.style.letterSpacing = '0';
+    el.style.opacity = '0.95';
+  }
+}
 renderer.setAnimationLoop(frame);
+window.__scene = scene; window.__camera = camera; window.__THREE = THREE; window.__renderer = renderer;
+setTimeout(() => { window.__truck = truck; }, 300);
+// capture harness hook: n fixed steps of the same update the loop runs, on the same input
+window.__step = (n) => { if (truck) for (let i = 0; i < (n || 1); i++) truck.update(FIXED_DT, input); };
+
+window.__setCam = (px, py, pz, lx, ly, lz) => {
+  window.__FREEZE = true;
+  camera.position.set(px, py, pz);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(lx, ly, lz);
+};
+window.__release = () => { window.__FREEZE = false; };
 
 // ---------------- start ----------------
 $('go').addEventListener('click', () => {
   started = true;
+  if (truck) {
+    // the rig is 13.7 m of trailer: at 22 m back and 6.6 m up the chase camera sat just
+    // behind the tail and the player saw a box, not a truck. Pull back and up so the
+    // tractor, the coupling and the trailer's shoulder are all in frame.
+    camPos.set(-Math.sin(truck.yaw) * 26 + truck.pos.x, 13.5, -Math.cos(truck.yaw) * 26 + truck.pos.z);
+    camLook.set(Math.sin(truck.yaw) * 14 + truck.pos.x, 5.6, Math.cos(truck.yaw) * 14 + truck.pos.z);
+  }
   $('start').classList.remove('on');
   $('hud').classList.add('on');
   $('ctl').classList.add('on');
   $('mute').classList.add('on');
+  $('settingsBtn').classList.add('on');
   audio.start();
   checkOrientation();
   try { document.documentElement.requestFullscreen?.(); } catch (_) {}
   try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch (_) {}
 });
+
+const panel = $('panel');
+const settingsBtn = $('settingsBtn');
+settingsBtn.addEventListener('click', () => panel.classList.toggle('on'));
+try {
+  const srow = $('soundRow'); const mbtn = $('mute');
+  const sync = () => { if (srow && mbtn) { const off = mbtn.textContent === '\u00d7'; srow.textContent = off ? 'Off' : 'On'; srow.classList.toggle('on', !off); } };
+  srow?.addEventListener('click', () => { mbtn?.click(); sync(); });
+  mbtn?.addEventListener('click', () => setTimeout(sync, 0));
+  sync();
+} catch (_) {}
+try {
+  const qseg = $('qseg');
+  qseg?.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    qseg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    const cap = Number(b.dataset.q) || 2;
+    try { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cap)); renderer.setSize(innerWidth, innerHeight, false); } catch (_) {}
+  });
+} catch (_) {}
+// ---- steering: control mode and sensitivity (persisted in localStorage) ----
+{
+  const seg = $('ctrlMode');
+  const mark = (mode) => seg && seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  const note = $('tiltNote');
+  const cur = (input.ctrl && input.ctrl.mode) || 'wheel';
+  mark(cur);
+  if (note) note.style.display = cur === 'tilt' ? 'block' : 'none';
+  if (seg) seg.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const mode = b.dataset.mode;
+    input.setCtrl({ mode });
+    mark(mode);
+    if (note) note.style.display = mode === 'tilt' ? 'block' : 'none';
+  });
+  const sl = $('ctrlSens');
+  if (sl) {
+    sl.value = String(Math.round(((input.ctrl && input.ctrl.sens) || 1) * 100));
+    sl.addEventListener('input', () => input.setCtrl({ sens: Number(sl.value) / 100 }));
+  }
+}
+function setCam(mode) {
+  camMode = mode;
+  document.body.classList.toggle('cam-cockpit', mode === 'cockpit');
+  applyCabVisibility();
+  document.querySelectorAll('#panel [data-cam]').forEach((b) => b.classList.toggle('on', b.dataset.cam === mode));
+  if (mode === 'chase') camera.up.set(0, 1, 0);
+}
+function applyCabVisibility() {
+  if (!truck) return;
+  const inside = camMode === 'cockpit';
+  const full = !!(truck.cab && truck.cab.full);
+  if (truck.cab) truck.cab.group.visible = full ? true : inside;
+  // The old semi's bodywork used to be switched on here in every non-cockpit view, which
+  // resurrected the blue tractor on top of the Scania the moment the camera changed. It is
+  // now removed from the scene graph at load, so there is nothing to switch on. The only
+  // body visibility decision left is the Scania's, and that lives in updateCamera().
+}
+document.querySelectorAll('#panel [data-cam]').forEach((b) => {
+  b.addEventListener('click', () => setCam(b.dataset.cam));
+});
+$('resetBtn').addEventListener('click', () => {
+  if (truck) { truck.reset(); camPos.set(0, 6, -12); input.reset(); }
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() === 'c') setCam(camMode === 'cockpit' ? 'chase' : 'cockpit');
+});
+{
+  const cv = $('c');
+  let drag = null;
+  cv.addEventListener('pointerdown', (e) => {
+    if (camMode !== 'orbit') return;
+    drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    cv.setPointerCapture?.(e.pointerId);
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (!drag || camMode !== 'orbit' || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.x = e.clientX; drag.y = e.clientY;
+    orbYaw -= dx * 0.008;
+    orbPitch = Math.max(-0.10, Math.min(1.25, orbPitch + dy * 0.006));
+  });
+  const endDrag = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+  cv.addEventListener('pointerup', endDrag);
+  cv.addEventListener('pointercancel', endDrag);
+  cv.addEventListener('wheel', (e) => {
+    if (camMode !== 'orbit') return;
+    e.preventDefault();
+    orbDist = Math.max(9, Math.min(42, orbDist + Math.sign(e.deltaY) * 1.6));
+  }, { passive: false });
+}
 
 $('mute').addEventListener('click', () => {
   const m = audio.toggleMute();
@@ -225,3 +500,54 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 
 boot();
+// Offline render of the game's own audio graph, for a sound sample: the same nodes and
+// the same curves, driven by a scripted drive trace instead of live input.
+window.__renderSound = async (seconds) => {
+  seconds = seconds || 12;
+  const sr = 44100;
+  const off = new OfflineAudioContext(2, Math.floor(sr * seconds), sr);
+  const a = createAudio({ makeContext: () => off });
+  await a.start();
+  const dt = 0.05;
+  const ratios = [7.00, 4.60, 3.02, 1.98, 1.30, 0.855, 0.558];
+  let speed = 0, gear = 1, rpm = 700, throttle = 0;
+  for (let i = 0; i * dt < seconds; i++) {
+    const t = i * dt;
+    throttle = (t >= 1 && t < 8) ? 1 : 0;
+    const ratio = ratios[gear - 1] * 4.3;
+    const wheelRpm = (Math.abs(speed) / (2 * Math.PI * 0.52)) * 60;
+    rpm = Math.min(2100, Math.max(700, wheelRpm * ratio + throttle * 700));
+    if (rpm > 1600 && gear < 7) gear++;
+    const accel = throttle * (0.9 / gear) - 0.02;
+    speed = Math.max(0, Math.min(33.33, speed + accel * dt));
+    a.update(rpm, throttle, speed, t);
+  }
+  const buf = await off.startRendering();
+  const ch0 = buf.getChannelData(0), ch1 = buf.getChannelData(1);
+  const n = buf.length;
+  const ab = new ArrayBuffer(44 + n * 4);
+  const out = new DataView(ab);
+  const wr = (o, str) => { for (let i = 0; i < str.length; i++) out.setUint8(o + i, str.charCodeAt(i)); };
+  wr(0, 'RIFF'); out.setUint32(4, 36 + n * 4, true); wr(8, 'WAVE'); wr(12, 'fmt ');
+  out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 2, true);
+  out.setUint32(24, sr, true); out.setUint32(28, sr * 4, true); out.setUint16(32, 4, true);
+  out.setUint16(34, 16, true); wr(36, 'data'); out.setUint32(40, n * 4, true);
+  let o = 44;
+  for (let i = 0; i < n; i++) {
+    for (const c of [ch0, ch1]) {
+      const v = Math.max(-1, Math.min(1, c[i]));
+      out.setInt16(o, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+      o += 2;
+    }
+  }
+  const bytes = new Uint8Array(ab);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+};
+
+window.__applyCabVisibility = applyCabVisibility;
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+}

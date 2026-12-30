@@ -1,0 +1,72 @@
+import base64, json, os, sys, urllib.request, urllib.error, mimetypes
+
+TOKEN_PATH = '/home/sandbox/.vault/github-pages-deploy-token-9b77bf/password'
+OWNER, REPO = 'ahmed-hesham-eg', 'desert-haul'
+ROOT = '/workspace/truck-phase0'
+
+token = open(TOKEN_PATH).read().strip()
+
+def api(method, path, body=None):
+    url = 'https://api.github.com' + path
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header('Authorization', 'token ' + token)
+    req.add_header('Accept', 'application/vnd.github+json')
+    req.add_header('Content-Type', 'application/json')
+    try:
+        with urllib.request.urlopen(req) as r:
+            return json.loads(r.read().decode() or '{}')
+    except urllib.error.HTTPError as e:
+        msg = e.read().decode()
+        raise SystemExit('%s %s -> %s %s' % (method, path, e.code, msg[:400]))
+
+FILES = [
+    'index.html', 'bundle.js', 'README.md', 'LICENSES.md', 'manifest.webmanifest', 'sw.js',
+    'assets/icon-192.png', 'assets/icon-512.png',
+    'assets/sky.jpg', 'assets/semi.glb', 'assets/cab-interior.glb', 'assets/scania-v8.glb', 'assets/semi_trailer_v2.glb', 'assets/asp_d.webp', 'assets/asp_n.webp', 'assets/asp_a.webp',
+    'assets/sand_d.webp', 'assets/sand_n.webp', 'assets/sand_r.webp',
+    'assets/engine.ogg', 'assets/tyre.ogg', 'assets/air.ogg',
+    'assets/basis/basis_transcoder.js', 'assets/basis/basis_transcoder.wasm',
+    'src/index.html', 'src/main.js', 'src/world.js', 'src/truck.js', 'src/veh.js',
+    'src/interior.js', 'src/controls.js', 'src/wheel.js',
+    'assets/ui/hud.css', 'assets/ui/hud.js', 'assets/ui/garage.css', 'assets/ui/garage.js',
+]
+
+tree = []
+total = 0
+
+# An empty repository rejects the git data API, so make the first commit through the contents API.
+try:
+    head = api('GET', '/repos/%s/%s/git/ref/heads/main' % (OWNER, REPO))['object']['sha']
+    print('existing head', head)
+except SystemExit:
+    seed = api('PUT', '/repos/%s/%s/contents/README.md' % (OWNER, REPO), {
+        'message': 'init',
+        'content': base64.b64encode(open(os.path.join(ROOT, 'README.md'), 'rb').read()).decode(),
+    })
+    head = seed['commit']['sha']
+    print('seed commit', head)
+
+for rel in FILES:
+    p = os.path.join(ROOT, rel)
+    raw = open(p, 'rb').read()
+    total += len(raw)
+    blob = api('POST', '/repos/%s/%s/git/blobs' % (OWNER, REPO),
+               {'content': base64.b64encode(raw).decode(), 'encoding': 'base64'})
+    mode = '100755' if rel.endswith('.wasm') else '100644'
+    tree.append({'path': rel, 'mode': mode, 'type': 'blob', 'sha': blob['sha']})
+    print('blob', rel, len(raw))
+
+t = api('POST', '/repos/%s/%s/git/trees' % (OWNER, REPO), {'tree': tree})
+c = api('POST', '/repos/%s/%s/git/commits' % (OWNER, REPO),
+        {'message': 'Phase 0: desert truck driving prototype', 'tree': t['sha'], 'parents': [head]})
+api('PATCH', '/repos/%s/%s/git/refs/heads/main' % (OWNER, REPO), {'sha': c['sha'], 'force': True})
+print('commit', c['sha'], 'files', len(FILES), 'bytes', total)
+
+try:
+    r = api('POST', '/repos/%s/%s/pages' % (OWNER, REPO), {'source': {'branch': 'main', 'path': '/'}})
+    print('pages created', r.get('html_url'))
+except SystemExit as e:
+    print('pages:', e)
+    r = api('GET', '/repos/%s/%s/pages' % (OWNER, REPO))
+    print('pages existing', r.get('status'), r.get('html_url'))
