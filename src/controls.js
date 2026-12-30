@@ -277,7 +277,7 @@ export function createAudio(opts) {
   let wind = null, road = null, turbo = null, turboGain = null;
   let started = false, muted = false;
   const layers = {}; const missingAudio = [];   // brake/air layer, filled by start()
-  let lastBrake = 0;                              // rising-edge detector for the air release
+  let parkSet = false;                            // park brake applied: set once when the truck stops, released once when it pulls away
   let duckStart = -1;
   let mixN = 0;                             // the air release ducks the engine, linear, over 350 ms
   const VMAX = 40;                                // m/s, the truck's top speed: C = v / VMAX
@@ -321,15 +321,25 @@ export function createAudio(opts) {
     // (من 37% لـ 59% حسب الملف) والطبقة هتندفن، وده نفس الغلط اللي حصل مع الكاوتش. اللي محتاج
     // يتحدد في الكود هو الـ gain والـ playbackRate والتوقيت بس.
     const LAYERS = [
-      // key, url, table gain
-      ['brakeLight', './assets/brake-friction-light.ogg', 0.42],
-      ['brakeHard', './assets/brake-friction-hard.ogg', 0.50],
-      ['squeal', './assets/brake-squeal-loop.ogg', 0.90],
-      ['airLeak', './assets/air-leak.ogg', 0.30],
-      ['compressor', './assets/air-compressor.ogg', 0.30],
-      ['windHiss', './assets/wind-hiss-loop.ogg', 0.35],
+      // key, url, table gain, speed-swept filter
+      // The warning above is about re-applying a filter that is already baked into the file.
+      // This is the other case: the friction layers are swept with speed on purpose, because a
+      // brake at 90 km/h and a brake at 5 km/h are different sounds.
+      // Measured on the live files, 2nd order lowpass, Q 0.7, share of energy above 2 kHz:
+      //   22.0 kHz (90 km/h): -0.00 dB, 26.3% -> 26.3%  (light),  28.5% -> 28.4% (hard)
+      //    2.4 kHz (5 km/h):  -1.5 dB,  26.3% ->  2.4%
+      // 8 kHz was tried first and only reached 10.6%, which is 5.7 dB of the top end gone at
+      // 90 km/h - darker than the build it replaces. The corner has to sit above 21 kHz before
+      // the 2 kHz+ share survives intact, so at the top of the range the filter is transparent
+      // and the table gains stay where they were.
+      ['brakeLight', './assets/brake-friction-light.ogg', 0.42, true],
+      ['brakeHard', './assets/brake-friction-hard.ogg', 0.50, true],
+      ['squeal', './assets/brake-squeal-loop.ogg', 0.90, false],
+      ['airLeak', './assets/air-leak.ogg', 0.30, false],
+      ['compressor', './assets/air-compressor.ogg', 0.30, false],
+      ['windHiss', './assets/wind-hiss-loop.ogg', 0.35, false],
     ];
-    await Promise.all(LAYERS.map(async ([key, url, gain]) => {
+    await Promise.all(LAYERS.map(async ([key, url, gain, sweep]) => {
       try {
         const res = await fetch(url);
         if (!res.ok) throw new Error(res.status + ' ' + url);
@@ -338,9 +348,19 @@ export function createAudio(opts) {
         s.buffer = buf; s.loop = true;
         const g = ctx.createGain();
         g.gain.value = 0;
-        s.connect(g).connect(master);          // source -> gain -> master, nothing else
-        s.start();
-        layers[key] = { s, g, base: gain };
+        if (sweep) {
+          const f = ctx.createBiquadFilter();
+          f.type = 'lowpass';
+          f.frequency.value = 5200;   // fully open: the top of the pedal range
+          f.Q.value = 0.7;
+          s.connect(f).connect(g).connect(master);   // source -> sweep -> gain -> master
+          s.start();
+          layers[key] = { s, g, f, base: gain };
+        } else {
+          s.connect(g).connect(master);          // source -> gain -> master, nothing else
+          s.start();
+          layers[key] = { s, g, base: gain };
+        }
       } catch (e) { missingAudio.push(url); }
     }));
     // the air release is a one-shot, with the engine ducked under it
@@ -383,7 +403,7 @@ export function createAudio(opts) {
     duckNode.connect(master);
     const body = mkLoop(buffers.engine, 'lowpass', 900, 0.7, 0, 0, duckNode);
     const pull_ = mkLoop(buffers.engine, 'bandpass', 240, 1.1, 0, 1.7);
-    const tyreL = mkLoop(buffers.tyre, 'lowpass', 1500, 0.7, 0, 0);   // the CC0 tyre file's energy is 120-400 Hz; the old 700 Hz bandpass took 13 dB out of it
+    const tyreL = mkLoop(buffers.tyre, 'lowpass', 3500, 0.7, 0, 0);   // the tyre file now carries real energy to 2 kHz (500-1000 Hz is +6.1 dB and 1000-2000 Hz is +9.3 dB over the old one); 1500 Hz was cutting that work in half
     engine = body.s; engineGain = body.g; bodyF = body.f; pull = pull_; tyre = tyreL;
 
     // road and wind are generated here, so they cost no download and scale with speed
@@ -449,13 +469,37 @@ export function createAudio(opts) {
 
     // --- brake and air layer, driven from the same frame -------------------
     const b = Math.min(1, Math.max(0, brake || 0));
-    // the release fires on the rising edge of the brake, once per application
-    if (b > 0.05 && lastBrake <= 0.05) airBrake();
-    lastBrake = b;
+    // The service pedal is a pressure, not a switch. g = base * b^0.8, so 10 percent pedal gives
+    // 0.074 where the old gate gave 0.42 - 15 dB down, not a full-volume step in 60 ms.
+    // At full pedal the two layers still sum to 0.42 + 0.50 = 0.92, exactly what the old
+    // two-step gate produced at the loudest case.
+    const press = Math.pow(b, 0.8);
     const moving = Math.abs(speed) > 2 / 3.6;
+    const vN = Math.min(1, Math.abs(speed) / 25);        // 25 m/s = 90 km/h
+    const brakeRate = 0.75 + vN * 0.6;                   // 0.78 at 5 km/h, 1.35 at 90 km/h
+    // 2.4 kHz at walking pace (grind), 22 kHz at 90 km/h (transparent: the file keeps its own
+    // top end, which is what makes a brake sound like a brake). A linear map, as costed, with
+    // the constant raised from 4000 to 20800 because 8 kHz measured 10.6% of the energy above
+    // 2 kHz against 26.3% unfiltered - it was quieter in the band that carries the bite.
+    const brakeCut = 1200 + vN * 20800;
     const L = layers;
-    if (L.brakeLight) L.brakeLight.g.gain.setTargetAtTime((b > 0.05 && moving) ? L.brakeLight.base : 0, t, 0.06);
-    if (L.brakeHard) L.brakeHard.g.gain.setTargetAtTime((b > 0.6 && moving) ? L.brakeHard.base : 0, t, 0.06);
+    if (L.brakeLight) {
+      L.brakeLight.g.gain.setTargetAtTime(moving ? L.brakeLight.base * press : 0, t, 0.06);
+      L.brakeLight.s.playbackRate.setTargetAtTime(brakeRate, t, 0.12);
+      if (L.brakeLight.f) L.brakeLight.f.frequency.setTargetAtTime(brakeCut, t, 0.12);
+    }
+    if (L.brakeHard) {
+      // the heavy friction texture fades in over the top of the pedal's last 40 percent
+      const hard = Math.max(0, (b - 0.6) / 0.4);
+      L.brakeHard.g.gain.setTargetAtTime(moving ? L.brakeHard.base * Math.pow(hard, 0.8) : 0, t, 0.06);
+      L.brakeHard.s.playbackRate.setTargetAtTime(brakeRate, t, 0.12);
+      if (L.brakeHard.f) L.brakeHard.f.frequency.setTargetAtTime(brakeCut, t, 0.12);
+    }
+    // The air release belongs to the park brake, not the service pedal: a truck does not hiss
+    // every time the driver touches the brake. One release when it comes to a stop under the
+    // pedal, one when it pulls away again. Two events per stop instead of one per tap.
+    if (!parkSet && Math.abs(speed) < 0.15 && b > 0.05) { parkSet = true; airBrake(); }
+    else if (parkSet && Math.abs(speed) > 0.5) { parkSet = false; airBrake(); }
     if (L.squeal) {
       // C is the normalised speed, v / vmax, with vmax the truck's own 40 m/s top
       const C = Math.min(1, Math.abs(speed) / VMAX);
@@ -490,15 +534,17 @@ export function createAudio(opts) {
     g.gain.value = 0.18;
     s.connect(g).connect(master);          // no filter: the file is already finished
     s.start(t);
-    // duck the engine under the release: -6 dB by 350 ms, straight back over 150 ms. Scheduled
+    // duck the engine under the release: -5 dB by 80 ms, straight back by 150 ms. It used to run
+    // 350 ms down and 150 ms up, which is long enough to hear as a pump on every release now that
+    // the release only fires on a stop; at 150 ms total it is a soft edge, not a hole. Scheduled
     // on the duck node's own param, so a slow frame cannot skip it and update() cannot cancel it.
     duckStart = t;
     if (duckNode) {
       const dg = duckNode.gain;
       dg.cancelScheduledValues(t);
       dg.setValueAtTime(dg.value, t);
-      dg.linearRampToValueAtTime(0.5, t + 0.35);
-      dg.linearRampToValueAtTime(1, t + 0.50);
+      dg.linearRampToValueAtTime(0.55, t + 0.08);
+      dg.linearRampToValueAtTime(1, t + 0.15);
     }
   }
 
@@ -510,7 +556,7 @@ export function createAudio(opts) {
     layers: Object.fromEntries(Object.entries(layers).map(([k, v]) => [k, +v.g.gain.value.toFixed(4)])),
     missing: missingAudio.slice(),
     mix: lastMix,
-    duck: !!(ctx && duckStart >= 0 && ctx.currentTime >= duckStart && ctx.currentTime < duckStart + 0.35),
+    duck: !!(ctx && duckStart >= 0 && ctx.currentTime >= duckStart && ctx.currentTime < duckStart + 0.15),
     hasRelease: !!airRelease,
     // the clock, so a harness can tell "the ramp did not run" from "the ramp had no clock":
     // a frozen AudioContext leaves dt0 at 0, which pins duck at exactly 1 and looks identical

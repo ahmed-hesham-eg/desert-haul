@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v18';   // above live's v17: a deploy must never move a cache name backwards
+const CACHE = 'desert-haul-v19';   // v19: engine.ogg and tyre.ogg were replaced at the same URLs, and a cache that keeps the name keeps the old audio
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
