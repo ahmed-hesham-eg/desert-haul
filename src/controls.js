@@ -486,6 +486,12 @@ export function createAudio(opts) {
     mix: lastMix,
     duck: !!(ctx && duckStart >= 0 && ctx.currentTime >= duckStart && ctx.currentTime < duckStart + 0.35),
     hasRelease: !!airRelease,
+    // the clock, so a harness can tell "the ramp did not run" from "the ramp had no clock":
+    // a frozen AudioContext leaves dt0 at 0, which pins duck at exactly 1 and looks identical
+    // to a duck that never fires
+    ctxState: ctx ? ctx.state : null,
+    ctxTime: ctx ? +ctx.currentTime.toFixed(3) : null,
+    duckStart: duckStart >= 0 ? +duckStart.toFixed(3) : null,
   });
 
   return {

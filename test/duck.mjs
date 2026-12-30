@@ -21,7 +21,7 @@ await p.keyboard.down('s');
 const samples=[];
 for(let i=0;i<40;i++){
   const s=await p.evaluate(()=>({t:+(performance.now()/1000).toFixed(3), d:window.__audioDbg()}));
-  samples.push({i, duck:s.d.mix?s.d.mix.duck:null, target:s.d.mix?s.d.mix.target:null, base:s.d.mix?s.d.mix.base:null, duckFlag:s.d.duck});
+  samples.push({i, duck:s.d.mix?s.d.mix.duck:null, target:s.d.mix?s.d.mix.target:null, base:s.d.mix?s.d.mix.base:null, duckFlag:s.d.duck, ctxT:s.d.ctxTime, st:s.d.ctxState, ds:s.d.duckStart, eng:s.d.engine});
   await new Promise(r=>setTimeout(r,30));
 }
 await p.keyboard.up('s'); await p.keyboard.up('w');
@@ -33,5 +33,7 @@ const restoredAt=samples.findIndex((s,idx)=>idx>minAt && s.duck!==null && s.duck
 console.log(JSON.stringify({before:{engine:before.engine, mix:before.mix, duck:before.duck, hasRelease:before.hasRelease},
   minDuck:+minDuck.toFixed(3), duckFlagFirstTrueSample:firstFire, minAtSample:minAt, restoredAtSample:restoredAt,
   msToMin:minAt*30, msToRestore:restoredAt<0?null:(restoredAt-minAt)*30,
-  seq:samples.slice(0,20).map(s=>[s.duck,s.duckFlag])},null,1));
+  clockAdvanced: samples.length>1 ? +(samples[samples.length-1].ctxT - samples[0].ctxT).toFixed(3) : null,
+  state: samples[0].st,
+  rows: samples.map(s=>[s.i,s.st,s.ctxT,s.ds,s.duck,s.eng,s.duckFlag])},null,1));
 await b.close(); srv.close();
