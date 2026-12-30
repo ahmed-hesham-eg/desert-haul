@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v56';   // v56: the cluster was 12 mm behind the binnacle - the tacho 4.2 percent visible - and now both dials clear the dash (tacho 64.1); the centre display narrowed to his 0.69 of the gap; spokes at his measured 0.12R
+const CACHE = 'desert-haul-v57';   // v57: spokes are rounded and tapered arms with a bevel instead of boxes, a second light evens the rim, and the centre display is capped to the dials' height
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
