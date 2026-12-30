@@ -269,18 +269,15 @@ export function createInput(root) {
   return state;
 }
 
-// Park brake decision, pure and exported: the one claim in this module that cannot be measured
+// Air release decision, pure and exported: the one claim in this module that cannot be measured
 // through the page, because a render harness that writes brake = 0 every frame overwrites a
-// scripted press between ticks. Call this directly instead - no AudioContext, no pedal, no
-// human. Feed it the same (parkSet, speed, brake) the frame would have produced.
-//   park-set     : the truck reached a stop with the pedal down - the park brake going on
-//   park-release : it is rolling again - the park brake coming off
-// Everything between those two is silence, which is the point: taps while moving fire nothing.
-export function parkEvent(parkSet, speed, brake) {
-  const v = Math.abs(speed || 0);
-  if (!parkSet && v < 0.15 && (brake || 0) > 0.05) return { parkSet: true, reason: 'park-set' };
-  if (parkSet && v > 0.5) return { parkSet: false, reason: 'park-release' };
-  return { parkSet, reason: null };
+// scripted press between ticks. Call this directly instead - no AudioContext, no pedal, no human.
+// SCS ships the air brake as a randomised one-shot played when the SERVICE BRAKE IS RELEASED,
+// with one parameter: air_pressure, the relative pressure of the air system. Not pedal position.
+// Firing on pedal movement instead of on release is what made it knock.
+export function airEvent(prevPress, press, airPressure) {
+  if (prevPress > 0.05 && press <= 0.05 && airPressure > 0.15) return 'service-release';
+  return null;
 }
 
 export function createAudio(opts) {
@@ -288,10 +285,13 @@ export function createAudio(opts) {
   let ctx = null, master = null;
   const buffers = {};
   let engine = null, engineGain = null, tyre = null, tyreGain = null, pull = null, bodyF = null;
-  let wind = null, road = null, turbo = null, turboGain = null;
+  let wind = null, road = null, turbo = null, turboGain = null, turboWhoosh = null;
   let started = false, muted = false;
   const layers = {}; const missingAudio = [];   // brake/air layer, filled by start()
-  let parkSet = false;                            // park brake applied: set once when the truck stops, released once when it pulls away
+  let lastPress = 0;                              // previous frame's pedal, for the release edge
+  let airPressure = 1;                            // 0-1, the air system: spent by each release, refilled by the compressor
+  let squealOn = false, squealNext = 0;           // the squeal window, re-decided every 0.4-1.2 s
+  let lastT = 0;                                  // for a frame-rate independent recharge
   let releaseCount = 0;                           // every air release ever requested, for a harness that cannot hear
   let lastRelease = null;                         // { n, reason, t, hasBuffer }
   let duckStart = -1;
@@ -337,25 +337,22 @@ export function createAudio(opts) {
     // (من 37% لـ 59% حسب الملف) والطبقة هتندفن، وده نفس الغلط اللي حصل مع الكاوتش. اللي محتاج
     // يتحدد في الكود هو الـ gain والـ playbackRate والتوقيت بس.
     const LAYERS = [
-      // key, url, table gain, speed-swept filter
-      // The warning above is about re-applying a filter that is already baked into the file.
-      // This is the other case: the friction layers are swept with speed on purpose, because a
-      // brake at 90 km/h and a brake at 5 km/h are different sounds.
-      // Measured on the live files, 2nd order lowpass, Q 0.7, share of energy above 2 kHz:
-      //   22.0 kHz (90 km/h): -0.00 dB, 26.3% -> 26.3%  (light),  28.5% -> 28.4% (hard)
-      //    2.4 kHz (5 km/h):  -1.5 dB,  26.3% ->  2.4%
-      // 8 kHz was tried first and only reached 10.6%, which is 5.7 dB of the top end gone at
-      // 90 km/h - darker than the build it replaces. The corner has to sit above 21 kHz before
-      // the 2 kHz+ share survives intact, so at the top of the range the filter is transparent
-      // and the table gains stay where they were.
-      ['brakeLight', './assets/brake-friction-light.ogg', 0.42, true],
-      ['brakeHard', './assets/brake-friction-hard.ogg', 0.50, true],
-      ['squeal', './assets/brake-squeal-loop.ogg', 0.90, false],
-      ['airLeak', './assets/air-leak.ogg', 0.30, false],
-      ['compressor', './assets/air-compressor.ogg', 0.30, false],
-      ['windHiss', './assets/wind-hiss-loop.ogg', 0.35, false],
+      // key, url, table gain
+      // The brake is three bands, not one broadband sample. Brake noise is two disjoint regimes
+      // with almost nothing in between: creep groan below 100 Hz, squeal from 1 kHz up. Nothing
+      // of the brake lives in 300-1000 Hz - that band belongs to the engine and the tyre, and a
+      // brake sample sitting in it is what made a light press read as a generic whoosh instead of
+      // as a brake. Each file below is already band-limited to its own regime, so, as the warning
+      // above says, the code adds no filter: the table gain is the only level control.
+      ['groan', './assets/brake-friction-light.ogg', 0.55],      // < 100 Hz, creep groan
+      ['brakeHard', './assets/brake-friction-hard.ogg', 0.45],   // 1-16 kHz, hard application
+      ['squeal', './assets/brake-squeal-loop.ogg', 0.40],        // 1-16 kHz tonal, windowed
+      ['scrub', './assets/tyre-scrub.ogg', 0.34],                // tyre squeal, slip-gated
+      ['airLeak', './assets/air-leak.ogg', 0.30],
+      ['compressor', './assets/air-compressor.ogg', 0.30],
+      ['windHiss', './assets/wind-hiss-loop.ogg', 0.35],
     ];
-    await Promise.all(LAYERS.map(async ([key, url, gain, sweep]) => {
+    await Promise.all(LAYERS.map(async ([key, url, gain]) => {
       try {
         const res = await fetch(url);
         if (!res.ok) throw new Error(res.status + ' ' + url);
@@ -364,19 +361,9 @@ export function createAudio(opts) {
         s.buffer = buf; s.loop = true;
         const g = ctx.createGain();
         g.gain.value = 0;
-        if (sweep) {
-          const f = ctx.createBiquadFilter();
-          f.type = 'lowpass';
-          f.frequency.value = 5200;   // fully open: the top of the pedal range
-          f.Q.value = 0.7;
-          s.connect(f).connect(g).connect(master);   // source -> sweep -> gain -> master
-          s.start();
-          layers[key] = { s, g, f, base: gain };
-        } else {
-          s.connect(g).connect(master);          // source -> gain -> master, nothing else
-          s.start();
-          layers[key] = { s, g, base: gain };
-        }
+        s.connect(g).connect(master);          // source -> gain -> master, nothing else
+        s.start();
+        layers[key] = { s, g, base: gain };
       } catch (e) { missingAudio.push(url); }
     }));
     // the air release is a one-shot, with the engine ducked under it
@@ -440,6 +427,11 @@ export function createAudio(opts) {
     };
     wind = mkNoise('highpass', 1100, 0.6);
     road = mkNoise('bandpass', 420, 0.5);
+    // A turbo is a tone plus air, and both are gated by load. The tone used to be driven by rpm
+    // alone, which is the one thing a real turbo never does: a fixed-level sine at a moving
+    // frequency is a whistle, and it measured +36.6 dB above the local spectral floor, the
+    // highest narrow peak in the whole mix. SCS gates the turbo layer on its own 0-1 parameter
+    // and treats load < 0.05 as idle; the same gate is used here.
     turbo = ctx.createOscillator();
     turbo.type = 'sine';
     turbo.frequency.value = 1800;
@@ -447,6 +439,9 @@ export function createAudio(opts) {
     turboGain.gain.value = 0;
     turbo.connect(turboGain).connect(master);
     turbo.start();
+    // the whoosh under it: broadband 1.5-3.5 kHz, present only under load, widening with shaft
+    // speed. Without it there is no air at all and the tone has nothing to sit on.
+    turboWhoosh = mkNoise('bandpass', 2400, 0.7);
 
     master.gain.setTargetAtTime(muted ? 0 : 0.26, ctx.currentTime, 0.9);
   }
@@ -478,53 +473,70 @@ export function createAudio(opts) {
     }
     if (road) road.g.gain.setTargetAtTime(sp * 0.13, t, 0.25);
     if (wind) wind.g.gain.setTargetAtTime(sp * sp * 0.12, t, 0.30);
+    // load gate: 0.05 is SCS's own idle threshold, so the turbo is silent at idle whatever the rpm
+    const loadGate = Math.min(1, Math.max(0, (load - 0.05) / 0.20));
     if (turbo && turboGain) {
-      turbo.frequency.setTargetAtTime(1500 + r * 2700, t, 0.12);
-      turboGain.gain.setTargetAtTime(Math.max(0, r - 0.22) * (0.010 + load * 0.028), t, 0.15);
+      // whistle 1.2-4.5 kHz, its frequency on turbo speed (hence rpm), its level on load.
+      // Measured against the mix: a tone gain of 0.020 put the whistle at +36.6 dB above the local
+      // floor, louder than any engine harmonic and the top peak in the whole mix - the whistle he
+      // could not place. At 0.004 it measures +22.4 dB, below the engine's own 4th-order peak at
+      // +23.8 dB: present as a turbo, no longer the loudest thing.
+      turbo.frequency.setTargetAtTime(1200 + r * 3300, t, 0.12);
+      turboGain.gain.setTargetAtTime(loadGate * (0.0008 + load * 0.004), t, 0.15);
+    }
+    if (turboWhoosh) turboWhoosh.g.gain.setTargetAtTime(loadGate * (0.010 + load * 0.030) * (0.4 + 0.6 * r), t, 0.20);
+
+    // --- brake, tyre scrub and air, driven from the same frame -------------------
+    // Brake noise is two disjoint regimes with almost nothing between them: creep groan below
+    // 100 Hz, squeal from 1 kHz up. Pressure does not scale the level monotonically - it opens
+    // and closes windows between the regimes, which is why a light press is heard through the
+    // tonal bands and cannot be produced by turning a broadband sample down.
+    const press = Math.min(1, Math.max(0, brake || 0));
+    const v = Math.abs(speed);
+    const moving = v > 2 / 3.6;
+    const dt = Math.max(0, Math.min(0.25, t - lastT)); lastT = t;
+    const L = layers;
+
+    // creep groan: a low-speed phenomenon, so it is gated by speed as well as pressure
+    const slow = Math.min(1, Math.max(0, 1 - v / 3));          // gone by about 11 km/h
+    if (L.groan) L.groan.g.gain.setTargetAtTime(moving ? L.groan.base * press * slow : 0, t, 0.08);
+
+    // hard application: the broad 1-16 kHz friction band, needs pedal above half and road speed
+    const groove = Math.max(0, (press - 0.5) / 0.5);
+    if (L.brakeHard) {
+      L.brakeHard.g.gain.setTargetAtTime(moving ? L.brakeHard.base * groove * Math.min(1, v / 10) : 0, t, 0.06);
+      L.brakeHard.s.playbackRate.setTargetAtTime(0.9 + Math.min(1, v / 25) * 0.3, t, 0.15);
     }
 
-    // --- brake and air layer, driven from the same frame -------------------
-    const b = Math.min(1, Math.max(0, brake || 0));
-    // The service pedal is a pressure, not a switch. g = base * b^0.8, so 10 percent pedal gives
-    // 0.42 * 0.1^0.8 = 0.0666 where the old gate gave 0.42 - 16.0 dB down, not a full-volume
-    // step in 60 ms. Measured in the page: 0.0656, the difference being setTargetAtTime
-    // approaching the target rather than landing on it.
-    // At full pedal the two layers still sum to 0.42 + 0.50 = 0.92, exactly what the old
-    // two-step gate produced at the loudest case.
-    const press = Math.pow(b, 0.8);
-    const moving = Math.abs(speed) > 2 / 3.6;
-    const vN = Math.min(1, Math.abs(speed) / 25);        // 25 m/s = 90 km/h
-    const brakeRate = 0.75 + vN * 0.6;                   // 0.78 at 5 km/h, 1.35 at 90 km/h
-    // 2.4 kHz at walking pace (grind), 22 kHz at 90 km/h (transparent: the file keeps its own
-    // top end, which is what makes a brake sound like a brake). A linear map, as costed, with
-    // the constant raised from 4000 to 20800 because 8 kHz measured 10.6% of the energy above
-    // 2 kHz against 26.3% unfiltered - it was quieter in the band that carries the bite.
-    const brakeCut = 1200 + vN * 20800;
-    const L = layers;
-    if (L.brakeLight) {
-      L.brakeLight.g.gain.setTargetAtTime(moving ? L.brakeLight.base * press : 0, t, 0.06);
-      L.brakeLight.s.playbackRate.setTargetAtTime(brakeRate, t, 0.12);
-      if (L.brakeLight.f) L.brakeLight.f.frequency.setTargetAtTime(brakeCut, t, 0.12);
+    // Squeal is explicitly non-repeatable: a small change in speed, pressure or temperature moves
+    // it. Re-decided every 0.4-1.2 s inside a pressure and speed window, so it never settles into
+    // a steady layer, and it cannot fire outside the window however hard the pedal is held.
+    if (t > squealNext) {
+      squealNext = t + 0.4 + Math.random() * 0.8;
+      const open = moving && press > 0.12 && press < 0.75 && v < 25;
+      squealOn = open && Math.random() < 0.65;
     }
-    if (L.brakeHard) {
-      // the heavy friction texture fades in over the top of the pedal's last 40 percent
-      const hard = Math.max(0, (b - 0.6) / 0.4);
-      L.brakeHard.g.gain.setTargetAtTime(moving ? L.brakeHard.base * Math.pow(hard, 0.8) : 0, t, 0.06);
-      L.brakeHard.s.playbackRate.setTargetAtTime(brakeRate, t, 0.12);
-      if (L.brakeHard.f) L.brakeHard.f.frequency.setTargetAtTime(brakeCut, t, 0.12);
+    if (L.squeal) L.squeal.g.gain.setTargetAtTime((squealOn && moving) ? L.squeal.base * (0.4 + 0.6 * press) : 0, t, 0.09);
+
+    // Tyre scrub. SCS keys it on skid_speed in m/s, and measured squeal onset is 1.1-1.7 m/s of
+    // sliding velocity, independent of load and tread. This build has no per-wheel slip - the
+    // driveline carries a traction clamp, not a wheel model - so the only honest proxy is a
+    // locked wheel, which slides at vehicle speed: slip = |v| under a hard pedal, 0 otherwise.
+    // Replace this the day the physics exposes a real slip, and use the 1.4 m/s onset either way.
+    const slip = press > 0.6 ? v : 0;
+    if (L.scrub) {
+      const on = slip > 1.4;
+      L.scrub.g.gain.setTargetAtTime(on ? L.scrub.base * Math.min(1, (slip - 1.4) / 2 + 0.35) : 0, t, on ? 0.08 : 0.12);
+      L.scrub.s.playbackRate.setTargetAtTime(0.85 + Math.min(1, v / 25) * 0.4, t, 0.20);
     }
-    // The air release belongs to the park brake, not the service pedal: a truck does not hiss
-    // every time the driver touches the brake. One release when it comes to a stop under the
-    // pedal, one when it pulls away again. Two events per stop instead of one per tap.
-    const pe = parkEvent(parkSet, speed, b);
-    if (pe.reason) { parkSet = pe.parkSet; airBrake(pe.reason); }
-    if (L.squeal) {
-      // C is the normalised speed, v / vmax, with vmax the truck's own 40 m/s top
-      const C = Math.min(1, Math.abs(speed) / VMAX);
-      const on = b > 0.85 && C > 0.25;
-      L.squeal.g.gain.setTargetAtTime(on ? L.squeal.base : 0, t, on ? 0.083 : 0.117);  // 250 ms in, 350 ms out
-      L.squeal.s.playbackRate.setTargetAtTime(0.85 + C * 0.15, t, 0.2);
-    }
+
+    // The air release is a one-shot on the service brake being RELEASED, as SCS ships it, with
+    // system pressure as its only parameter. Firing on pedal movement instead is what made it
+    // knock: a press, a hold and a lift produced a burst on the way down and nothing on the way up.
+    const reason = airEvent(lastPress, press, airPressure);
+    if (reason) { airBrake(reason); airPressure = Math.max(0, airPressure - 0.04); }
+    lastPress = press;
+
     if (L.windHiss) L.windHiss.g.gain.setTargetAtTime(L.windHiss.base, t, 0.5);
     // the two timed layers: the leak is intermittent, the compressor cycles
     if (t > timers.leakNext) {
@@ -537,6 +549,8 @@ export function createAudio(opts) {
       timers.compNext = t + (timers.compOn ? 25 + Math.random() * 15 : 15 + Math.random() * 10);
       if (L.compressor) L.compressor.g.gain.setTargetAtTime(timers.compOn ? L.compressor.base : 0, t, 0.5);
     }
+    // the compressor is what puts the air back: 0.02 of the tank per second while it runs
+    if (timers.compOn) airPressure = Math.min(1, airPressure + dt * 0.02);
   }
 
   // one event, one source: the retired air.ogg is gone, this is the release
@@ -553,21 +567,15 @@ export function createAudio(opts) {
     // 0.75 made the release the loudest thing in the mix: the engine sits at about 0.28 and
     // the release file is itself ~3 dB hotter, so at 0.75 it arrived ~11 dB above the engine
     // and read as a burst of noise rather than a brake. 0.18 puts it under the engine.
-    g.gain.value = 0.18;
+    // randomised: SCS ships the air brake as a randomised one-shot, so no two releases are the
+    // same. Scaled by system pressure, which each release spends and the compressor refills.
+    g.gain.value = 0.18 * (0.55 + Math.random() * 0.75) * Math.max(0.15, airPressure);
     s.connect(g).connect(master);          // no filter: the file is already finished
     s.start(t);
-    // duck the engine under the release: -5 dB by 80 ms, straight back by 150 ms. It used to run
-    // 350 ms down and 150 ms up, which is long enough to hear as a pump on every release now that
-    // the release only fires on a stop; at 150 ms total it is a soft edge, not a hole. Scheduled
-    // on the duck node's own param, so a slow frame cannot skip it and update() cannot cancel it.
-    duckStart = t;
-    if (duckNode) {
-      const dg = duckNode.gain;
-      dg.cancelScheduledValues(t);
-      dg.setValueAtTime(dg.value, t);
-      dg.linearRampToValueAtTime(0.55, t + 0.08);
-      dg.linearRampToValueAtTime(1, t + 0.15);
-    }
+    // NO DUCK. SCS does not duck the engine on brake input, and neither do we: a brake that has
+    // to lower the engine to be heard is a mixing problem, not a brake. The brake is heard
+    // because it lives in bands the engine does not occupy - below 100 Hz and above 1 kHz.
+    duckStart = -1;
   }
 
   // debug read-out for the capture harness and the tests: the live gain of every layer

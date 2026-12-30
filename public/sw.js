@@ -11,7 +11,7 @@ const CORE = [
   // race the boot for bandwidth on a slow connection - which is what a texture deadline
   // firing at 11% on the preview looked like.
   './assets/engine.ogg', './assets/tyre.ogg',
-  './assets/brake-air-release.ogg', './assets/brake-squeal-loop.ogg',
+  './assets/brake-air-release.ogg', './assets/brake-squeal-loop.ogg', './assets/tyre-scrub.ogg',
   './assets/wind-hiss-loop.ogg', './assets/air-leak.ogg', './assets/air-compressor.ogg',
   './assets/asp_d.webp', './assets/asp_n.webp', './assets/asp_a.webp',
   './assets/sand_d.webp', './assets/sand_n.webp', './assets/sand_r.webp'

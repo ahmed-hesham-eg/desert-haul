@@ -2,7 +2,7 @@ import base64, json, os, sys, urllib.request, urllib.error, mimetypes
 
 TOKEN_PATH = '/home/sandbox/.vault/github-pages-deploy-token-9b77bf/password'
 OWNER, REPO = 'ahmed-hesham-eg', 'desert-haul'
-ROOT = '/workspace/tp-clean2'
+ROOT = '/workspace/tp-fresh'
 
 token = open(TOKEN_PATH).read().strip()
 
@@ -29,7 +29,7 @@ FILES = [
     # the three files that were missing on live and made QA report no wind hiss, no brake squeal
     # and no air release. They exist in public/assets and would have been left behind by a deploy
     # that used the old list: any new file has to be added here or it never reaches the site.
-    'assets/brake-air-release.ogg', 'assets/brake-squeal-loop.ogg', 'assets/wind-hiss-loop.ogg',
+    'assets/brake-air-release.ogg', 'assets/brake-squeal-loop.ogg', 'assets/tyre-scrub.ogg', 'assets/wind-hiss-loop.ogg',
     'assets/basis/basis_transcoder.js', 'assets/basis/basis_transcoder.wasm',
     'src/index.html', 'src/main.js', 'src/world.js', 'src/truck.js', 'src/veh.js',
     'src/interior.js', 'src/controls.js', 'src/wheel.js', 'src/wheelsplit.js',
