@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { trackCentreline } from './track.js';
+import { ROAD_W, SHOULDER_W } from './road.js';
 
 // ---------------------------------------------------------------------------
 // World: sky, haze, ground, road and roadside scenery.
@@ -10,8 +11,6 @@ import { trackCentreline } from './track.js';
 
 export const ROAD_LEN = 2000;
 
-const ROAD_W = 8.4;          // asphalt width
-const SHOULDER_W = 2.0;      // gravel verge each side
 const VERGE = 24;
 
 // The road is described as segments: start, end, width. Today that is one straight

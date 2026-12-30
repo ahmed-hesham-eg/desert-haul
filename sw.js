@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v17';
+const CACHE = 'desert-haul-v14';
 const CORE = [
   './', './index.html', './bundle.js', './manifest.webmanifest',
   './assets/icon-192.png', './assets/icon-512.png', './assets/sky.jpg',

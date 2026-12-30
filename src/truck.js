@@ -6,6 +6,7 @@ import { buildCab, gaugeFaceTexture, centreDisplay } from './interior.js';
 import { installWheelSpin } from './wheel.js';
 import { splitWheelSpin } from './wheelsplit.js';
 import { Drivetrain, GEARBOX, ENGINE, VEHICLE } from './driveline.js';
+import { OFFROAD_X } from './road.js';
 
 
 const MASS_LOADED = 40000;   // kg, 5-axle combination at the EU limit [Dir. 96/53/EC]
@@ -960,13 +961,26 @@ export class Truck {
     this.barrierHits = hits;
     if (!push) { this.barrierContact = false; return; }
     this.pos.x -= side * push;
-    // scrape, not a wall: the energy lost is the part of the velocity going INTO the
-    // rail, so a 5 degree touch slides along at nearly full speed and a 45 degree hit
-    // is a crash. Damping on a flat rate made every contact a stop sign.
+    // Scrape, not a wall. Two effects, and the old version had only the first of them:
+    //  1. sliding friction along the rail bleeds SPEED for as long as contact lasts, and it
+    //     grows with the incidence angle - a 5 degree touch is a scrape, a 20 degree hit is
+    //     a crash. Before this, contact cost nothing: measured at 60 km/h and 16 degrees the
+    //     truck GAINED 1.9 km/h over two seconds of continuous contact while its heading fell
+    //     to 24 percent, i.e. it pinned to the rail and slid along it.
+    //  2. the rail pulls the heading back towards parallel at a bounded rate instead of
+    //     multiplying it down each step, so the truck straightens out over about a third of a
+    //     second and the driver can still steer out of it. Steering away is never fought,
+    //     because this only ever reduces |yaw|.
     const inc = Math.abs(Math.sin(this.yaw));
-    this.yaw *= Math.max(0, 1 - Math.min(1, h * (0.5 + inc * 10)));
+    this.speed *= Math.max(0, 1 - h * (0.10 + 3.0 * inc));
+    // ...and the loss has to go back into the driveline, or it never happened: step() reads
+    // this.speed straight back out of dl.v at the top of every frame, so a multiplier applied
+    // here was overwritten on the next step. That is why the old scrape cost nothing at all -
+    // measured, one second of continuous contact changed the speed by 0.0 km/h.
+    this.dl.v = this.speed;
+    const align = Math.min(Math.abs(this.yaw), (0.35 + 1.2 * inc) * h);
+    this.yaw -= Math.sign(this.yaw) * align;
     this.trailerYaw -= (this.trailerYaw - this.yaw) * Math.min(1, h * 4);
-    this.speed *= Math.max(0, 1 - h * (0.02 + inc * inc * 4.0));
     this.barrierContact = true;
   }
 
@@ -1110,7 +1124,8 @@ export class Truck {
     this.bob = bump * THREE.MathUtils.clamp(sp / 14, 0, 1) + (this.offroad ? Math.sin(this.time * 23) * 0.012 : 0);
 
     this.wheelSpin += (this.speed / WHEEL_R) * h;
-    this.offroad = Math.abs(this.pos.x) > 5.6;
+    // measured from the road module, not written out by hand: asphalt to 4.2, gravel to 6.2
+    this.offroad = Math.abs(this.pos.x) > OFFROAD_X;
   }
 }
 

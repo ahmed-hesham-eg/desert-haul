@@ -1,6 +1,8 @@
 // The 8 km test track. Same asphalt as the desert road, no new materials and no scenery
 // of its own: it exists so the physics can be measured on corners of known radius.
 //
+import { ROAD_W, SHOULDER_W } from './road.js';
+
 // Layout (8000 m, dead flat):
 //   800   start straight   - get up to speed
 //   188.5 wide  R120  90   - taken at about 90 km/h
@@ -10,8 +12,9 @@
 //   70.7  medium R45  90
 //   5025  long straight    - top speed
 //   600   braking zone     - top speed to a standstill
-const WIDTH = 8.4;             // the same asphalt width as the desert road
-const SHOULDER = 2.0;
+// the test track is the same asphalt as the desert road: one definition, in road.js
+const WIDTH = ROAD_W;
+const SHOULDER = SHOULDER_W;
 
 const ELEMENTS = [
   { type: 'straight', len: 800, label: 'start' },
