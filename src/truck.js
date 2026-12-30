@@ -786,10 +786,16 @@ export class Truck {
       // looking forward: the roof and header must be AHEAD of the eye (world z 12.4-13.4), not
       // behind it. The first placement put every part at z 9.6-11.8, i.e. behind the driver, which
       // is why the frame still had sky to its top edge.
-      addPart(matGrey, 2.34, 0.05, 2.30, 0, 2.760, 1.90);         // roof / headliner, world z 12.5
-      addPart(matDark, 2.34, 0.14, 0.18, 0, 2.640, 2.80);         // header over the screen, z 13.4
-      addPart(matDark, 0.12, 0.95, 0.16, 1.10, 2.16, 2.80);       // left A-pillar
-      addPart(matDark, 0.12, 0.95, 0.16, -1.10, 2.16, 2.80);      // right A-pillar
+      // The header's LOWER edge is what shows as the top of the windscreen, and it must sit about
+      // 9 degrees above horizontal from the eye: at vFOV 31 pitched 2 down that is row 13 percent,
+      // so the band across the top is 13 percent of frame and not a third of it. From the eye at
+      // y 2.461, z 12.045 to the header at z 13.4, 9 degrees is 0.215 m of rise, so the edge is at
+      // 2.676 and a 0.14 m header box is centred at 2.746. The first cut put it at 2.64, which is
+      // 4.6 degrees - a shelf at 36 percent of the frame.
+      addPart(matGrey, 2.34, 0.05, 2.30, 0, 2.950, 1.90);         // roof / headliner
+      addPart(matDark, 2.34, 0.14, 0.18, 0, 2.815, 2.80);         // header over the screen
+      addPart(matDark, 0.12, 0.95, 0.16, 1.10, 2.29, 2.80);       // left A-pillar
+      addPart(matDark, 0.12, 0.95, 0.16, -1.10, 2.29, 2.80);      // right A-pillar
       addPart(matDark, 0.11, 1.60, 0.11, 1.16, 1.90, 0.80);       // rear corner posts, z 11.4
       addPart(matDark, 0.11, 1.60, 0.11, -1.16, 1.90, 0.80);
       const cabLight = new THREE.PointLight(0xffe6c8, 0.16, 4.0, 2);
