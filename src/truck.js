@@ -770,7 +770,10 @@ export class Truck {
     // 0.887 m from the hub, not 0.969: at 0.969 the wheel rendered 38.6 percent of width
     // against a 42.2 spec, and width goes inversely with distance, so 0.969*38.6/42.2.
     // Moved along the view axis (9 deg down), so the hub's angle off the axis is unchanged.
-    const EY = 2.531, EZ = 6.045, TILT = 11.4;
+    // camera fit: lowered 2.05 deg and the eye raised 4.4 cm (the agreed pair that puts the
+    // horizon at 0.062 of frame height and keeps the dash edge at 0.375, so the road band
+    // lands at 0.313 instead of 0.211)
+    const EY = 2.575, EZ = 6.045, TILT = 13.45;
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.568, y: EY, z: EZ, tx: 0.568, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
     // A rigid eye means the whole dash swings up the frame on every throttle input - 12 percent
