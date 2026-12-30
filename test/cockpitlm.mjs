@@ -34,6 +34,12 @@ const out = await p.evaluate(() => {
   const horizon = 50 - (pitchDeg/cam.fov)*100;
   return { fov:cam.fov, pitchDeg:+pitchDeg.toFixed(2), horizonPct:+horizon.toFixed(1), dashTop, wheelTop, eyeY:+T.eye.getWorldPosition(new THREE.Vector3()).y.toFixed(3) };
 });
+// the HUD is DOM and sits over the 3D: hide it before measuring, or every scan reads the dials
+await p.evaluate(() => { document.querySelectorAll('#wheel, #hud, .dh-steer, #hitch, #gearsel, .panel, #panel, .topright, #topright').forEach(e => { e.style.display = 'none'; }); });
+await new Promise(r=>setTimeout(r,400));
+await p.screenshot({path:'/downloads/cockpit-nohud.png'});
+await p.evaluate(() => { document.querySelectorAll('#wheel, #hud, .dh-steer, #hitch, #gearsel, .panel, #panel, .topright, #topright').forEach(e => { e.style.display = ''; }); });
+await new Promise(r=>setTimeout(r,300));
 await p.screenshot({path:'/downloads/cockpit-candidate.png'});
 console.log(JSON.stringify(out,null,1));
 await b.close(); srv.close();
