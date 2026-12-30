@@ -981,7 +981,10 @@ export class Truck {
               // the node's quaternion landed the spokes 90 degrees off the screen's vertical
               const aDown = Math.atan2(downL.y, downL.x) + Math.PI / 2 + Math.PI / 6;   // spokes at 2, 6 and 10 o'clock: the gaps land at 12, where the cluster is
               const spokeLen = R * (1.0 - 0.12);
-              const spokeW = R * 0.05;
+              // 0.12R, measured off his dusk frame: the arm reads 30 px thick on a 505 px wheel
+              // outer diameter, i.e. 0.06 of the diameter = 0.12R. It was 0.05R, set from the
+              // occlusion count rather than from his picture, and that was half his thickness.
+              const spokeW = R * 0.12;
               for (let i = 0; i < 3; i++) {
                 const a = aDown + i * 2 * Math.PI / 3;
                 const sp = new THREE.Mesh(new THREE.BoxGeometry(spokeW, spokeLen, R * 0.14), wheelMat);
@@ -1060,7 +1063,12 @@ export class Truck {
         // and 4.3 points ABOVE the opening's centre, which is where his cluster sits (his cluster
         // centre 72.2 percent of frame height, his wheel opening centre 76.5): dead centre puts the
         // dials behind the wheel's hub, and you cannot read a gauge through a hub.
-        const shift = new THREE.Vector3(-0.186, 0.012, 0);
+        // v56: the cluster was 12 mm BEHIND the binnacle. Probed on v55 at 4 px over both dial
+        // discs: the tacho was 4.2 percent visible (Object_17 in front of it on 359 of 599
+        // samples, the wheel on 215), the speedo 79.4 percent. The needed forward move per
+        // blocked sample was median 0.012 m, p95 0.024 m, max 0.027 m, so the cluster comes
+        // 0.030 m toward the driver and both dials clear the dash.
+        const shift = new THREE.Vector3(-0.186, 0.012, -0.030);
         root.traverse((o) => {
           if (!o.isMesh) return;
           let n = o, nm = '';
@@ -1138,7 +1146,9 @@ export class Truck {
         const xA = new THREE.Vector3(0, 1, 0).cross(nrm).normalize();
         const yA = nrm.clone().cross(xA).normalize();
         const dia = ax.length() * 2 * (408 / 1280);        // one dial across, in quad units
-        const disp = centreDisplay(dia * 0.78, dia * 1.10);
+        // width 0.54, not 0.78: 0.78 filled the whole 44.7 px gap between the dials, and his
+        // centre display is 135 px in a 195 px gap - 0.69 of it. 0.78 x 0.69 = 0.54.
+        const disp = centreDisplay(dia * 0.54, dia * 1.10);
         // the sheet's dial centres sit at texture y 265.5 of 512, which is 0.0132 below the
         // sheet centre in quad units: put the display on that same line, not on the centre
         disp.mesh.position.copy(nrm.clone().multiplyScalar(0.03)).add(new THREE.Vector3(0, -0.0132, 0));
