@@ -551,7 +551,10 @@ export class Truck {
           // very slightly cool (B above R). So the tint desaturates to the mesh's own luminance
           // and applies a small cool bias, instead of scaling the warm hue down.
           const lum = 0.30 * o.material.color.r + 0.55 * o.material.color.g + 0.15 * o.material.color.b;
-          const k = 0.42 * lum;
+          // 0.25, not 0.42: measured at 0.42 the cabin rendered 16 against his 9.6 and the wheel
+          // 56 against his 33.8 - both 1.7x, so the whole interior comes down together and the
+          // ratios that are already right (rim/cabin 3.50 against his 3.52) stay right.
+          const k = 0.25 * lum;
           o.material.color.setRGB(k * 0.94, k * 0.97, k * 1.06);
           o.material.roughness = Math.min(1, (o.material.roughness ?? 0.8) + 0.28);
           o.material.__tinted = true;
@@ -972,7 +975,7 @@ export class Truck {
             // colour 0.055 is the measured one: swept in place, it puts the ring at 0.94 of the
             // dash (0.02 -> 0.51, 0.035 -> 0.71, 0.05 -> 0.89, 0.07 -> 1.11, 0.09 -> 1.31)
             const rimMat = new THREE.MeshStandardMaterial({ color: 0x0e0e0e, roughness: 0.50, metalness: 0.08 });
-            rimMat.color.setScalar(0.055);
+            rimMat.color.setScalar(0.033);
             const rim = new THREE.Mesh(new THREE.TorusGeometry(r, Math.max(r * 0.11, 0.010), 12, 48), rimMat);
             rim.name = 'steeringRim';
             rim.position.copy(cRing);
@@ -992,7 +995,7 @@ export class Truck {
               // hide the model's face; the column stays
               rimNode.traverse((o) => { if (o.isMesh && o !== rim && /Object_18|Object_6/.test(o.name || '')) o.visible = false; });
               const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0e0e0e, roughness: 0.62, metalness: 0.06 });
-              wheelMat.color.setScalar(0.055);
+              wheelMat.color.setScalar(0.033);
               // hub: 0.15 of the wheel's diameter
               const hub = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.12, R * 0.12, R * 0.22, 24), wheelMat);
               hub.name = 'wheelHub';
@@ -1048,7 +1051,7 @@ export class Truck {
                 // button faces: the only specular point on the wheel
                 for (const off of [-0.30, 0.30]) {
                   const bm = new THREE.MeshBasicMaterial({ color: 0x000000 });
-                  bm.color.setScalar(0.42);
+                  bm.color.setScalar(0.25);
                   const bt = new THREE.Mesh(new THREE.BoxGeometry(spokeW * 0.55, R * 0.10, R * 0.03), bm);
                   bt.name = 'wheelButton';
                   const rr2 = R * (0.60 + off * 0.20);
@@ -1236,6 +1239,7 @@ export class Truck {
         // intensity, is what keeps it off the roof - a 1.4 m light washed the whole cab earlier.
         {
           const cLight = new THREE.PointLight(0xfff0d0, 0.90, 0.75, 2);
+          cLight.name = 'clusterLight';   // the instruments' own light: NOT part of the daylight fill
           const gp = new THREE.Vector3();
           gaugeMesh.getWorldPosition(gp);
           cLight.position.copy(gp);
@@ -1312,6 +1316,36 @@ export class Truck {
       model.add(cab.group);
     }
     this.cab = cab;
+    // ---- interior fill, driven by the world's daylight scalar -------------------------------
+    // The fill is not a constant to retune: the same number is wrong at night. Every interior
+    // light except the cluster's own is recorded here with its authored intensity, and the
+    // per-frame scalar multiplies it. Full day is 0.50 of the authored value - measured on v61
+    // the wheel sat at 65 against his dusk 33.8, so the cabin comes down by half at full sun -
+    // and night is 0.10, where the cluster is very nearly the only light in the cab.
+    {
+      const fills = [];
+      const take = (o) => {
+        if (!o || !o.isLight || o.name === 'clusterLight') return;
+        if (o.isPointLight || o.isHemisphereLight || o.isAmbientLight) fills.push({ l: o, base: o.intensity });
+      };
+      if (cab.group) cab.group.traverse(take);
+      if (cab.trim) cab.trim.traverse(take);
+      cab.fills = fills;
+      // The fill lights are only part of it: measured at 0.5 on the lights alone the rim came down
+      // 65 -> 56, not to 33, because the scene environment map lights the interior too. Same
+      // scalar, same owner: every interior material's envMapIntensity rides with it.
+      const mats = new Map();
+      const takeMat = (o) => {
+        if (!o || !o.isMesh || !o.material) return;
+        for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+          if (m && typeof m.envMapIntensity === 'number' && !mats.has(m)) mats.set(m, m.envMapIntensity);
+        }
+      };
+      if (cab.group) cab.group.traverse(takeMat);
+      if (cab.trim) cab.trim.traverse(takeMat);
+      cab.envMats = [...mats.entries()].map(([m, base]) => ({ m, base }));
+      cab.daylight = 1;
+    }
 
     // the cockpit lane's set: eye 0.97 m behind the hub at 13.7 deg above it, tilt 9 deg down
     // driver eye: 0.78 m behind the wheel hub measured in world space (hub lands at
@@ -1577,6 +1611,17 @@ export class Truck {
 
   // the two gauge needles live inside the cab GLB, each spinning about its own local Z
   // on the dial normal. Speedo 0-120 km/h, tacho 0-2,100 rpm, both a 270 degree sweep.
+  // f is the world's own daylight: the sine of the sun's elevation. 0.25 and up is full day,
+  // the horizon is dusk, below it is night. One system, so a time of day moves the cabin with
+  // it and nobody retunes a constant later.
+  setDaylight(f) {
+    const day = Math.max(0, Math.min(1, (f || 0) / 0.25));
+    const s = 0.10 + 0.40 * day;
+    if (this.cab && this.cab.fills) for (const e of this.cab.fills) e.l.intensity = e.base * s;
+    if (this.cab && this.cab.envMats) for (const e of this.cab.envMats) e.m.envMapIntensity = e.base * s;
+    if (this.cab) this.cab.daylight = s;
+  }
+
   applyNeedles() {
     const cal = (typeof window !== 'undefined' && window.__NEEDLE_CAL) ||
       { sBase: 0, sSpan: 4.712, tBase: 0, tSpan: 4.712 };
