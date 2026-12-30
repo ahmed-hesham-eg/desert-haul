@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v46';   // v46: the headliner and header are unlit so their value cannot drift with exposure, and one 0.75 m cluster light is the cabin's only source - header/dash 0.048 against his 0.056
+const CACHE = 'desert-haul-v47';   // v47: the steering rim is its own surface - a torus at the ring's measured radius (0.284 m), parented to the wheel node so it turns when steered; rim/dash 0.95 against his 0.94
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
