@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v27';   // v27: engine profiles - 620 fitted, stock one press away
+const CACHE = 'desert-haul-v28';   // v28: same content as v27, re-stamped so a device that loaded during the 35 s between the two v27 uploads still takes the final files
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
