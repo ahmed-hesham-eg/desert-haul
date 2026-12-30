@@ -84,7 +84,10 @@ function gripClamp(F, tractionMax) {
 // and then cascaded back down through four gears (0-60 in 12.3 s instead of 6.5).
 // 3L is the gear a 40 t combination starts in, so capping there leaves the laden launch
 // untouched and keeps a bobtail start sensible.
-const START_GEAR_MAX = 6;   // index of 3L in GEARBOX.ratios
+const START_GEAR_MAX = 6;   // index of 3L in GEARBOX.ratios: hard ceiling, belt and
+                            // braces now that the slip-time rule picks the gear
+const LAUNCH_RPM = 950;     // the launch governor's target, defined once
+const SLIP_TIME_TARGET = 1.5;   // s of clutch slip the start gear may ask for
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
 export class Drivetrain {
@@ -114,14 +117,24 @@ export class Drivetrain {
     this.cutting = false;
   }
 
+  // Start gear by clutch slip time, not by which gear can just move the load. The old rule
+  // took the tallest gear that could launch, which is a fuel heuristic: at 40 t it chose 3L,
+  // the fifth of twelve, and the clutch then had to slip from rest to 14.8 km/h - 3.5 s with
+  // the engine held at the 950 rpm launch target, which the driver hears as the rpm hanging
+  // on take-up. A laden combination starts in first or second, and the slip time is the
+  // reason. Slip time rises monotonically with the gear, so the first miss ends the search.
   pickStartGear() {
-    const want = 1.6 * this.mass;   // N at the wheels that a laden combination launches with
+    const we = LAUNCH_RPM * RPM2RAD;
+    const Te = torqueFullLoad(LAUNCH_RPM);         // what the clutch carries while slipping
+    let best = GEARBOX.firstRoadGear;
     for (let g = GEARBOX.firstRoadGear; g < GEARBOX.ratios.length; g++) {
       const i = GEARBOX.ratios[g] * GEARBOX.finalDrive;
-      const F = ENGINE.T_PEAK * i * GEARBOX.efficiency / VEHICLE.wheelR;
-      if (F <= want) return Math.min(g, START_GEAR_MAX);
+      const vRelease = we * VEHICLE.wheelR / i;    // road speed at which the clutch locks
+      const F = Te * i * GEARBOX.efficiency / VEHICLE.wheelR;
+      const a = Math.max(0.05, F / (this.mass * VEHICLE.rotFactor));   // road load ~0 at rest
+      if (vRelease / a <= SLIP_TIME_TARGET) best = Math.min(g, START_GEAR_MAX); else break;
     }
-    return GEARBOX.firstRoadGear;
+    return best;
   }
 
   get rpm() { return this.we / RPM2RAD; }
@@ -251,7 +264,7 @@ export class Drivetrain {
       this.launching = this.v < 6.0 && this.shiftT === 0 && this.launchHold;
       // slipping: the clutch carries what the engine makes, up to its capacity,
       // while a launch governor holds the engine near 950 rpm
-      const launchTarget = 950 * RPM2RAD;
+      const launchTarget = LAUNCH_RPM * RPM2RAD;
       let mag;
       if (this.launching && slip > 0) {
         // launch governor: the clutch carries exactly what holds the engine at ~950 rpm
