@@ -1,14 +1,31 @@
-const CACHE = 'desert-haul-v17';
+const CACHE = 'desert-haul-v18';   // above live's v17: a deploy must never move a cache name backwards
+// Everything here must be a file the build actually requests. air.ogg was retired but stayed in
+// this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
+// worker never registered, there was no offline play, no installable PWA, and the air release
+// was never cached either. cab-interior.glb was listed at 1.1 MB and is never requested at boot.
 const CORE = [
   './', './index.html', './bundle.js', './manifest.webmanifest',
   './assets/icon-192.png', './assets/icon-512.png', './assets/sky.jpg',
-  './assets/semi.glb', './assets/cab-interior.glb', './assets/scania-v8.glb',
-  './assets/engine.ogg', './assets/tyre.ogg', './assets/air.ogg',
+  // the two big models are NOT precached: they are fetched on every boot anyway and the fetch
+  // handler below caches them on the way through, so precaching them only makes the worker
+  // race the boot for bandwidth on a slow connection - which is what a texture deadline
+  // firing at 11% on the preview looked like.
+  './assets/engine.ogg', './assets/tyre.ogg',
+  './assets/brake-air-release.ogg', './assets/brake-squeal-loop.ogg',
+  './assets/wind-hiss-loop.ogg', './assets/air-leak.ogg', './assets/air-compressor.ogg',
   './assets/asp_d.webp', './assets/asp_n.webp', './assets/asp_a.webp',
   './assets/sand_d.webp', './assets/sand_n.webp', './assets/sand_r.webp'
 ];
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
+  // one entry at a time, each allowed to fail: a single missing file must cost that file, not
+  // the whole worker. addAll rejects on the first 404 and takes everything with it.
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    const results = await Promise.all(CORE.map((u) => c.add(u).then(() => null).catch((err) => u + ': ' + err.message)));
+    const failed = results.filter(Boolean);
+    if (failed.length) console.warn('[sw] precache missed ' + failed.length + ' of ' + CORE.length, failed);
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()

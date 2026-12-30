@@ -47,7 +47,10 @@ export function createInput(root) {
   const CTRL = { mode: 'wheel', sens: 1 };
   try {
     const saved = JSON.parse(localStorage.getItem('dh.ctrl') || '{}');
-    if (saved.mode === 'wheel' || saved.mode === 'buttons' || saved.mode === 'tilt') CTRL.mode = saved.mode;
+    // tilt is in the panel but motion access is not implemented, so a saved 'tilt' would start
+    // the next launch with no steering at all and the only way back through settings. A mode
+    // that cannot work is never restored.
+    if (saved.mode === 'wheel' || saved.mode === 'buttons') CTRL.mode = saved.mode;
     if (typeof saved.sens === 'number') CTRL.sens = Math.min(1.5, Math.max(0.4, saved.sens));
   } catch (_) {}
   let steerAngle = 0;                       // the ONE number: what the rim, the 3D wheel and the road wheels read
@@ -196,9 +199,11 @@ export function createInput(root) {
     const tGas = pad.gas || has('arrowup', 'w') ? 1 : 0;
     const tBrk = pad.brake || has('arrowdown', 's') ? 1 : 0;
     const chev = (typeof window !== 'undefined' && window.__chevron) || null;
-    const chevOn = CTRL.mode === 'buttons';
-    const keySteer = (has('arrowright', 'd') ? 1 : 0) - (has('arrowleft', 'a') ? 1 : 0)
-      + (chevOn && chev && chev.r ? 1 : 0) - (chevOn && chev && chev.l ? 1 : 0);
+    // The two chevrons are painted inside the wheel circle in every mode, so they have to
+    // steer in every mode. They used to answer only when CTRL.mode was 'buttons', which left
+    // a visible button that did nothing in the default wheel mode. Keys stay out of tilt.
+    const keySteer = (CTRL.mode === 'tilt' ? 0 : (has('arrowright', 'd') ? 1 : 0) - (has('arrowleft', 'a') ? 1 : 0))
+      + (chev && chev.r ? 1 : 0) - (chev && chev.l ? 1 : 0);
 
     if (drag === null) {
       if (keySteer !== 0 && CTRL.mode !== 'tilt') {
@@ -243,6 +248,9 @@ export function createInput(root) {
     return state;
   };
   state.setCtrl = (patch) => {
+    // a mode that cannot work is refused rather than stored: the panel keeps showing the mode
+    // actually in force, and nothing that would disable the controls reaches localStorage
+    if (patch.mode === 'tilt') { state.tiltRefused = true; return CTRL; }
     if (patch.mode) CTRL.mode = patch.mode;
     if (typeof patch.sens === 'number') CTRL.sens = Math.min(1.5, Math.max(0.4, patch.sens));
     try { localStorage.setItem('dh.ctrl', JSON.stringify(CTRL)); } catch (_) {}
@@ -484,6 +492,12 @@ export function createAudio(opts) {
     mix: lastMix,
     duck: !!(ctx && duckStart >= 0 && ctx.currentTime >= duckStart && ctx.currentTime < duckStart + 0.35),
     hasRelease: !!airRelease,
+    // the clock, so a harness can tell "the ramp did not run" from "the ramp had no clock":
+    // a frozen AudioContext leaves dt0 at 0, which pins duck at exactly 1 and looks identical
+    // to a duck that never fires
+    ctxState: ctx ? ctx.state : null,
+    ctxTime: ctx ? +ctx.currentTime.toFixed(3) : null,
+    duckStart: duckStart >= 0 ? +duckStart.toFixed(3) : null,
   });
 
   return {

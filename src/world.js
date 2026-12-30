@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { trackCentreline, makeTrackQuery } from './track.js';
+import { ROAD_W, SHOULDER_W } from './road.js';
 
 // ---------------------------------------------------------------------------
 // World: sky, haze, ground, road and roadside scenery.
@@ -9,8 +11,6 @@ import * as THREE from 'three';
 
 export const ROAD_LEN = 2000;
 
-const ROAD_W = 8.4;          // asphalt width
-const SHOULDER_W = 2.0;      // gravel verge each side
 const VERGE = 24;
 
 // The road is described as segments: start, end, width. Today that is one straight
@@ -370,30 +370,91 @@ export async function buildWorld(scene, renderer, onProgress) {
   const step = () => { if (onProgress) onProgress(); };
 
   // A texture that never fires load or error hangs the whole boot on a promise that can
-  // never settle (measured: the bar sat at 11 percent, one step of nine, forever). Every
-  // fetch gets a deadline and one retry, and it names itself in the boot state.
+  // never settle (measured: the bar sat at 11 percent, one step of nine, forever). The
+  // deadline was then a FIXED 8 s clock per attempt, and a fixed clock cannot tell a slow
+  // pipe from a dead one: on a cold phone load it fired while the bytes were still arriving
+  // and the whole boot failed on 'texture timed out' with the bar at 11 percent - two cold
+  // failures in three attempts across two builds, on two different textures. The model path
+  // got a progress-aware watchdog and it worked; this is the same treatment. The bytes are
+  // fetched here rather than through the loader because three's ImageLoader reports no
+  // progress at all, so a fixed clock was the only thing it could do.
+  const STALL_MS = 8000;    // SILENCE, not elapsed time: every chunk resets it
+  const TEX_CAP_MS = 45000; // a trickle that never stops still has to end somewhere
+  const fetchBytes = (url) => new Promise((resolve, reject) => {
+    const t0 = Date.now();
+    let settled = false, timer = null;
+    const stop = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
+    const arm = () => {
+      clearTimeout(timer);
+      const cap = Math.max(0, TEX_CAP_MS - (Date.now() - t0));
+      timer = setTimeout(() => stop(reject, new Error('no bytes for ' + (STALL_MS / 1000) + ' s')), Math.min(STALL_MS, cap));
+    };
+    arm();
+    fetch(url, { cache: 'default' }).then((res) => {
+      if (!res.ok) { stop(reject, new Error('HTTP ' + res.status)); return; }
+      const type = res.headers.get('content-type') || 'image/webp';
+      const reader = res.body.getReader();
+      const chunks = [];
+      const pump = () => reader.read().then(({ done, value }) => {
+        if (settled) return;
+        if (done) { stop(resolve, new Blob(chunks, { type })); return; }
+        chunks.push(value);
+        // the boot watchdog has to hear this or a slow texture looks exactly like a hang
+        if (typeof window !== 'undefined' && window.__noteProgress) window.__noteProgress();
+        arm();
+        pump();
+      }).catch((e) => stop(reject, e));
+      pump();
+    }).catch((e) => stop(reject, e));
+  });
+
   const load = (url, srgb) => new Promise((resolve, reject) => {
     if (typeof window !== 'undefined') window.__BOOT = Object.assign(window.__BOOT || {}, { tex: url });
     let settled = false;
-    let timer = null;
-    const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
+    const finish = (fn, v) => { if (settled) return; settled = true; fn(v); };
     const attempt = (n) => {
-      timer = setTimeout(() => {
-        if (settled) return;
+      fetchBytes(url).then((blob) => {
+        // the decode stays on the Image path the rest of this build expects: a blob URL into
+        // the same TextureLoader keeps wrap, colour space and flip exactly as they were
+        const objUrl = URL.createObjectURL(blob);
+        loader.load(objUrl, (t) => {
+          URL.revokeObjectURL(objUrl);
+          t.wrapS = t.wrapT = THREE.RepeatWrapping;
+          t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+          t.anisotropy = aniso;
+          finish(resolve, t);
+        }, undefined, (err) => {
+          URL.revokeObjectURL(objUrl);
+          if (n === 0) { attempt(1); return; }
+          finish(reject, err || new Error('texture decode failed: ' + url));
+        });
+      }).catch((err) => {
         if (n === 0) { attempt(1); return; }
-        finish(reject, new Error('texture timed out: ' + url));
-      }, 8000);
-      loader.load(url, (t) => {
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        t.anisotropy = aniso;
-        finish(resolve, t);
-      }, undefined, (err) => {
-        if (n === 0) { attempt(1); return; }
-        finish(reject, err || new Error('texture failed: ' + url));
+        finish(reject, new Error('texture timed out: ' + url + ' (' + (err && err.message) + ')'));
       });
     };
     attempt(0);
+  });
+
+  // A ground texture that fails is a cosmetic loss, not a reason to hand the player an error
+  // screen: the boot used to reject on the first texture timeout and land on 'failed' before
+  // the truck had even started loading. Fail soft with a flat colour and record which one.
+  const softLoad = (url, srgb) => load(url, srgb).catch((err) => {
+    if (typeof window !== 'undefined') {
+      window.__BOOT = window.__BOOT || {};
+      window.__BOOT.texFailed = (window.__BOOT.texFailed || []).concat(url);
+    }
+    console.warn(err && err.message);
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 8;
+    const cx = cv.getContext('2d');
+    cx.fillStyle = srgb ? '#b9a37e' : '#808080';
+    cx.fillRect(0, 0, 8, 8);
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = aniso;
+    return t;
   });
 
   const retone = (tex, sat, bright, tint) => {
@@ -424,8 +485,8 @@ export async function buildWorld(scene, renderer, onProgress) {
   };
 
   const [aspD, aspN, aspA, sandD0, sandN, sandR] = await Promise.all([
-    load('./assets/asp_d.webp', true), load('./assets/asp_n.webp', false), load('./assets/asp_a.webp', false),
-    load('./assets/sand_d.webp', true), load('./assets/sand_n.webp', false), load('./assets/sand_r.webp', false),
+    softLoad('./assets/asp_d.webp', true), softLoad('./assets/asp_n.webp', false), softLoad('./assets/asp_a.webp', false),
+    softLoad('./assets/sand_d.webp', true), softLoad('./assets/sand_n.webp', false), softLoad('./assets/sand_r.webp', false),
   ]);
   const sandD = retone(sandD0, 1, 1, '#efe4cd');
   // break the asphalt repeat: lay rotated, scaled copies of the photo into one larger sheet
@@ -667,8 +728,18 @@ export async function buildWorld(scene, renderer, onProgress) {
   step();
 
   // ---- road, shoulders, markings -----------------------------------------
-  const roadLen = ROAD_LEN + 120;
-  const centre = roadCentreline(ROAD_SEGMENTS, 10);
+  // ?track=1 swaps the straight desert road for the 8 km test track: same asphalt,
+  // same width, no scenery of its own. Everything below reads `centre`, so the ribbon,
+  // the verges and the markings all follow the new line.
+  const roadLen = (typeof window !== 'undefined' && window.__TRACK) ? 8120 : ROAD_LEN + 120;
+  const centre = (typeof window !== 'undefined' && window.__TRACK)
+    ? trackCentreline(10)
+    : roadCentreline(ROAD_SEGMENTS, 10);
+  // On the straight road the offroad test is |x| > the verge. On the track that is
+  // meaningless: after the first 90 degree corner the truck is driving at x = 120 m and
+  // would be on sand for the rest of the lap. The track therefore hands the truck a
+  // distance-to-centre-line function and the physics asks that instead.
+  const centreQuery = (typeof window !== 'undefined' && window.__TRACK) ? makeTrackQuery(10) : null;
   const roadWidth = ROAD_SEGMENTS[0].width;
   for (const t of [aspD2, aspRough]) t.repeat.set(1, 1);
   aspN.repeat.set(1, 1);
@@ -953,6 +1024,88 @@ export async function buildWorld(scene, renderer, onProgress) {
     rails.instanceMatrix.needsUpdate = true;
     gposts.instanceMatrix.needsUpdate = true;
     group.add(rails, gposts);
+  }
+
+  // ---- guardrail on the track's curves ------------------------------------
+  // The straight road's runs are four axis-aligned barriers, which the collision code could
+  // treat as "x constant between two z values". A curved track cannot be expressed that way,
+  // so on ?track=1 the rail is a chain of short segments, each carrying its own outward
+  // normal, and the physics pushes along that normal instead of along x.
+  if (typeof window !== 'undefined' && window.__TRACK) {
+    const railGeo = new THREE.BoxGeometry(0.07, 0.34, 10.4);
+    railGeo.translate(0, 0.68, 0);
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xbcc0c0, roughness: 0.42, metalness: 0.72 });
+    const postGeo = new THREE.BoxGeometry(0.1, 0.85, 0.14);
+    postGeo.translate(0, 0.42, 0);
+    const gpMat = new THREE.MeshStandardMaterial({ color: 0x8f9496, roughness: 0.65, metalness: 0.5 });
+    const STEP = 10;                                   // metres per rail segment
+    const off = ROAD_W / 2 + 1.15;                     // the same offset as the desert road
+    const segs = [];
+    for (let i = 0; i + 1 < centre.length; i++) {
+      const a = centre[i], b = centre[i + 1];
+      if (b.dist - a.dist > STEP * 1.6) continue;      // the gap between elements
+      // left of the centre line is (uz, -ux); the right edge is the mirror of it
+      for (const side of [1, -1]) {
+        const ax = a.x + side * a.uz * off, az = a.z - side * a.ux * off;
+        const bx = b.x + side * b.uz * off, bz = b.z - side * b.ux * off;
+        const ex = bx - ax, ez = bz - az;
+        const L = Math.hypot(ex, ez) || 1;
+        segs.push({ ax, az, bx, bz, nx: side * (ez / L), nz: side * (-ex / L),
+                    mx: (ax + bx) / 2, mz: (az + bz) / 2, side });
+      }
+    }
+    barriers.push(...segs);
+    const total = segs.length;
+    const rails = new THREE.InstancedMesh(railGeo, railMat, total);
+    const gposts = new THREE.InstancedMesh(postGeo, gpMat, total);
+    rails.receiveShadow = true;
+    const m4t = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    const sc1 = new THREE.Vector3(1, 1, 1), vp = new THREE.Vector3();
+    for (let i = 0; i < total; i++) {
+      const g = segs[i];
+      const ang = Math.atan2(g.bx - g.ax, g.bz - g.az);
+      q.setFromAxisAngle(up, ang);
+      vp.set(g.mx, 0, g.mz);
+      m4t.compose(vp, q, sc1);
+      rails.setMatrixAt(i, m4t);
+      m4t.compose(vp, q, sc1);
+      gposts.setMatrixAt(i, m4t);
+    }
+    rails.instanceMatrix.needsUpdate = true;
+    gposts.instanceMatrix.needsUpdate = true;
+    group.add(rails, gposts);
+
+    // ---- brake zone marker ------------------------------------------------
+    // Built as explicit quads from the centre line, not as a rotated PlaneGeometry: the plane
+    // needed rotation.x = -90 and rotation.z = heading, and three.js composes those in Euler
+    // order, which put the band edge-on and made it invisible in three chase frames. A quad
+    // with its four corners computed from the centre line cannot be oriented wrongly.
+    const bandAt = (d, halfLen, width, colour, opacity) => {
+      const p = centre.reduce((best, q) => (Math.abs(q.dist - d) < Math.abs(best.dist - d) ? q : best), centre[0]);
+      const nx = p.uz, nz = -p.ux;                     // left of the centre line
+      const tx = p.ux * halfLen, tz = p.uz * halfLen;  // along it
+      const hw = width / 2;
+      const g = new THREE.BufferGeometry();
+      const v = new Float32Array([
+        p.x + nx * hw, 0, p.z + nz * hw,
+        p.x - nx * hw, 0, p.z - nz * hw,
+        p.x + nx * hw + tx, 0, p.z + nz * hw + tz,
+        p.x - nx * hw + tx, 0, p.z - nz * hw + tz,
+      ]);
+      g.setAttribute('position', new THREE.BufferAttribute(v, 3));
+      g.setIndex([0, 1, 2, 2, 1, 3]);
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+        color: colour, transparent: true, opacity,
+        side: THREE.DoubleSide, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+      }));
+      m.position.y = 0.06;                             // above the ribbon's 0.02
+      group.add(m);
+      return m;
+    };
+    bandAt(7400, 0.6, ROAD_W, 0xe8dcc0, 0.9);
+    for (let k = 0; k < 3; k++) bandAt(7414 + k * 14, 0.35, ROAD_W * 0.55, 0xd8c9a6, 0.55 - k * 0.1);
   }
 
   // ---- wooden pole line with wires (near, gives the eye speed) ------------
@@ -1242,6 +1395,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     sun, sunDir, horizon: HAZE,
     road: { segments: ROAD_SEGMENTS, width: roadWidth, centre },
     barriers,
+    centreQuery,
     update(truckPos, camPos) {
       sunWorld.copy(truckPos).addScaledVector(sunDir, 130);
       sun.position.copy(sunWorld);

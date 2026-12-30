@@ -90,6 +90,7 @@ function checkOrientation() {
 const LOAD_STEPS = 9;
 let loadedSteps = 0;
 function bump(n = 1) {
+  if (window.__noteProgress) window.__noteProgress();
   loadedSteps = Math.min(LOAD_STEPS, loadedSteps + n);
   const pct = Math.round((loadedSteps / LOAD_STEPS) * 100);
   $('bar').style.width = pct + '%';
@@ -99,6 +100,8 @@ function bump(n = 1) {
   if (window.__BOOT && window.__BOOT.tex) $('pct').textContent = pct + '% \u00b7 ' + String(window.__BOOT.tex).split('/').pop();
 }
 
+// a URL flag keeps the test track out of the way of the game itself
+try { if (/[?&]track=1/.test(location.search)) window.__TRACK = true; } catch (_) {}
 const input = createInput(document);
 const audio = createAudio();
 let started = false;
@@ -110,7 +113,13 @@ let truck = null;
 // that arrive early, and replay them the moment the world is ready.
 let tapsReceived = 0;
 let pendingStart = false;
-window.__BOOT = { stage: 'idle', t0: 0, err: null };
+// texFailed is always present and null so a tester can tell 'no texture failed' from
+// 'the field does not exist on this build' - the two are indistinguishable otherwise.
+window.__BOOT = { stage: 'idle', t0: 0, err: null, texFailed: null };
+// progress hook, defined before boot() runs: the watchdog below asks whether anything has moved
+// recently, and every bump() and every model progress event answers it.
+let lastProgressAt = performance.now();
+window.__noteProgress = () => { lastProgressAt = performance.now(); };
 
 async function boot() {
   window.__BOOT.stage = 'world'; window.__BOOT.t0 = performance.now();
@@ -120,9 +129,10 @@ async function boot() {
   truck = new Truck();
   window.__truck = truck;                 // the harness reads this the moment it exists
   if (world && world.barriers) truck.setBarriers(world.barriers);
+  if (world && world.centreQuery) truck.setCentreQuery(world.centreQuery);
   try {
     window.__BOOT.stage = 'model';
-    await truck.load(renderer, () => {});
+    await truck.load(renderer, () => { if (window.__noteProgress) window.__noteProgress(); });
     bump(1);
   } catch (err) {
     window.__BOOT.stage = 'failed'; window.__BOOT.err = 'model: ' + err.message;
@@ -317,7 +327,7 @@ function frame(now) {
     if (!window.__MANUAL) {
       simAcc = Math.min(0.30, simAcc + dtRaw);
       let n = 0;
-      while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); simAcc -= FIXED_DT; n++; }
+      while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); if (window.__csvRow) window.__csvRow(); simAcc -= FIXED_DT; n++; }
       if (n >= 15) simAcc = 0;
     }
     audio.update(truck.rpm, input.throttle * truck.shiftLoad, truck.speed, undefined, input.brake);
@@ -370,17 +380,71 @@ function frame(now) {
   }
   window.__STATS = {
     fps: Math.round(fpsEMA), renderScale, speed: truck ? truck.speed : 0,
-    distance: truck ? truck.distance : 0, gear: truck ? truck.gear : 0,
+    distance: truck ? truck.distance : 0, roadZ: truck ? +(truck.roadZ || 0).toFixed(1) : 0, odometer: truck ? +(truck.odometer || 0).toFixed(1) : 0, gear: truck ? truck.gear : 0,
     camMode, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
     x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
     ft: ftStats, ftIdx, railContact: truck ? !!truck.barrierContact : false, barrierHits: truck ? (truck.barrierHits || 0) : 0,
-    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer,
+    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake,
+    // steer is the road-wheel angle in radians (above). This is the -1..1 wheel input that
+    // produced it. They were both called `steer` in this object, so the input silently won
+    // and the road-wheel value was dead - a harness reading `steer` as radians got a number
+    // larger than the lock, which is impossible and cost a test cycle.
+    steerIn: input.steer,
     wheelDeg: input.wheelAngle ? +(input.wheelAngle * 57.2958).toFixed(1) : 0,
     roadDeg: truck ? +(truck.steer * 57.2958).toFixed(2) : 0, ctrlMode: input.ctrl ? input.ctrl.mode : 'wheel', steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
     tapsReceived, boot: window.__BOOT.stage, truckReady: !!truck,
     dzPx: input.dzPx, dzRad: input.dzRad, rateRad: input.rateRad, lockRad: input.lockRad,
   };
 }
+// ---- CSV telemetry (?csv=1) ------------------------------------------------
+// One row per simulation step, 18 columns, so a test can take the drive away and analyse it
+// instead of reading numbers off a screenshot. Inert unless the flag is on.
+//   window.__CSV.dump()   -> the CSV text, header included
+//   window.__CSV.stop()   -> stop recording, return the row count
+if (QP.get('csv')) {
+  const COLS = ['t', 'speed_kmh', 'rpm', 'gear', 'throttle', 'brake', 'steer_in', 'road_deg',
+    'steer_lock_deg', 'yaw_deg', 'trailer_yaw_deg', 'hinge_deg', 'x', 'z', 'roadZ',
+    'odometer', 'mu', 'offroad'];
+  const rows = [];
+  const t0 = performance.now();
+  let on = true;
+  const f = (v, n) => (typeof v === 'number' && isFinite(v) ? v.toFixed(n) : '');
+  window.__CSV = {
+    columns: COLS,
+    get rows() { return rows.length; },
+    stop() { on = false; return rows.length; },
+    dump() {
+      const head = COLS.join(',');
+      const body = rows.map((r) => COLS.map((c) => r[c]).join(',')).join('\n');
+      return head + '\n' + body + '\n';
+    },
+  };
+  window.__csvRow = () => {
+    if (!on || !truck) return;
+    const h = truck.hinge || 0;
+    rows.push({
+      t: f((performance.now() - t0) / 1000, 3),
+      speed_kmh: f(truck.speed * 3.6, 2),
+      rpm: f(truck.rpm, 0),
+      gear: String(truck.gear),
+      throttle: f(input.throttle, 3),
+      brake: f(input.brake, 3),
+      steer_in: f(input.steer, 3),
+      road_deg: f(truck.steer * 57.2958, 2),
+      steer_lock_deg: f((truck.steerLock || 0) * 57.2958, 2),
+      yaw_deg: f(truck.yaw * 57.2958, 2),
+      trailer_yaw_deg: f((truck.trailerYaw || 0) * 57.2958, 2),
+      hinge_deg: f(h * 57.2958, 2),
+      x: f(truck.pos.x, 3),
+      z: f(truck.pos.z, 3),
+      roadZ: f(truck.roadZ, 2),
+      odometer: f(truck.odometer, 2),
+      mu: f(truck.mu, 2),
+      offroad: truck.offroad ? '1' : '0',
+    });
+  };
+}
+
 // visible without opening settings: he has to be able to say what he is running
 try {
   const tag = document.createElement('div');
@@ -479,9 +543,15 @@ try {
     const b = e.target.closest('button');
     if (!b) return;
     const mode = b.dataset.mode;
-    input.setCtrl({ mode });
-    mark(mode);
-    if (note) note.style.display = mode === 'tilt' ? 'block' : 'none';
+    const applied = input.setCtrl({ mode });
+    // mark what is actually in force, not what was tapped: tilt is refused, so the panel must
+    // keep showing Wheel rather than claiming a mode that is not running
+    const real = (applied && applied.mode) || 'wheel';
+    mark(real);
+    if (note) {
+      note.style.display = mode === 'tilt' ? 'block' : 'none';
+      if (mode === 'tilt') note.textContent = 'Tilt: not available yet on this build - steering stays on the wheel.';
+    }
   });
   const sl = $('ctrlSens');
   if (sl) {
@@ -556,13 +626,19 @@ window.addEventListener('unhandledrejection', (e) => {
 
 // a boot that throws must land in fail(), not in a silent unhandled rejection
 boot().catch((err) => { console.error(err); fail('Startup failed.\n' + (err && err.message ? err.message : err)); });
-// and if it never finishes, say so instead of leaving the bar at 100 percent forever
-setTimeout(() => {
-  if (!window.__READY && window.__BOOT.stage !== 'failed') {
-    fail('Startup stalled at "' + window.__BOOT.stage + '".');
+// The watchdog used to be one 20 s timer from script start, which is the wrong question: a
+// cold load pulls 11.4 MB, and on a slow connection that is 45 s of perfectly healthy download.
+// It fired mid-transfer, showed RETRY, and the player started again from zero - which is the
+// hang he reported. It now asks "has anything moved recently", and only gives up after 20 s of
+// NO progress. Every bump() and every model progress event counts as movement.
+setInterval(() => {
+  if (window.__READY || window.__BOOT.stage === 'failed' || window.__BOOT.stage === 'stalled') return;
+  const idle = performance.now() - lastProgressAt;
+  if (idle > 20000) {
+    fail('Startup stalled at "' + window.__BOOT.stage + '" after ' + Math.round(idle / 1000) + ' s with no progress.');
     window.__BOOT.stage = 'stalled';
   }
-}, 20000);
+}, 1000);
 // Offline render of the game's own audio graph, for a sound sample: the same nodes and
 // the same curves, driven by a scripted drive trace instead of live input.
 window.__renderSound = async (seconds) => {

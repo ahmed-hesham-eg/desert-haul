@@ -6,16 +6,36 @@ import { buildCab, gaugeFaceTexture, centreDisplay } from './interior.js';
 import { installWheelSpin } from './wheel.js';
 import { splitWheelSpin } from './wheelsplit.js';
 import { Drivetrain, GEARBOX, ENGINE, VEHICLE } from './driveline.js';
+import { OFFROAD_X } from './road.js';
 
 
 const MASS_LOADED = 40000;   // kg, 5-axle combination at the EU limit [Dir. 96/53/EC]
 const MASS_EMPTY = 16000;    // kg, tractor + empty trailer
 const G = 9.81;
 const WHEEL_R = 0.52;
-const WHEELBASE = 5.45;
+// 3.70 m is the R440's own wheelbase. It used to be 5.45, which was not the truck's number:
+// it was a fudge that made the turn radius come out near the right size. With the real
+// wheelbase in place the lock angle is what sets the radius, so the lock is the real one too.
+const WHEELBASE = 3.70;
 const TRAILER_LEN = 7.4;
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
-const PUSH_GAIN = 0.55;                 // rad/s of yaw the trailer can pull back at full hinge
+const PUSH_GAIN = 0;                 // rad/s of yaw the trailer can pull back at full hinge
+// The push above was a made-up force. The real thing is the trailer's tyres scrubbing
+// sideways as the hinge opens: the further round the trailer is, the more it resists going
+// further. That is a damping on the trailer's own yaw rate, and it is what keeps a real rig
+// from folding on its own. Window-overridable so a control test can sweep it without a build.
+// Read once at init, from ?scrub= first and then the window hook, because a control test has to
+// set it BEFORE the module loads: setting a window variable afterwards is how an earlier sweep
+// came back identical at every setting and made the hinge look stable when it was not.
+const TRAILER_SCRUB = (() => {
+  try {
+    const q = typeof location !== 'undefined' && location.search
+      ? new URLSearchParams(location.search).get('scrub') : null;
+    if (q !== null && q !== '' && isFinite(+q)) return +q;
+  } catch (_) {}
+  return (typeof window !== 'undefined' && typeof window.__TRAILER_SCRUB === 'number')
+    ? window.__TRAILER_SCRUB : 1.6;    // per radian of hinge, capped at 90 percent of the rate
+})();
 // seven evenly spaced gears, final drive 4.30. Top is a tall overdrive so 120 km/h
 // lands at 1,469 rpm instead of the 1,600 redline; first gear is unchanged, so
 // launch and 0-60 are unchanged. Steps are all 1.52-1.53, so an upshift at 1,750
@@ -171,7 +191,7 @@ export class Truck {
     this.shiftFlare = 0;    // revs the blip is allowed to reach
     this.shiftLoad = 1;     // 1 = full drive, 0 = torque cut (exposed for the engine sound)
     this.wheelSpin = 0;
-    this.distance = 0;
+    this.distance = 0; this.roadZ = 0; this.odometer = 0;
     this.accel = 0;
     this.offroad = false;
     this.wheels = [];
@@ -180,14 +200,61 @@ export class Truck {
     this.dl = new Drivetrain({ mass: this.mass });
   }
 
+  // A GLB that never fires load or error hangs the boot on a promise that cannot settle:
+  // measured on the live build, the loading screen sat on "model" for over a minute with
+  // nothing behind it. Every model fetch gets a deadline and one retry, like the textures.
+  loadGLB(loader, url, onProgress, label) {
+    // ONE 30 s budget for the whole load, shared by both attempts. It used to be 30 s per
+    // attempt, so a stalled model reached the failed state at 61.5 s: measured on a blocked
+    // GLB, 20.45 s boot watchdog / 31.27 s first deadline / 61.48 s failed. A player who has
+    // already waited half a minute gets a state, not another half minute of nothing.
+    const DEADLINE_MS = 26000;          // total, both attempts together, so the failed state lands under 30 s from navigation
+    const FIRST_MS = 18000;             // a normal load measures 8 s, so 18 s is 2.25x headroom
+    const t0 = Date.now();
+    // A cold-load test needs the 3.2 MB GLB to come down again, not just the page: a ?cb= on
+    // the page busts the HTML, the worker and nothing else, so every "cold" run was a cache
+    // hit on the model and the download could not be timed at all. Carry the same value onto
+    // the model URLs.
+    try {
+      const cb = new URLSearchParams(location.search).get('cb');
+      if (cb && !/[?&]cb=/.test(url)) url += (url.includes('?') ? '&' : '?') + 'cb=' + encodeURIComponent(cb);
+    } catch (_) {}
+    return new Promise((resolve, reject) => {
+      let settled = false, timer = null;
+      const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
+      const attempt = (n) => {
+        // the label carries the FILE as well as the role: the first model was labelled
+        // 'scania' while it was fetching semi.glb, and that mislabel sent a cold-load
+        // investigation after the wrong asset. A label that names its own file cannot drift.
+        const tag = (label ? label + ' ' : '') + (String(url).split('/').pop() || '');
+        if (typeof window !== 'undefined' && window.__BOOT) window.__BOOT.tex = tag + (n ? ' (retry)' : '');
+        const left = Math.max(4000, DEADLINE_MS - (Date.now() - t0));
+        timer = setTimeout(() => {
+          if (settled) return;
+          if (n === 0) { attempt(1); return; }
+          finish(reject, new Error('model timed out: ' + url));
+        }, n === 0 ? Math.min(FIRST_MS, left) : left);
+        loader.load(url, (g) => finish(resolve, g), (ev) => {
+          // a model that is still downloading is making progress, and the boot watchdog has to
+          // hear about it or a slow connection looks exactly like a hang
+          if (typeof window !== 'undefined' && window.__noteProgress) window.__noteProgress();
+          if (onProgress) onProgress(ev);
+        }, (err) => {
+          if (n === 0) { attempt(1); return; }
+          finish(reject, err || new Error('model failed: ' + url));
+        });
+      };
+      attempt(0);
+    });
+  }
+
   async load(renderer, onProgress) {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
     const ktx2 = new KTX2Loader().setTranscoderPath('./assets/basis/');
     ktx2.detectSupport(renderer);
     loader.setKTX2Loader(ktx2);
-    const gltf = await new Promise((res, rej) =>
-      loader.load((typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url, res, onProgress, rej));
+    const gltf = await this.loadGLB(loader, (typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url, onProgress, 'semi');
     const model = gltf.scene;
     if (typeof window !== 'undefined') window.__TRUCK_ROOT = model;
     // The Scania GLB is in its own units (about 40 x 55 x 82) with the origin at the
@@ -244,7 +311,7 @@ export class Truck {
     // +Z. Placement = scale(0.07746) then move the rear axle onto the rig's origin.
     const bodyUrl = (typeof window !== 'undefined' && window.__BODY_URL) || TRUCK_MODEL.body;
     if (bodyUrl && /scania/.test(bodyUrl)) {
-      const bg = await new Promise((res, rej) => loader.load(bodyUrl, res, undefined, rej));
+      const bg = await this.loadGLB(loader, bodyUrl, undefined, 'body');
       const bm = bg.scene;
       stripTransmission(bm, 'scania body');
       const sc = 0.07746;
@@ -279,7 +346,7 @@ export class Truck {
       bodyParts.length = 0;
       console.log('SCANIA old tractor hidden: ' + killed + ' nodes/meshes; old trailer hidden too');
       try {
-        const tglb = await new Promise((res, rej) => loader.load('./assets/semi_trailer_v2.glb', res, undefined, rej));
+        const tglb = await this.loadGLB(loader, './assets/semi_trailer_v2.glb', undefined, 'trailer');
         const tm = tglb.scene;
         stripTransmission(tm, 'sourced trailer');
         // the lane's numbers are in the Scania's own units (12.91 to the metre): trailer
@@ -324,7 +391,7 @@ export class Truck {
     const cabUrl = (typeof window !== 'undefined' && window.__CAB_URL) || TRUCK_MODEL.cab;
     if (cabUrl) {
       try {
-      const g = await new Promise((res, rej) => loader.load(cabUrl, res, undefined, rej));
+      const g = await this.loadGLB(loader, cabUrl, undefined, 'cab');
       const root = g.scene;
       root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
       // recolour: the source model is stylised coral; a truck dash should read dark
@@ -770,7 +837,10 @@ export class Truck {
     // 0.887 m from the hub, not 0.969: at 0.969 the wheel rendered 38.6 percent of width
     // against a 42.2 spec, and width goes inversely with distance, so 0.969*38.6/42.2.
     // Moved along the view axis (9 deg down), so the hub's angle off the axis is unchanged.
-    const EY = 2.531, EZ = 6.045, TILT = 11.4;
+    // camera fit: lowered 2.05 deg and the eye raised 4.4 cm (the agreed pair that puts the
+    // horizon at 0.062 of frame height and keeps the dash edge at 0.375, so the road band
+    // lands at 0.313 instead of 0.211)
+    const EY = 2.5795, EZ = 6.045, TILT = 13.657;
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.568, y: EY, z: EZ, tx: 0.568, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
     // A rigid eye means the whole dash swings up the frame on every throttle input - 12 percent
@@ -804,11 +874,14 @@ export class Truck {
   // test is on the position after the step, a truck moving 0.55 m per step at
   // 120 km/h cannot tunnel: a corner past the rail is always pushed back to it.
   setBarriers(list) { this.barriers = Array.isArray(list) ? list : []; }
+  // the track hands over a distance-to-centre-line function; the straight road does not,
+  // because there |x| IS the distance to the centre line
+  setCentreQuery(fn) { this.centreQuery = typeof fn === 'function' ? fn : null; }
 
   reset() {
     this.pos.set(0, 0, 6);
     this.yaw = 0; this.speed = 0; this.steer = 0; this.gear = 1;
-    this.trailerYaw = 0; this.trailerYawRate = 0; this.distance = 0; this.roll = 0; this.pitch = 0;
+    this.trailerYaw = 0; this.trailerYawRate = 0; this.distance = 0; this.roadZ = 0; this.odometer = 0; this.roll = 0; this.pitch = 0;
     this.rpm = ENGINE.RPM_IDLE; this.shiftT = 0;
     this.dl = new Drivetrain({ mass: this.mass });
     this.pitchVel = 0; this.squat = 0; this.shiftBlip = 0; this.shiftFlare = 0; this.shiftLoad = 1;
@@ -906,24 +979,61 @@ export class Truck {
       [hx + trx * BODY_HALF_W, hz + trz * BODY_HALF_W],
       [hx - trx * BODY_HALF_W, hz - trz * BODY_HALF_W],
     ];
-    let push = 0, side = 0, hits = 0;
+    // Two shapes of barrier. The desert road's rails are axis-aligned: x constant between two
+    // z values. The track's rails follow a curve, so each one is a short segment with its own
+    // outward normal, and the correction is a vector rather than a push along x.
+    let push = 0, pushX = 0, pushZ = 0, hits = 0, railAng = 0;
     for (const b of list) {
+      const isSeg = b.ax !== undefined;
+      if (isSeg) {
+        // a segment 50 m away cannot be touching an 8-point 13 m rig; skip it before the maths
+        const dxm = b.mx - this.pos.x, dzm = b.mz - this.pos.z;
+        if (dxm * dxm + dzm * dzm > 2500) continue;
+      }
       for (const p of pts) {
-        if (p[1] < b.from || p[1] > b.to) continue;
-        const over = (b.side > 0) ? (p[0] - b.x) : (b.x - p[0]);
-        if (over > push) { push = over; side = b.side; hits++; }
+        let over;
+        if (isSeg) {
+          const ex = b.bx - b.ax, ez = b.bz - b.az;
+          const L2 = ex * ex + ez * ez || 1;
+          const u = ((p[0] - b.ax) * ex + (p[1] - b.az) * ez) / L2;
+          if (u < -0.05 || u > 1.05) continue;
+          over = (p[0] - b.ax) * b.nx + (p[1] - b.az) * b.nz;
+          if (over > push) { push = over; pushX = b.nx * over; pushZ = b.nz * over; railAng = Math.atan2(ex, ez); hits++; }
+        } else {
+          if (p[1] < b.from || p[1] > b.to) continue;
+          over = (b.side > 0) ? (p[0] - b.x) : (b.x - p[0]);
+          if (over > push) { push = over; pushX = b.side * over; pushZ = 0; railAng = 0; hits++; }
+        }
       }
     }
     this.barrierHits = hits;
+    // how deep the worst point was before it was pushed out: telemetry, so a test can say
+    // whether the rail held or the truck went through it
+    this.barrierPenetration = push;
     if (!push) { this.barrierContact = false; return; }
-    this.pos.x -= side * push;
-    // scrape, not a wall: the energy lost is the part of the velocity going INTO the
-    // rail, so a 5 degree touch slides along at nearly full speed and a 45 degree hit
-    // is a crash. Damping on a flat rate made every contact a stop sign.
-    const inc = Math.abs(Math.sin(this.yaw));
-    this.yaw *= Math.max(0, 1 - Math.min(1, h * (0.5 + inc * 10)));
+    this.pos.x -= pushX;
+    this.pos.z -= pushZ;
+    // Scrape, not a wall. Two effects, and the old version had only the first of them:
+    //  1. sliding friction along the rail bleeds SPEED for as long as contact lasts, and it
+    //     grows with the incidence angle - a 5 degree touch is a scrape, a 20 degree hit is
+    //     a crash. Before this, contact cost nothing: measured at 60 km/h and 16 degrees the
+    //     truck GAINED 1.9 km/h over two seconds of continuous contact while its heading fell
+    //     to 24 percent, i.e. it pinned to the rail and slid along it.
+    //  2. the rail pulls the heading back towards parallel at a bounded rate instead of
+    //     multiplying it down each step, so the truck straightens out over about a third of a
+    //     second and the driver can still steer out of it. Steering away is never fought,
+    //     because this only ever reduces |yaw|.
+    const rel = this.yaw - railAng;              // 0 = parallel to the rail
+    const inc = Math.abs(Math.sin(rel));
+    this.speed *= Math.max(0, 1 - h * (0.10 + 3.0 * inc));
+    // ...and the loss has to go back into the driveline, or it never happened: step() reads
+    // this.speed straight back out of dl.v at the top of every frame, so a multiplier applied
+    // here was overwritten on the next step. That is why the old scrape cost nothing at all -
+    // measured, one second of continuous contact changed the speed by 0.0 km/h.
+    this.dl.v = this.speed;
+    const align = Math.min(Math.abs(rel), (0.35 + 1.2 * inc) * h);
+    this.yaw -= Math.sign(rel) * align;
     this.trailerYaw -= (this.trailerYaw - this.yaw) * Math.min(1, h * 4);
-    this.speed *= Math.max(0, 1 - h * (0.02 + inc * inc * 4.0));
     this.barrierContact = true;
   }
 
@@ -958,8 +1068,13 @@ export class Truck {
     // --- steering: deadzone, shaped curve, speed-scaled lock, capped rate ---
     const sp = Math.abs(this.speed);
     const spN = THREE.MathUtils.clamp(sp / 26, 0, 1);
-    // usable lock shrinks with speed: 42 deg of road wheel parked, 6 deg at 94 km/h
-    const lockMax = THREE.MathUtils.lerp(0.733, 0.105, Math.pow(spN, 0.6));
+    // The parked lock is the angle that gives the R440's published 7.40 m turning radius on
+    // its own 3.70 m wheelbase: atan(3.70 / 7.40) = 26.6 deg. Usable lock then shrinks with
+    // speed to 6 deg at 94 km/h. The exponent was 0.6, which collapsed the lock straight away
+    // (78% of it gone by 10 km/h); 1.6 holds the real lock at walking pace, where the 7.40 m
+    // actually lives, and only tapers once the truck is moving.
+    const LOCK_PARK = Math.atan(WHEELBASE / 7.40);      // 0.4637 rad = 26.57 deg
+    const lockMax = THREE.MathUtils.lerp(LOCK_PARK, 0.105, Math.pow(spN, 1.6));
     // input deadzone 3% of travel, then a gentle-centre curve (45% linear + 55% cubic)
     const DEAD = 0.01;
     const raw = THREE.MathUtils.clamp(input.steer || 0, -1, 1);
@@ -979,6 +1094,7 @@ export class Truck {
     const HCG = 1.15;                       // centre of gravity height
     const FRONT_SHARE = 0.34;               // static front axle share, laden tractor
     const mu = this.offroad ? 0.55 : 0.85;  // dry asphalt vs sand shoulder
+    this.mu = mu;                            // telemetry: the grip actually in force this step
     const Nf = Math.max(0, this.mass * G * FRONT_SHARE - (this.mass * this.accel * HCG) / WHEELBASE);
     const Nr = Math.max(0, this.mass * G * (1 - FRONT_SHARE) + (this.mass * this.accel * HCG) / WHEELBASE);
     const tractionMax = mu * Nr;            // rear axle does the driving
@@ -1001,7 +1117,11 @@ export class Truck {
     this.pos.z += Math.cos(this.yaw) * this.speed * h;
     this.collideBarriers(h);
     this.applyNeedles();
-    this.distance = Math.max(0, this.pos.z);
+    // two different numbers, and they used to be one: pos.z is how far along the road the
+    // truck is (it falls when the road turns), odometer is how far it has actually driven
+    this.roadZ = Math.max(0, this.pos.z);
+    this.odometer += Math.abs(this.speed) * h;
+    this.distance = this.roadZ;              // what the mission card shows: progress, not travel
 
     // --- trailer as a second body at the fifth wheel ---
     // It has inertia of its own, so its heading lags the hitch geometry instead of
@@ -1012,7 +1132,13 @@ export class Truck {
     const wanted = (this.speed / TRAILER_LEN) * Math.sin(hitchAngle);
     // a heavier load answers the hitch more slowly: 0.30 s empty, 0.75 s fully laden
     const tau = 0.30 + 0.45 * THREE.MathUtils.clamp(this.mass / MASS_LOADED, 0, 1);
-    this.trailerYawRate += (wanted - this.trailerYawRate) * Math.min(1, h / tau);
+    // the tyres of a trailer that is already swung round bite harder: the further the hinge
+    // is open, the faster the trailer follows the hitch, which is what stops it folding.
+    // This is the physical stand-in for the made-up push force.
+    // no artificial cap: the sweep showed 1.6, 4 and 8 all landing on the same hinge, which
+    // was this clamp and not the physics. The bite is allowed to grow with the angle.
+    const bite = 1 + TRAILER_SCRUB * Math.abs(wrapPi(this.yaw - this.trailerYaw));
+    this.trailerYawRate += (wanted * bite - this.trailerYawRate) * Math.min(1, h / tau);
     this.trailerYaw += this.trailerYawRate * h;
     if (Math.abs(this.speed) < 0.05) {
       this.trailerYaw += (this.yaw - this.trailerYaw) * Math.min(1, h * 3);
@@ -1052,7 +1178,10 @@ export class Truck {
     this.bob = bump * THREE.MathUtils.clamp(sp / 14, 0, 1) + (this.offroad ? Math.sin(this.time * 23) * 0.012 : 0);
 
     this.wheelSpin += (this.speed / WHEEL_R) * h;
-    this.offroad = Math.abs(this.pos.x) > 5.6;
+    // measured from the road module, not written out by hand: asphalt to 4.2, gravel to 6.2
+    this.offroad = this.centreQuery
+      ? this.centreQuery(this.pos.x, this.pos.z).d > OFFROAD_X
+      : Math.abs(this.pos.x) > OFFROAD_X;
   }
 }
 
