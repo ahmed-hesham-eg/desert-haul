@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v34';   // v34: the rig is a 16.58 m combination - the trailer rides on the kingpin 0.444 m ahead of the drive axle instead of 2.20 m behind it, WHEELBASE is the drawn 3.857
+const CACHE = 'desert-haul-v35';   // v35: the rig is a 16.58 m combination, trailer front face 2.90 m behind the true nose (Object_14), gap 0.171 m, kingpin 0.444 m ahead of the drive axle, WHEELBASE the drawn 3.857
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

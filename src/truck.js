@@ -439,7 +439,7 @@ export class Truck {
         // authored: the old term added HITCH_BACK back and cancelled every move of the hitch,
         // which is why the trailer front face sat 5.544 m behind the nose no matter what the
         // coupling did. The trailer keeps its authored geometry and follows the kingpin.
-        tm.position.z = -50.06 + 28.40;   // +2.20 m at 12.91 to the metre: the body sits this far
+        tm.position.z = -50.06 + 26.825;   // +2.20 m at 12.91 to the metre: the body sits this far
                                           // forward of the kingpin, which is the authored offset
                                           // the old HITCH_BACK term used to restore
         model.add(wrap);
