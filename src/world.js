@@ -115,7 +115,10 @@ export const FURNITURE = {
   postEvery: 50,        // m between delineator posts, constant, no jitter
   postBend: 25,         // ...plus one more at half that through a bend
   postBendR: 500,       // a bend, for the posts, is anything tighter than this radius
-  railBendR: 400,       // a guardrail run covers bends tighter than this
+  railBendR: 400,       // a guardrail run covers bends tighter than this. R500 was tried
+                        // and reverted: it railed the R420 corner at 985-1,151 m but merged
+                        // the right side into one run 40-1,960 m while the left stayed at
+                        // two, which reads as an asymmetric road rather than a mountain one
   railPad: 40,          // m of rail either side of a bend
   stoneEvery: 1000,     // kilometre stone, right side
   hectoEvery: 100,      // hectometre post, right side
@@ -254,7 +257,9 @@ export function furniturePlan(centre) {
   const merged = [];
   for (const r of runs) {
     const last = merged[merged.length - 1];
-    if (last && last.side === r.side && r.from <= last.to + 1e-6) last.to = Math.max(last.to, r.to);
+    // a gap shorter than one 8 m rail segment cannot hold a segment, so it is a break with
+    // nothing in it: close it rather than leave a sliver of missing rail
+    if (last && last.side === r.side && r.from <= last.to + 8) last.to = Math.max(last.to, r.to);
     else merged.push({ side: r.side, from: r.from, to: r.to });
   }
 
@@ -1424,8 +1429,23 @@ export async function buildWorld(scene, renderer, onProgress) {
   // ---- distance markers: kilometre stone and hectometre post, right side ---
   // The road had none, so a driver had nothing to read distance from.
   {
-    const stoneGeo = mergeGeos([box(0.34, 0.62, 0.2, 0, 0.31, 0), box(0.3, 0.1, 0.19, 0, 0.67, 0)]);
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xece6d8, roughness: 0.8 });
+    // A kilometre stone has to be read from the driver's seat at 80 km/h, not from above:
+    // 0.9 m tall, white, with a dark band near the top so it separates from sand at distance.
+    const stoneGeo = mergeGeos([box(0.45, 1.05, 0.28, 0, 0.525, 0), box(0.49, 0.18, 0.32, 0, 0.92, 0)]);
+    {
+      // white body, dark red cap: the two colours read against sand at different distances,
+      // and the cap is the part that still registers when the body is only a few pixels
+      const pos = stoneGeo.attributes.position;
+      const col = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        const cap = pos.getY(i) > 0.83;
+        col[i * 3] = cap ? 0.30 : 0.82;
+        col[i * 3 + 1] = cap ? 0.045 : 0.82;
+        col[i * 3 + 2] = cap ? 0.03 : 0.80;
+      }
+      stoneGeo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.8 });
     const stones = new THREE.InstancedMesh(stoneGeo, stoneMat, plan.stones.length);
     stones.castShadow = true;
     plan.stones.forEach((p, i) => {
@@ -1436,7 +1456,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     });
     stones.instanceMatrix.needsUpdate = true;
 
-    const hectoGeo = mergeGeos([box(0.1, 0.52, 0.1, 0, 0.26, 0), box(0.12, 0.1, 0.12, 0, 0.42, 0)]);
+    const hectoGeo = mergeGeos([box(0.11, 0.62, 0.11, 0, 0.31, 0), box(0.13, 0.1, 0.13, 0, 0.5, 0)]);
     const hectoMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.8 });
     const hectos = new THREE.InstancedMesh(hectoGeo, hectoMat, plan.hectos.length);
     plan.hectos.forEach((p, i) => {

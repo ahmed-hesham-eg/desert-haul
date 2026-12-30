@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v60';   // v60: road furniture from one plan - constant 50 m posts, kilometre and hectometre markers, rails snapped clear of bends, built against the route's own length
+const CACHE = 'desert-haul-v61';   // v61: road furniture r2 - R400 rail threshold, four runs on the main route and five on the track, the 1 km stone with the red cap
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
