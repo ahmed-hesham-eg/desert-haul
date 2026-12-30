@@ -35,3 +35,21 @@ live before deploy: bundle.js md5 ef57344948d73440dc98f36e4d5e09c7, BUILD_STAMP 
 
 ## Decisions and specifications
 - `ARCHITECTURE.md` - the approved architecture and game-state plan (owner review, 2026-12-30). Reference only; nothing in it is implemented yet except where the document says so.
+
+## P0 steering-wheel sweep — measured 2026-12-30 (live build 9a15c58)
+
+Repro: test/wheelclip.js (touch path, cockpit, 1600x720, camera frozen).
+Rows: /tmp/wheel2/rows.jsonl (10 of 11 angles; 450 missing).
+
+Cause: the pivot wheelSpin carries 2 meshes. Measured in the pivot's own frame
+(1 local unit = 0.0774 m):
+  Object_6  (mat 0___Default, 1915 v): rmax 3.09 (=0.24 m), amax 3.597 (=0.28 m along the axis),
+            only 14 verts within +-0.08 of the wheel plane -> this is the COLUMN / shaft.
+  Object_18 (mat Wheel_Leather, 2336 v): rim ring at r 3.30-3.60 (=0.255-0.279 m, 70 verts),
+            but rmax 11.67 (=0.90 m) -> the rim AND a housing/arm that runs away from the plane.
+Visible footprint (px that change when the pivot is hidden), frame = 1,152,000 px:
+  0deg 56,004 (first-in-session; steady 63,467) | 45 43,808 | 90 47,597 | 135 83,988
+  180 318,481 + 26,466 px of the cluster | 225 236,804 + 12,900 | 270 56,449
+  315 51,359 + 1,558 | 360 63,467 | 405 43,808
+Cluster rect at 1600x720: x 572-886, y 323-437 (314x114).
+Rest baseline for the fix: 63,467 px, x 540-1263, y 453-719 (reproduced exactly at 360deg).

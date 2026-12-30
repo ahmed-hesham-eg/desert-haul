@@ -1,0 +1,31 @@
+const puppeteer=require('puppeteer-core');const http=require('http'),fs=require('fs'),path=require('path');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const MIME={'.js':'text/javascript','.html':'text/html','.css':'text/css','.png':'image/png','.json':'application/json','.glb':'model/gltf-binary','.ogg':'audio/ogg','.svg':'image/svg+xml'};
+const root='/workspace/live-0902';
+const srv=http.createServer((q,s)=>{let u=decodeURIComponent(q.url.split('?')[0]);if(u==='/')u='/index.html';fs.readFile(path.join(root,u),(e,d)=>{if(e){s.writeHead(404);s.end();return;}s.writeHead(200,{'Content-Type':MIME[path.extname(u)]||'application/octet-stream'});s.end(d);});});
+(async()=>{await new Promise(r=>srv.listen(8112,'127.0.0.1',r));
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:'new',ignoreDefaultArgs:['--enable-automation'],args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage','--mute-audio']});
+const p=await b.newPage();await p.setViewport({width:1600,height:720,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+await p.goto('http://127.0.0.1:8112/index.html',{waitUntil:'load',timeout:90000});
+await p.waitForFunction('window.__READY === true',{timeout:90000});
+await p.click('#go');await sleep(1200);
+for(let i=0;i<10;i++){const m=await p.evaluate(()=>(window.__STATS||{}).camMode);if(m==='cockpit')break;await p.evaluate(()=>document.getElementById('dhCam').click());await sleep(800);}
+const pre=await p.evaluate(()=>({ctrl:(window.__STATS||{}).ctrlMode,n:document.querySelectorAll('#wheel').length,ready:window.__READY,cam:(window.__STATS||{}).camMode,deg:window.__STATS.wheelDeg}));
+const res=await p.evaluate(()=>{const els=[...document.querySelectorAll('#wheel')];
+ const out=els.map(el=>{const r=el.getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height),x:Math.round(r.left),y:Math.round(r.top),cs:getComputedStyle(el).display+'/'+getComputedStyle(el).pointerEvents};});
+ const el=els[0];const r=el.getBoundingClientRect();
+ const cx=r.left+r.width/2, cy=r.top+r.height/2, rw=r.width/2;
+ let hits=0;el.addEventListener('pointerdown',()=>hits++,true);el.addEventListener('pointermove',()=>hits++,true);
+ const mk=(t,x,y)=>new PointerEvent(t,{bubbles:true,cancelable:true,clientX:x,clientY:y,pointerId:71,pointerType:'touch',isPrimary:true});
+ const rad=0.8*rw,a=30*Math.PI/180;
+ el.dispatchEvent(mk('pointerdown',cx+rad,cy));
+ el.dispatchEvent(mk('pointermove',cx+Math.cos(a)*rad,cy+Math.sin(a)*rad));
+ return {out,cx:Math.round(cx),cy:Math.round(cy),rw:Math.round(rw),hits,topEl:(()=>{const t=document.elementFromPoint(cx+rad,cy);return t?(t.id||t.className||t.tagName):'none';})()};});
+await sleep(1500);
+const post=await p.evaluate(()=>({deg:window.__STATS.wheelDeg,steer:window.__STATS.steerAngle,rim:document.getElementById('wheelInner').style.transform}));
+// try the key path too
+await p.evaluate(()=>{window.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));});
+await sleep(1200);
+const key=await p.evaluate(()=>{window.dispatchEvent(new KeyboardEvent('keyup',{key:'ArrowRight'}));return {deg:window.__STATS.wheelDeg};});
+console.log(JSON.stringify({pre,res,post,key},null,1));
+await b.close();srv.close();})().catch(e=>{console.error('FAIL',e.message);srv.close();process.exit(1);});
