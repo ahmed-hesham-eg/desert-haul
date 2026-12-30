@@ -77,3 +77,52 @@ The shape of the fix:
 4. Verification: cold load byte count (expect scania-v8.glb ONCE, ~3.2 MB, total ~10.8 MB), then
    a cockpit frame and a chase frame to confirm both consumers still get a complete model, then
    `__STATS.calls`/`tris` against the current 96 / 156,214.
+
+## Cockpit: what the v48 side-glass tint is, and what it is not (2026-12-30)
+
+The cab interior keeps seven meshes - `Object_17`, `Object_18`, `Object_6`, `SteeringWheel`,
+`SteeringColumn`, `Needle_Speedo`, `Needle_Tacho`, `Gauge_Faces`. There is **no glass mesh, no
+window frame, no door top, no headliner, no mirror**. The driver's side window is therefore an
+open hole in the world: before v48 the frame's top-left corner read 181-186, the same as the sky
+at 183. His own corner is 82 against a sky of 101, a multiplier of 0.81.
+
+v48 adds `sideGlassTint()` in `src/main.js`: a quad parented to the **camera** at 3 m, sized every
+cockpit frame from `camera.fov` and `camera.aspect` to the aperture's screen box (left frame edge
+to the A-pillar at x 228 of 844, top edge to the door sill at row 296 of 390), black at opacity
+0.19, `depthWrite: false`. The cab's pillar and sill sit in front of it at 0.8 m and clip its
+edges, which is what keeps the boundary off open sky. Measured: corner 0.81, left ground 0.81,
+windscreen sky 1.00.
+
+**It is a stopgap and it is screen-locked.** It works only because the cockpit camera is fixed
+relative to the cab. The moment the camera pitches, rolls or shakes, the tint slides off the
+window. **Item 22 (camera lean and calculated shake) cannot land before the glass is real
+geometry in the aperture**, or the tint will drift visibly.
+
+**Two things that cost an hour each if forgotten:**
+- A camera's children only render if the camera is inside the scene graph. `scene.add(camera)` is
+  what makes the tint visible, and nothing warns you when it is missing.
+- The tint is a multiplier, not a level: 0.81 holds whether the sky behind it is 183 (our noon) or
+  101 (his dusk). Do not "correct" the glass for the daylight-versus-dusk gap.
+
+## Cockpit: the wheel is 3.5x too large in frame (2026-12-30, measured, not fixed)
+
+Every rim vertex projected through the v48 cockpit camera (fov 31, aspect 2.164, 844x390):
+
+| | ours | his (rows 410-688 of 720) |
+|---|---|---|
+| projected height | 527.7 px (135 % of frame height) | 278 px (38.6 %) |
+| crown | row 323.8 | 56.9 % |
+| bottom | row 851.5 | 95.6 % |
+| centre | row 513.0, col 497.6 | - |
+| eye to rim centre | 0.965 m | - |
+
+Ratio 3.47. No vertical offset, rotation or tilt changes it - only distance, scale or lens. To
+project 152 px at this lens the wheel would need to be 3.35 m from the eye; the cab is ~1.5 m
+deep. Just to fit the whole ellipse inside 390 rows needs 1.31 m from the eye (a 0.35 m push back,
+zero margin). Whether that is physically possible against the dash and column is unmeasured.
+
+Implication worth keeping: the dash top and the horizon are matched to his within a point, and the
+wheel is 3.5x his, so **the wheel is oversized relative to this cab** - it was authored at a
+different scale from the rest of the interior. Options are scale the wheel node, move it back and
+up as far as the dash allows, or widen the fov (ruled out: the horizon is the tie to every
+reference frame).
