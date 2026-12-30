@@ -320,7 +320,7 @@ function frame(now) {
     if (!window.__MANUAL) {
       simAcc = Math.min(0.30, simAcc + dtRaw);
       let n = 0;
-      while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); simAcc -= FIXED_DT; n++; }
+      while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); if (window.__csvRow) window.__csvRow(); simAcc -= FIXED_DT; n++; }
       if (n >= 15) simAcc = 0;
     }
     audio.update(truck.rpm, input.throttle * truck.shiftLoad, truck.speed, undefined, input.brake);
@@ -389,6 +389,55 @@ function frame(now) {
     dzPx: input.dzPx, dzRad: input.dzRad, rateRad: input.rateRad, lockRad: input.lockRad,
   };
 }
+// ---- CSV telemetry (?csv=1) ------------------------------------------------
+// One row per simulation step, 18 columns, so a test can take the drive away and analyse it
+// instead of reading numbers off a screenshot. Inert unless the flag is on.
+//   window.__CSV.dump()   -> the CSV text, header included
+//   window.__CSV.stop()   -> stop recording, return the row count
+if (QP.get('csv')) {
+  const COLS = ['t', 'speed_kmh', 'rpm', 'gear', 'throttle', 'brake', 'steer_in', 'road_deg',
+    'steer_lock_deg', 'yaw_deg', 'trailer_yaw_deg', 'hinge_deg', 'x', 'z', 'roadZ',
+    'odometer', 'mu', 'offroad'];
+  const rows = [];
+  const t0 = performance.now();
+  let on = true;
+  const f = (v, n) => (typeof v === 'number' && isFinite(v) ? v.toFixed(n) : '');
+  window.__CSV = {
+    columns: COLS,
+    get rows() { return rows.length; },
+    stop() { on = false; return rows.length; },
+    dump() {
+      const head = COLS.join(',');
+      const body = rows.map((r) => COLS.map((c) => r[c]).join(',')).join('\n');
+      return head + '\n' + body + '\n';
+    },
+  };
+  window.__csvRow = () => {
+    if (!on || !truck) return;
+    const h = truck.hinge || 0;
+    rows.push({
+      t: f((performance.now() - t0) / 1000, 3),
+      speed_kmh: f(truck.speed * 3.6, 2),
+      rpm: f(truck.rpm, 0),
+      gear: String(truck.gear),
+      throttle: f(input.throttle, 3),
+      brake: f(input.brake, 3),
+      steer_in: f(input.steer, 3),
+      road_deg: f(truck.steer * 57.2958, 2),
+      steer_lock_deg: f((truck.steerLock || 0) * 57.2958, 2),
+      yaw_deg: f(truck.yaw * 57.2958, 2),
+      trailer_yaw_deg: f((truck.trailerYaw || 0) * 57.2958, 2),
+      hinge_deg: f(h * 57.2958, 2),
+      x: f(truck.pos.x, 3),
+      z: f(truck.pos.z, 3),
+      roadZ: f(truck.roadZ, 2),
+      odometer: f(truck.odometer, 2),
+      mu: f(truck.mu, 2),
+      offroad: truck.offroad ? '1' : '0',
+    });
+  };
+}
+
 // visible without opening settings: he has to be able to say what he is running
 try {
   const tag = document.createElement('div');

@@ -213,7 +213,11 @@ export class Truck {
       let settled = false, timer = null;
       const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
       const attempt = (n) => {
-        if (typeof window !== 'undefined' && window.__BOOT) window.__BOOT.tex = label + (n ? ' (retry)' : '');
+        // the label carries the FILE as well as the role: the first model was labelled
+        // 'scania' while it was fetching semi.glb, and that mislabel sent a cold-load
+        // investigation after the wrong asset. A label that names its own file cannot drift.
+        const tag = (label ? label + ' ' : '') + (String(url).split('/').pop() || '');
+        if (typeof window !== 'undefined' && window.__BOOT) window.__BOOT.tex = tag + (n ? ' (retry)' : '');
         const left = Math.max(4000, DEADLINE_MS - (Date.now() - t0));
         timer = setTimeout(() => {
           if (settled) return;
@@ -235,7 +239,7 @@ export class Truck {
     const ktx2 = new KTX2Loader().setTranscoderPath('./assets/basis/');
     ktx2.detectSupport(renderer);
     loader.setKTX2Loader(ktx2);
-    const gltf = await this.loadGLB(loader, (typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url, onProgress, 'scania');
+    const gltf = await this.loadGLB(loader, (typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url, onProgress, 'semi');
     const model = gltf.scene;
     if (typeof window !== 'undefined') window.__TRUCK_ROOT = model;
     // The Scania GLB is in its own units (about 40 x 55 x 82) with the origin at the
@@ -1075,6 +1079,7 @@ export class Truck {
     const HCG = 1.15;                       // centre of gravity height
     const FRONT_SHARE = 0.34;               // static front axle share, laden tractor
     const mu = this.offroad ? 0.55 : 0.85;  // dry asphalt vs sand shoulder
+    this.mu = mu;                            // telemetry: the grip actually in force this step
     const Nf = Math.max(0, this.mass * G * FRONT_SHARE - (this.mass * this.accel * HCG) / WHEELBASE);
     const Nr = Math.max(0, this.mass * G * (1 - FRONT_SHARE) + (this.mass * this.accel * HCG) / WHEELBASE);
     const tractionMax = mu * Nr;            // rear axle does the driving
