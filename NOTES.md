@@ -53,3 +53,27 @@ Visible footprint (px that change when the pivot is hidden), frame = 1,152,000 p
   315 51,359 + 1,558 | 360 63,467 | 405 43,808
 Cluster rect at 1600x720: x 572-886, y 323-437 (314x114).
 Rest baseline for the fix: 63,467 px, x 540-1263, y 453-719 (reproduced exactly at 360deg).
+
+## Open: the double GLB fetch (3.2 MB of 11.4, 28% of a cold load)
+
+`scania-v8.glb` is fetched twice per boot: once as the cab at ~4.9 s and again as the body at
+~11.3 s, because `TRUCK_MODEL.body` and `TRUCK_MODEL.cab` are the same file. Measured on a cold
+load with a no-store test server: 6,401,568 bytes for that file, 14.04 MB total (an upper bound -
+Pages may serve the second request from the browser cache; QA measured 11.4 MB on live, so the
+duplicate is real).
+
+Why it is not a one-line change: both consumers take `gltf.scene` and then MUTATE it - the body
+path re-parents body parts into the cab pivot and sets `rotation.order` on the wheels, the cab
+path uses the same scene as the interior shell. Sharing one decoded model means every consumer
+gets a clone of a PRISTINE copy, not a clone of whatever the previous consumer already edited.
+
+The shape of the fix:
+1. `this._models = new Map()` on the Truck, keyed by URL, holding the gltf as it came off the
+   loader, before any consumer touches it.
+2. A `loadModel(url, label)` that returns `{ scene: pristine.scene.clone(true), animations }` and
+   only calls `loadGLB` on a miss. `Object3D.clone(true)` shares geometry and materials, so the
+   memory cost is the scene graph, not the meshes.
+3. Both call sites (`body` at ~line 295, `cab` at ~line 375) go through it.
+4. Verification: cold load byte count (expect scania-v8.glb ONCE, ~3.2 MB, total ~10.8 MB), then
+   a cockpit frame and a chase frame to confirm both consumers still get a complete model, then
+   `__STATS.calls`/`tris` against the current 96 / 156,214.
