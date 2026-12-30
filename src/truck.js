@@ -38,6 +38,10 @@ const TRACK_W = 2.06;                 // m, front axle track [R440 LA4x2, 2,061 
 const INNER_LOCK = 43 * Math.PI / 180;   // rad, the stop on the inner front wheel [R440 4.9 turns,
                                          // 43.12 deg inner measured on the sheet's geometry]
 const TURN_R_REAR = WHEELBASE / Math.tan(INNER_LOCK) + TRACK_W / 2;   // m, DERIVED: 5.166 at 3.857
+// STEERING RATIO, recorded so nobody divides the wrong way: rim rotation to full lock divided by
+// the MEAN road-wheel angle at full lock. 882 / 37.451 = 23.551, against Scania's published 23.5.
+// Dividing by the BICYCLE angle (36.745) gives 24.00 and is wrong: the bicycle angle is the one a
+// single wheel would need, always smaller than the mean of a real Ackermann pair.
 const STEER_CURVE_LINEAR = 0.25;      // THE input-feel parameter: share of the input
                                       // that is linear, the rest cubic. Softening the
                                       // steering is this one number and nothing else.
