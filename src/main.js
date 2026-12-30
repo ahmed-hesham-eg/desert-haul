@@ -376,7 +376,12 @@ function frame(now) {
     camMode, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
     x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
     ft: ftStats, ftIdx, railContact: truck ? !!truck.barrierContact : false, barrierHits: truck ? (truck.barrierHits || 0) : 0,
-    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake, steer: input.steer,
+    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake,
+    // steer is the road-wheel angle in radians (above). This is the -1..1 wheel input that
+    // produced it. They were both called `steer` in this object, so the input silently won
+    // and the road-wheel value was dead - a harness reading `steer` as radians got a number
+    // larger than the lock, which is impossible and cost a test cycle.
+    steerIn: input.steer,
     wheelDeg: input.wheelAngle ? +(input.wheelAngle * 57.2958).toFixed(1) : 0,
     roadDeg: truck ? +(truck.steer * 57.2958).toFixed(2) : 0, ctrlMode: input.ctrl ? input.ctrl.mode : 'wheel', steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
     tapsReceived, boot: window.__BOOT.stage, truckReady: !!truck,

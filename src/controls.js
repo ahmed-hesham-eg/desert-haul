@@ -196,9 +196,11 @@ export function createInput(root) {
     const tGas = pad.gas || has('arrowup', 'w') ? 1 : 0;
     const tBrk = pad.brake || has('arrowdown', 's') ? 1 : 0;
     const chev = (typeof window !== 'undefined' && window.__chevron) || null;
-    const chevOn = CTRL.mode === 'buttons';
-    const keySteer = (has('arrowright', 'd') ? 1 : 0) - (has('arrowleft', 'a') ? 1 : 0)
-      + (chevOn && chev && chev.r ? 1 : 0) - (chevOn && chev && chev.l ? 1 : 0);
+    // The two chevrons are painted inside the wheel circle in every mode, so they have to
+    // steer in every mode. They used to answer only when CTRL.mode was 'buttons', which left
+    // a visible button that did nothing in the default wheel mode. Keys stay out of tilt.
+    const keySteer = (CTRL.mode === 'tilt' ? 0 : (has('arrowright', 'd') ? 1 : 0) - (has('arrowleft', 'a') ? 1 : 0))
+      + (chev && chev.r ? 1 : 0) - (chev && chev.l ? 1 : 0);
 
     if (drag === null) {
       if (keySteer !== 0 && CTRL.mode !== 'tilt') {

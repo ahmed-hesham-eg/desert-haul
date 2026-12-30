@@ -191,6 +191,14 @@ export class Truck {
   // nothing behind it. Every model fetch gets a deadline and one retry, like the textures.
   loadGLB(loader, url, onProgress, label) {
     const DEADLINE_MS = 30000;          // 3.2 MB on a slow phone connection is not instant
+    // A cold-load test needs the 3.2 MB GLB to come down again, not just the page: a ?cb= on
+    // the page busts the HTML, the worker and nothing else, so every "cold" run was a cache
+    // hit on the model and the download could not be timed at all. Carry the same value onto
+    // the model URLs.
+    try {
+      const cb = new URLSearchParams(location.search).get('cb');
+      if (cb && !/[?&]cb=/.test(url)) url += (url.includes('?') ? '&' : '?') + 'cb=' + encodeURIComponent(cb);
+    } catch (_) {}
     return new Promise((resolve, reject) => {
       let settled = false, timer = null;
       const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
