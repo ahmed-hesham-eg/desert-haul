@@ -205,8 +205,15 @@ const T0=Date.now();const log=(m)=>console.error('['+((Date.now()-T0)/1000).toFi
     const arc = sign * (Math.abs(need) + dzDeg) * Math.PI / 180;
     const rad = 0.8 * rw;
     el.dispatchEvent(mk('pointerdown', cx + rad, cy));
-    el.dispatchEvent(mk('pointermove', cx + Math.cos(arc) * rad, cy + Math.sin(arc) * rad));
-    return { asked: target, arcDeg: +(arc * 180 / Math.PI).toFixed(1) };
+    // a single move of more than half a turn is unwrapped to a small delta, so walk it in
+    // steps of 90 degrees: that is what a finger actually does around the rim
+    const total = arc, STEP = Math.PI / 2;
+    const n = Math.max(1, Math.ceil(Math.abs(total) / STEP));
+    for (let k = 1; k <= n; k++) {
+      const a2 = total * (k / n);
+      el.dispatchEvent(mk('pointermove', cx + Math.cos(a2) * rad, cy + Math.sin(a2) * rad));
+    }
+    return { asked: target, arcDeg: +(arc * 180 / Math.PI).toFixed(1), steps: n };
   }, target, sign);
   const release = async () => p.evaluate(() => {
     const el = document.getElementById('wheel');

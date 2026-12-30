@@ -150,6 +150,9 @@ export function createInput(root) {
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
   const dropAllInput = () => {
     keys.clear(); pointerPad.clear(); drag = null;
+    // a button that keeps its hit class after the input is dropped reads as still pressed:
+    // the pedal falls away while the screen says the foot is on it
+    try { document.querySelectorAll('.hit').forEach((el) => el.classList.remove('hit')); } catch (_) {}
     for (const n of Object.keys(pad)) setPad(n, false);
     if (typeof window !== 'undefined' && window.__chevron) { window.__chevron.l = 0; window.__chevron.r = 0; }
   };
