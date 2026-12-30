@@ -1109,7 +1109,12 @@ export async function buildWorld(scene, renderer, onProgress) {
   }
 
   // ---- wooden pole line with wires (near, gives the eye speed) ------------
-  const poleX = -(ROAD_W / 2 + 9.5);
+  // 18.7 m from the centreline, not 13.7. The pole was never sliced by the near plane (the
+  // nearest it comes to the camera is 11.1 m against a 0.4 m near plane); what he saw was a 10 m
+  // pole at 13.7 m leaving a 100-degree frame at 16.9 m, magnified by the projection and cut
+  // down the middle by the right edge. Moving the line out takes that crossing to 23.1 m, 37%
+  // further, about 26% smaller on screen. Wires and contact shadows read the same constant.
+  const poleX = -(ROAD_W / 2 + 14.5);
   {
     const poleGeo = mergeGeos([
       cyl(0.115, 0.2, 9.6, 7, 0, 4.8, 0),

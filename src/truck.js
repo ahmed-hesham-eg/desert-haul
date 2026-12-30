@@ -1133,7 +1133,14 @@ export class Truck {
     this.mu = mu;                            // telemetry: the grip actually in force this step
     const Nf = Math.max(0, this.mass * G * FRONT_SHARE - (this.mass * this.accel * HCG) / WHEELBASE);
     const Nr = Math.max(0, this.mass * G * (1 - FRONT_SHARE) + (this.mass * this.accel * HCG) / WHEELBASE);
-    const tractionMax = mu * Nr;            // rear axle does the driving
+    // The drive axle carries the tractor's own weight at the kerb split - 2,440 kg of
+    // 7,677 kg, 31.8% [R440 LA4x2 R780 spec sheet, Pesos] - and no more than its rated
+    // 11,500 kg [same sheet], because trailer weight rides on the trailer's own axles.
+    // FRONT_SHARE above stays what the lateral model uses; changing it there would move
+    // the steering behaviour, which is not this change.
+    const DRIVE_AXLE_SHARE = 0.318, DRIVE_AXLE_MAX = 11500;   // kg
+    const driveAxleLoad = Math.min(this.mass * DRIVE_AXLE_SHARE, DRIVE_AXLE_MAX);
+    const tractionMax = mu * Math.max(0, driveAxleLoad * G + (this.mass * this.accel * HCG) / WHEELBASE);
     this.tractionMax = tractionMax;         // handed to the driveline next step
     if (drive > tractionMax) { this.wheelSlip = (drive - tractionMax) / Math.max(1, tractionMax); drive = tractionMax; }
     else this.wheelSlip = 0;

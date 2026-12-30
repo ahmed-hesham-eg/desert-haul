@@ -52,7 +52,8 @@ try:
         _p = os.path.join(ROOT, _f)
         if os.path.exists(_p):
             _refs.update(_pat.findall(open(_p, 'r', errors='ignore').read()))
-    _unlisted = sorted(r for r in _refs if r not in FILES)
+    # a trailing slash is a directory path (setTranscoderPath('./assets/basis/')), not a file
+    _unlisted = sorted(r for r in _refs if not r.endswith('/') and r not in FILES)
     if _unlisted:
         raise SystemExit('deploy aborted: the build references %d file(s) not in FILES:' % len(_unlisted) + ' ' + ', '.join(_unlisted))
     print('list check: %d entries on disk, every referenced asset listed' % len(FILES))
