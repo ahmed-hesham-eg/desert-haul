@@ -1150,6 +1150,10 @@ export class Truck {
       if (w.steer) w.node.rotation.y = -(sideOf(w.node) > 0 ? ack.right : ack.left);
       w.mesh.rotation.x = -this.wheelSpin;
     }
+    // A vertex-in-cylinder test against these wheels finds ~200 vertices inside the front tyre
+    // at full lock and that is the ARCH LIP, not the tyre coming through a panel: an arch wraps
+    // the top of a wheel. The outboard ray test (216 rays, first visible hit classified) found
+    // no angle where the tyre passes through body that should cover it. See GEOMETRY-FACTS.md.
     if (this.scaniaWheels) {
       for (const w of this.scaniaWheels) {
         // The drawn wheels get the SAME pair the semi.glb wheels above get, from the same
