@@ -166,6 +166,10 @@ async function boot() {
   window.__truck = truck;                 // the harness reads this the moment it exists
   if (world && world.barriers) truck.setBarriers(world.barriers);
   if (world && world.centreQuery) truck.setCentreQuery(world.centreQuery);
+  // skid marks: the world owns the geometry and the fade, the truck only says where a tyre
+  // is sliding. Absent in this tree, so the call is a no-op until the world's sink lands.
+  if (world && world.marks) truck.setMarks(world.marks);
+  window.__MARKS = world && world.marks ? 'present' : 'absent';
   try {
     window.__BOOT.stage = 'model';
     const bar = $('bar'); if (bar && bar.firstElementChild) bar.firstElementChild.classList.add('indet');
@@ -429,7 +433,7 @@ function frame(now) {
       window.__STEPS.push(n);
       if (window.__STEPS.length > 4000) window.__STEPS.shift();
     }
-    audio.update(truck.rpm, input.throttle * truck.shiftLoad, truck.speed, undefined, input.brake);
+    audio.update(truck.rpm, input.throttle * truck.shiftLoad, truck.speed, undefined, input.brake, truck.wheelSlip);
     world.update(truck.pos, camera.position);
   } else if (truck && !routeDone && !portraitPaused) {
     truck.update(dt, { throttle: 0, brake: 0, steer: 0 });
@@ -496,6 +500,19 @@ function frame(now) {
     x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
     ft: ftStats, ftIdx, railContact: truck ? !!truck.barrierContact : false, barrierHits: truck ? (truck.barrierHits || 0) : 0,
     dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake,
+    // grip and gearbox state: without these there is no way to see wheelspin or a held gear
+    // from outside, which is exactly how a slip figure that never fires went unnoticed
+    wheelSlip: truck ? +(truck.wheelSlip || 0).toFixed(4) : 0,
+    tractionMax: truck ? Math.round(truck.tractionMax || 0) : 0,
+    mu: truck ? truck.mu : 0,
+    driveSpin: truck ? +truck.driveSpin.toFixed(2) : 0,
+    gearName: truck ? (truck.gearName || '') : '',
+    startGear: truck && truck.dl ? truck.dl.startGear : 0,
+    shifts: truck && truck.dl ? truck.dl.shifts : 0,
+    lastShift: truck && truck.dl ? truck.dl.lastShift : null,
+    slipping: truck && truck.dl ? !!truck.dl.slipping : false,
+    launching: truck && truck.dl ? !!truck.dl.launching : false,
+    wheelSlipRaw: truck && truck.dl ? Math.round(truck.dl.wheelForceRaw || 0) : 0,
     // steer is the road-wheel angle in radians (above). This is the -1..1 wheel input that
     // produced it. They were both called `steer` in this object, so the input silently won
     // and the road-wheel value was dead - a harness reading `steer` as radians got a number

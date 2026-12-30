@@ -450,7 +450,7 @@ export function createAudio(opts) {
     master.gain.setTargetAtTime(muted ? 0 : 0.26, ctx.currentTime, 0.9);
   }
 
-  function update(rpm, load, speed, when, brake) {
+  function update(rpm, load, speed, when, brake, slipRatio) {
     if (!ctx || !engine) return;
     const t = (when === undefined) ? ctx.currentTime : when;
     const r = Math.min(1, Math.max(0, (rpm - 500) / 1900));   // governor is 2400 rpm now
@@ -536,11 +536,11 @@ export function createAudio(opts) {
     }
 
     // Tyre scrub. SCS keys it on skid_speed in m/s, and measured squeal onset is 1.1-1.7 m/s of
-    // sliding velocity, independent of load and tread. This build has no per-wheel slip - the
-    // driveline carries a traction clamp, not a wheel model - so the only honest proxy is a
-    // locked wheel, which slides at vehicle speed: slip = |v| under a hard pedal, 0 otherwise.
-    // Replace this the day the physics exposes a real slip, and use the 1.4 m/s onset either way.
-    const slip = press > 0.6 ? v : 0;
+    // sliding velocity, independent of load and tread. Until this build there was no per-wheel
+    // slip, so the proxy was a locked wheel under a hard pedal: slip = |v|. The driveline now
+    // reports the real excess drive force over the tyre limit, so the driven wheels' sliding
+    // velocity is that ratio times road speed - the number the wheels actually spin at.
+    const slip = (slipRatio > 0.02) ? Math.abs(v) * slipRatio : (press > 0.6 ? v : 0);
     if (L.scrub) {
       const on = slip > 1.4;
       L.scrub.g.gain.setTargetAtTime(on ? L.scrub.base * Math.min(1, (slip - 1.4) / 2 + 0.35) : 0, t, 0.020);

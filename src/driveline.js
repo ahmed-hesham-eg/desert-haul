@@ -105,7 +105,10 @@ export const VEHICLE = {
   rho: 1.225,            // kg/m^3 air density at 15 C, sea level
   CdA: 5.5,              // m^2, Cd 0.62 x A 8.9 (see report for the source)
   rotFactor: 1.05,       // rotating-mass factor for wheels/axles ASSUMPTION
-  brakeDecel: 3.1,       // m/s^2 at full pedal, kept from the current build (not re-sourced)
+  brakeDecel: 5.5,       // m/s^2 at full pedal. Was 3.1, which is a comfortable-braking
+                         // figure, not a heavy application: a laden 40 t combination at full
+                         // pedal on dry asphalt decelerates at 5-6 m/s^2 (0.5-0.6 g, the
+                         // friction limit of the tyres, and what the tester asked for).
 };
 
 const RPM2RAD = 2 * Math.PI / 60;
@@ -138,6 +141,8 @@ export class Drivetrain {
     this.mass = opts.mass || VEHICLE.massLaden;
     this.we = this.engine.rpmIdle * RPM2RAD;   // engine speed rad/s
     this.gear = this.pickStartGear();      // index into ratios
+    this.startGear = this.gear;            // the gear this mass launches in: the box may sit
+                                           // in it while the clutch takes up, and nowhere above
     this.launchHold = true;
     this.dir = 1;                          // 1 = D, 0 = N
     this.shiftT = 0;                       // seconds left in the current shift
@@ -157,6 +162,8 @@ export class Drivetrain {
     this.cutting = false;
     this.launchHold = true;
     this.cutting = false;
+    this.wheelSlip = 0;         // excess drive force over the tyre limit, as a ratio
+    this.wheelForceRaw = 0;     // what the tyres were asked for, before the grip clamp
   }
 
   // Start gear by clutch slip time, not by which gear can just move the load. The old rule
@@ -365,7 +372,9 @@ export class Drivetrain {
       // locked: one body, engine inertia reflected through the gearing
       const mEff = this.mass * VEHICLE.rotFactor;
       const jRefl = this.engine.j * (iNow / VEHICLE.wheelR) ** 2 * GEARBOX.efficiency;
-      const Fdrive = gripClamp(Te * iNow * GEARBOX.efficiency / VEHICLE.wheelR * dirSign, tractionMax);
+      const Fraw = Te * iNow * GEARBOX.efficiency / VEHICLE.wheelR * dirSign;
+      const Fdrive = gripClamp(Fraw, tractionMax);
+      this.noteGrip(Fraw, tractionMax);
       const Froad = this.roadLoadForce(this.v) + this.brakeForce(input.brake, this.v);
       const a = (Fdrive - Froad) / (mEff + jRefl);
       this.v += a * h;
@@ -382,12 +391,24 @@ export class Drivetrain {
     // ---------- slipping / open: two bodies ----------
     this.we += (Te - Tc) / this.engine.j * h;
     if (this.we < this.engine.rpmIdle * RPM2RAD) this.we = this.engine.rpmIdle * RPM2RAD;
-    const Fdrive = gripClamp(Tc * iNow * GEARBOX.efficiency / VEHICLE.wheelR * dirSign, tractionMax);
+    const Fraw = Tc * iNow * GEARBOX.efficiency / VEHICLE.wheelR * dirSign;
+    const Fdrive = gripClamp(Fraw, tractionMax);
+    this.noteGrip(Fraw, tractionMax);
     const Froad = this.roadLoadForce(this.v) + this.brakeForce(input.brake, this.v);
     const a = (Fdrive - Froad) / (this.mass * VEHICLE.rotFactor);
     this.v += a * h;
     this.accel = a;
     this.postStep(h, throttle, Te, Tc, Froad);
+  }
+
+  // The force the tyres were asked for, against what they can hold. The excess is wheelspin:
+  // the road never sees it. This is the only place the two numbers meet, so it is the only
+  // place a slip figure can be honest - the old one lived in truck.js and compared a force
+  // that had already been clamped against the limit, so it could never fire.
+  noteGrip(Fraw, tractionMax) {
+    this.wheelForceRaw = Fraw;
+    this.wheelSlip = (tractionMax > 0 && Math.abs(Fraw) > tractionMax)
+      ? (Math.abs(Fraw) - tractionMax) / tractionMax : 0;
   }
 
   postStep(h, throttle, Te, Tc, Froad) {
@@ -402,14 +423,20 @@ export class Drivetrain {
 
   decideShift(throttle) {
     if (this.shiftT > 0) return;
-    if (this.launching) return;      // the clutch is still taking up: no gear hunting at rest
-    if (this.v < 2.0) return;        // below 7 km/h the box stays where it is
+    if (this.v < 0.4) return;        // a stopped truck has no gear to choose: the start gear owns it
     // shift decisions read the GEARBOX INPUT speed, not the engine: while the clutch
     // slips the two are different, and using the engine made the box climb gears at rest.
     const winRpm = this.v * this.ratio() / VEHICLE.wheelR / RPM2RAD;
     const ref = winRpm;
     const upAt = 1250 + 800 * throttle;      // 2050 rpm at full throttle
     const downAt = 900;
+    // A take-up must not hunt gears, but it must not hold a gear that cannot pull either.
+    // The old gate was `launching` alone, and launching is true for ANY slip below 6 m/s:
+    // a laden combination that reached 5.6 km/h in 9th stayed there at full throttle for
+    // 17 s, clutch slipping, input shaft at 234 rpm, because every shift was refused by a
+    // box that thought it was still taking up. The gate now holds only while the gear is at
+    // or below the gear this mass starts in - the one case where sitting still is right.
+    if (this.launching && this.gear <= this.startGear) return;
     if (ref > upAt) {
       let target = -1;
       for (let g = this.gear + 1; g < GEARBOX.ratios.length; g++) {
@@ -418,11 +445,17 @@ export class Drivetrain {
       }
       if (target > this.gear) this.beginShift(target);
     } else if (ref < downAt && this.gear > GEARBOX.firstRoadGear) {
-      let target = this.gear - 1;
-      for (let g = this.gear - 1; g >= GEARBOX.firstRoadGear; g--) {
+      // Drop to the LOWEST gear that does not over-rev, at most three at a time. One gear per
+      // 0.4 s shift is how a lugging box crawls out of the wrong gear: from 9th at 5.6 km/h
+      // that is six shifts and 2.4 s with no drive at all. A skip shift is what the box
+      // actually does, and the cap keeps it out of the crawler.
+      let target = -1;
+      for (let g = GEARBOX.firstRoadGear; g < this.gear; g++) {
         const r = this.v * GEARBOX.ratios[g] * GEARBOX.finalDrive / VEHICLE.wheelR / RPM2RAD;
         if (r <= 1900) { target = g; break; }
       }
+      if (target < 0) target = this.gear - 1;                 // every gear over-revs: one down
+      if (this.gear - target > 3) target = this.gear - 3;     // three at a time, no more
       this.beginShift(target);
     }
   }
