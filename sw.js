@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v61';   // v61: road furniture r2 - R400 rail threshold, four runs on the main route and five on the track, the 1 km stone with the red cap
+const CACHE = 'desert-haul-v62';   // v62: the cabin's fill and environment ride one daylight scalar taken from the sun's elevation; the interior comes down to his dusk level at full day and to the cluster alone at night
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

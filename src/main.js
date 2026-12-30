@@ -446,6 +446,9 @@ function frame(now) {
     }
     audio.update(truck.rpm, input.throttle * truck.shiftLoad, truck.speed, undefined, input.brake, truck.wheelSlip);
     world.update(truck.pos, camera.position);
+    // the cabin's fill follows the sun's own elevation, so dusk and night come for free when
+    // the world lane's time of day starts moving it
+    truck.setDaylight(world.sunDir ? world.sunDir.y : 1);
   } else if (truck && !routeDone && !portraitPaused) {
     truck.update(dt, { throttle: 0, brake: 0, steer: 0 });
   }
@@ -624,7 +627,7 @@ try { navigator.serviceWorker?.getRegistration().then((r) => r && r.update()); }
   }
 }
 renderer.setAnimationLoop(frame);
-window.__scene = scene; window.__camera = camera; window.__THREE = THREE; window.__renderer = renderer;
+window.__scene = scene; window.__camera = camera; window.__THREE = THREE; window.__renderer = renderer; window.__world = world;
 // capture harness hook: n fixed steps of the same update the loop runs, on the same input
 window.__step = (n) => { if (truck) for (let i = 0; i < (n || 1); i++) truck.update(FIXED_DT, input); };
 
