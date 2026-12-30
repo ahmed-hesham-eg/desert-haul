@@ -710,7 +710,10 @@ try {
   const sl = $('ctrlSens');
   if (sl) {
     sl.value = String(Math.round(((input.ctrl && input.ctrl.sens) || 1) * 100));
-    sl.addEventListener('input', () => input.setCtrl({ sens: Number(sl.value) / 100 }));
+    const sensVal = document.getElementById('ctrlSensVal');
+    const showSens = () => { if (sensVal) sensVal.textContent = (Number(sl.value) / 100).toFixed(2); };
+    showSens();
+    sl.addEventListener('input', () => { input.setCtrl({ sens: Number(sl.value) / 100 }); showSens(); });
   }
 }
 function setCam(mode) {

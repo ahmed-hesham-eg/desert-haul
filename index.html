@@ -204,7 +204,7 @@
        this is the only route to drop or collect the trailer on a touch screen, and it
        carries the state so he can see whether the trailer is on. -->
   <div id="hitch" role="button" tabindex="0" aria-label="trailer coupling">
-    <b id="hitchState">ON</b><em>TRAILER</em>
+    <b id="hitchState">ON</b>
   </div>
 
   <!-- main.js still writes progress into these two; the HUD shows it in the card -->
@@ -294,7 +294,7 @@
   <div class="prow"><span>Truck</span><div class="seg"><button id="resetBtn">Reset</button></div></div>
   <div class="prow"><span>Load</span><div class="seg" id="loadMode"><button data-load="bobtail">Bobtail</button><button data-load="loaded" class="on">40 t</button></div></div>
   <div class="prow"><span>Steering</span><div class="seg" id="ctrlMode"><button data-mode="wheel" class="on">Wheel</button><button data-mode="buttons">Buttons</button><button data-mode="tilt">Tilt</button></div></div>
-  <div class="prow"><span>Sensitivity</span><input id="ctrlSens" type="range" min="40" max="150" step="5" value="100"></div>
+  <div class="prow"><span>Sensitivity <b id="ctrlSensVal" class="mono">1.00</b></span><input id="ctrlSens" type="range" min="40" max="150" step="5" value="100"></div>
   <div class="credit" id="tiltNote" style="display:none">Tilt: not available yet on this build - this phone has not given motion access.</div>
   <div class="prow"><span>Sound</span><div class="seg"><button id="soundRow">On</button></div></div>
   <div class="prow"><span>Quality</span><div class="seg" id="qseg"><button data-q="2" class="on">High</button><button data-q="1.5">Medium</button><button data-q="1">Low</button></div></div>
