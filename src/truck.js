@@ -212,10 +212,10 @@ export class Truck {
   // one scene would have one consumer eating the other's edits. Each gets a CLONE of the
   // pristine scene instead; clone(true) shares geometry and materials, so the cost is the
   // scene graph, not the meshes.
-  async loadModel(loader, url, label) {
+  async loadModel(loader, url, label, onProgress) {
     let pristine = this._models.get(url);
     if (!pristine) {
-      pristine = await this.loadGLB(loader, url, undefined, label);
+      pristine = await this.loadGLB(loader, url, onProgress, label);
       this._models.set(url, pristine);
     }
     return { scene: pristine.scene.clone(true), animations: pristine.animations };
@@ -271,7 +271,7 @@ export class Truck {
           // boot watchdog, or a slow connection looks exactly like a hang
           if (ev && ev.total && ev.loaded >= ev.total) arm(PARSE_MS); else arm(STALL_MS);
           if (typeof window !== 'undefined' && window.__noteProgress) window.__noteProgress();
-          if (onProgress) onProgress(ev);
+          if (onProgress) onProgress({ loaded: ev && ev.loaded || 0, total: ev && ev.total || 0, url });
         }, (err) => {
           if (n === 0) { attempt(1); return; }
           finish(reject, err || new Error('model failed: ' + url));
@@ -344,7 +344,7 @@ export class Truck {
     // +Z. Placement = scale(0.07746) then move the rear axle onto the rig's origin.
     const bodyUrl = (typeof window !== 'undefined' && window.__BODY_URL) || TRUCK_MODEL.body;
     if (bodyUrl && /scania/.test(bodyUrl)) {
-      const bg = await this.loadModel(loader, bodyUrl, 'body');
+      const bg = await this.loadModel(loader, bodyUrl, 'body', onProgress);
       const bm = bg.scene;
       stripTransmission(bm, 'scania body');
       const sc = 0.07746;
@@ -379,7 +379,7 @@ export class Truck {
       bodyParts.length = 0;
       console.log('SCANIA old tractor hidden: ' + killed + ' nodes/meshes; old trailer hidden too');
       try {
-        const tglb = await this.loadGLB(loader, './assets/semi_trailer_v2.glb', undefined, 'trailer');
+        const tglb = await this.loadGLB(loader, './assets/semi_trailer_v2.glb', onProgress, 'trailer');
         const tm = tglb.scene;
         stripTransmission(tm, 'sourced trailer');
         // the lane's numbers are in the Scania's own units (12.91 to the metre): trailer
@@ -424,7 +424,7 @@ export class Truck {
     const cabUrl = (typeof window !== 'undefined' && window.__CAB_URL) || TRUCK_MODEL.cab;
     if (cabUrl) {
       try {
-      const g = await this.loadModel(loader, cabUrl, 'cab');
+      const g = await this.loadModel(loader, cabUrl, 'cab', onProgress);
       const root = g.scene;
       root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
       // recolour: the source model is stylised coral; a truck dash should read dark

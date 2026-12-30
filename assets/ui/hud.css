@@ -487,7 +487,9 @@ body #panel .seg button { font-size: 11px; padding: 8px 11px; }
    0.92 and 0.965 of width, 0.055 of height. */
 .dh-top {
   position: absolute;
-  top: calc(6px + env(safe-area-inset-top));
+  /* 12, not 6: the camera and sun sat 6 px higher than the three utility icons, so the five
+     read as two rows. Same baseline now, and the 10 px right margin is unchanged. */
+  top: calc(12px + env(safe-area-inset-top));
   right: calc(10px + env(safe-area-inset-right));
   display: flex;
   align-items: center;
@@ -601,3 +603,9 @@ body.cam-cockpit .dh-strip { display: none; }
 /* the strip replaces the two 113px dials outside cockpit; two dials plus a strip is not
    the frame he accepted */
 body:not(.cam-cockpit) #gL, body:not(.cam-cockpit) #gR, body:not(.cam-cockpit) #dhClusterMid { display: none; }
+
+
+/* On the route-complete screen the card and the strip sat edge to edge as one band, which reads
+   as a header while driving and as a collision when the panel is up. While the panel is showing
+   they are hidden: the panel carries the run, and nothing is invented in their place. */
+body.route-done .dh-mission, body.route-done #dhStrip { display: none !important; }

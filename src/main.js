@@ -88,15 +88,28 @@ function checkOrientation() {
 }
 
 // ---------------- loading ----------------
-// 1 bundle + 8 world steps + 1 model + 1 ready. It was 9 with the ready phase worth 2, so the
-// bar hit 100 percent while the model was still arriving: the last thing he saw was a finished
-// bar and no start button, which reads as a lost tap rather than a load.
-const LOAD_STEPS = 11;
-let loadedSteps = 0;
-function bump(n = 1) {
+// The bar is BYTES RESOLVED, not phases. Counting phases was the defect he reported twice: the
+// eleven-step version still reached 100 percent at 8.5 s while scania-v8.glb - 3.2 MB, the single
+// biggest asset in the boot - only landed at 17.3 s. The weights below are the actual sizes of
+// what the boot fetches, so the big model carries its real share and the bar cannot finish
+// without it.
+const W_CODE = 921000;      // bundle.js
+const W_TEX = 1330758;      // the six ground textures + sky.jpg
+const W_MODELS = 5329328;   // semi.glb + scania-v8.glb + semi_trailer_v2.glb
+const W_TOTAL = W_CODE + W_TEX + W_MODELS;
+let codeDone = 0, texSteps = 0, readyDone = 0;
+const modelLoaded = new Map(), modelTotal = new Map();
+function barFraction() {
+  let md = 0;
+  for (const v of modelLoaded.values()) md += v;
+  return Math.min(0.995, (codeDone * W_CODE + Math.min(1, texSteps / 8) * W_TEX + md) / W_TOTAL);
+}
+function bump(what) {
   if (window.__noteProgress) window.__noteProgress();
-  loadedSteps = Math.min(LOAD_STEPS, loadedSteps + n);
-  const pct = Math.round((loadedSteps / LOAD_STEPS) * 100);
+  if (what === 'code') codeDone = 1;
+  else if (what === 'tex') texSteps++;
+  else if (what === 'ready') readyDone = 1;
+  const pct = readyDone ? 100 : Math.round(barFraction() * 100);
   $('bar').style.width = pct + '%';
   // the bar is steps done, not readiness: at 100 percent the model may still be decoding,
   // and a finished-looking screen with no start button is what a lost tap feels like
@@ -119,6 +132,13 @@ let truck = null;
 let tapsReceived = 0;
 // route completion: the bar used to clamp at the end of the road and nothing happened
 let routeDone = false, routeT0 = 0, topKmh = 0;
+// The load is a measurement mode, not a driving option: bobtail or the 40 t combination, and the
+// acceleration curve is read per mode. It sets the mass on the truck AND the driveline and then
+// resets, because a mass change without a reset leaves the traction limit computed for the
+// previous mode - the tester proved that by hand before the control existed.
+const MASS_BOBTAIL = 7677;   // kg, tractor unit only, from the reference vehicle's kerb weight
+const MASS_LOADED = 40000;
+let loadMode = 'loaded';
 // portrait: the rotate hint is up, so the world must stop. It used to keep running
 // underneath - the rig went on at 112 km/h behind the overlay and arrived while nobody drove.
 let portraitPaused = false;
@@ -133,8 +153,8 @@ window.__noteProgress = () => { lastProgressAt = performance.now(); };
 
 async function boot() {
   window.__BOOT.stage = 'world'; window.__BOOT.t0 = performance.now();
-  bump(1); // bundle itself
-  world = await buildWorld(scene, renderer, () => bump(1));
+  bump('code'); // bundle itself
+  world = await buildWorld(scene, renderer, () => bump('tex'));
   window.__BOOT.stage = 'truck';
   truck = new Truck();
   window.__truck = truck;                 // the harness reads this the moment it exists
@@ -143,9 +163,19 @@ async function boot() {
   try {
     window.__BOOT.stage = 'model';
     const bar = $('bar'); if (bar && bar.firstElementChild) bar.firstElementChild.classList.add('indet');
-    await truck.load(renderer, () => { if (window.__noteProgress) window.__noteProgress(); });
+    await truck.load(renderer, (ev) => {
+      if (window.__noteProgress) window.__noteProgress();
+      // the model's own byte progress drives the bar: this is the phase that used to be a
+      // single step awarded only after the biggest file had already arrived
+      if (ev && ev.url) {
+        modelTotal.set(ev.url, ev.total || 0); modelLoaded.set(ev.url, ev.loaded || 0);
+        bump();
+      }
+    });
     if (bar && bar.firstElementChild) bar.firstElementChild.classList.remove('indet');
-    bump(1);
+    // every model is in and parsed: the load is done, so the bar is done. The compile that
+    // follows says 'starting...' rather than pretending the download is still running.
+    bump('ready');
   } catch (err) {
     window.__BOOT.stage = 'failed'; window.__BOOT.err = 'model: ' + err.message;
     fail('The truck model failed to load.\n' + err.message);
@@ -159,7 +189,7 @@ async function boot() {
   renderer.compile(scene, camera);
   const wait = Math.max(0, 600 - (Date.now() - warm));
   setTimeout(() => {
-    bump(1);
+    bump('ready');
     $('loading').classList.add('hide');
     $('start').classList.add('on');
     window.__READY = true;
@@ -419,7 +449,7 @@ function frame(now) {
 //   window.__CSV.dump()   -> the CSV text, header included
 //   window.__CSV.stop()   -> stop recording, return the row count
 if (QP.get('csv')) {
-  const COLS = ['t', 'speed_kmh', 'rpm', 'gear', 'throttle', 'brake', 'steer_in', 'road_deg',
+  const COLS = ['mode', 't', 'speed_kmh', 'rpm', 'gear', 'throttle', 'brake', 'steer_in', 'road_deg',
     'steer_lock_deg', 'yaw_deg', 'trailer_yaw_deg', 'hinge_deg', 'x', 'z', 'roadZ',
     'odometer', 'mu', 'offroad'];
   const rows = [];
@@ -440,6 +470,7 @@ if (QP.get('csv')) {
     if (!on || !truck) return;
     const h = truck.hinge || 0;
     rows.push({
+      mode: loadMode,
       t: f((performance.now() - t0) / 1000, 3),
       speed_kmh: f(truck.speed * 3.6, 2),
       rpm: f(truck.rpm, 0),
@@ -497,6 +528,20 @@ window.__setCam = (px, py, pz, lx, ly, lz) => {
 window.__release = () => { window.__FREEZE = false; };
 
 // ---------------- start ----------------
+document.querySelectorAll('#loadMode button').forEach((b) => b.addEventListener('click', () => {
+  loadMode = b.dataset.load === 'bobtail' ? 'bobtail' : 'loaded';
+  document.querySelectorAll('#loadMode button').forEach((x) => x.classList.toggle('on', x === b));
+  if (truck) {
+    truck.mass = loadMode === 'bobtail' ? MASS_BOBTAIL : MASS_LOADED;
+    if (truck.dl) truck.dl.mass = truck.mass;
+    truck.reset();                       // recomputes the traction limit for the new mass
+    routeT0 = performance.now(); window.__routeT0 = routeT0; topKmh = 0; routeDone = false;
+    document.body.classList.remove('route-done');
+    const dn = $('done'); if (dn) dn.classList.remove('on');
+  }
+  window.__LOAD_MODE = loadMode;
+}));
+window.__LOAD_MODE = loadMode;
 $('doneAgain')?.addEventListener('click', () => { driveAgain(); });
 $('go').addEventListener('click', () => {
   if (!window.__READY || !truck) {
@@ -525,6 +570,7 @@ function finishRoute() {
     el.innerHTML = '<b>' + fmt(km) + ' km</b> driven &middot; <b>' + mm + ':' + (ss < 10 ? '0' + ss : ss) + '</b> on the road<br>' +
       'average <b>' + fmt(avg) + ' km/h</b> &middot; top <b>' + Math.round(topKmh) + ' km/h</b>';
   }
+  document.body.classList.add('route-done');
   const dn = $('done');
   if (dn) dn.classList.add('on');
 }
@@ -537,7 +583,8 @@ function driveAgain() {
     camPos.set(-Math.sin(truck.yaw) * 26 + truck.pos.x, 13.5, -Math.cos(truck.yaw) * 26 + truck.pos.z);
     camLook.set(Math.sin(truck.yaw) * 14 + truck.pos.x, 5.6, Math.cos(truck.yaw) * 14 + truck.pos.z);
   }
-  routeT0 = performance.now(); topKmh = 0;
+  routeT0 = performance.now(); topKmh = 0; window.__routeT0 = routeT0;
+  document.body.classList.remove('route-done');
   const dn = $('done');
   if (dn) dn.classList.remove('on');
 }
@@ -555,6 +602,8 @@ function startGame() {
   }
   $('start').classList.remove('on');
   routeDone = false; routeT0 = performance.now(); topKmh = 0;
+  window.__routeT0 = routeT0;   // the one clock the card and the panel both read
+  document.body.classList.remove('route-done');
   const dn = $('done'); if (dn) dn.classList.remove('on');
   $('hud').classList.add('on');
   $('ctl').classList.add('on');
