@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v44';   // v44: the cockpit has a roof - the trim was inside a group scaled 0.0774 and then placed behind the eye; header band now 14.9 percent of frame, windscreen dominant
+const CACHE = 'desert-haul-v45';   // v45: the header's bottom edge matches his frames - 18.2 percent at x 0.36 rising to 19.2 at 0.94 against his 18.1 to 19.6, and near-black
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

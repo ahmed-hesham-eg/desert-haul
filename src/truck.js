@@ -793,7 +793,13 @@ export class Truck {
       // 2.676 and a 0.14 m header box is centred at 2.746. The first cut put it at 2.64, which is
       // 4.6 degrees - a shelf at 36 percent of the frame.
       addPart(matGrey, 2.34, 0.05, 2.30, 0, 2.950, 1.90);         // roof / headliner
-      addPart(matDark, 2.34, 0.14, 0.18, 0, 2.815, 2.80);         // header over the screen
+      // Header edge: his frame measures 18.1 percent of frame height at x 0.36 rising to 19.6 at
+      // x 0.94 - a gentle tilt, thicker on the right, not a curve to both pillars. 3.5 points below
+      // our old 14.9 at this pitch and FOV is 0.026 m, and 1.5 points across the width is a
+      // 0.52 degree tilt. Near-black: his header is luminance 3.
+      const hdrMat = new THREE.MeshStandardMaterial({ color: 0x030308, roughness: 0.95, metalness: 0.03 });
+      const hdrBox = addPart(hdrMat, 2.34, 0.16, 0.18, 0, 2.789, 2.80);
+      hdrBox.rotation.z = 0.0091;   // the RIGHT side is the thicker one: his edge rises from 18.1 to 19.6 to the right
       addPart(matDark, 0.12, 0.95, 0.16, 1.10, 2.29, 2.80);       // left A-pillar
       addPart(matDark, 0.12, 0.95, 0.16, -1.10, 2.29, 2.80);      // right A-pillar
       addPart(matDark, 0.11, 1.60, 0.11, 1.16, 1.90, 0.80);       // rear corner posts, z 11.4
