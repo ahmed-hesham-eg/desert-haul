@@ -762,7 +762,7 @@ export class Truck {
       holder.rotation.y = fit.ry;
       // the cab has to read as a lit cabin, not a hole: a soft fill at the driver's
       // shoulder plus a dimmer one over the cluster
-      const cabFill = new THREE.PointLight(0xfff0dc, 0.55, 3.2, 2);
+      const cabFill = new THREE.PointLight(0xfff0dc, 0.70, 3.2, 2);
       cabFill.position.set(0.30, 1.55, 6.35);
       holder.add(cabFill);
       // the pillar's inner face points inboard and rearward and catches no direct sun,
@@ -771,7 +771,7 @@ export class Truck {
       // zero per-frame cost - one light, no shadow, no texture work.
       const cabEnv = new THREE.HemisphereLight(0xdfe9f5, 0x6b563c, 0.85);
       holder.add(cabEnv);
-      const dashFill = new THREE.PointLight(0xffe9cc, 0.42, 1.9, 2);
+      const dashFill = new THREE.PointLight(0xffe9cc, 0.95, 1.9, 2);
       dashFill.position.set(0.48, 1.28, 7.05);
       holder.add(dashFill);
       const fullBody = !!(typeof window !== 'undefined' && window.__CAB_FULL);
@@ -849,7 +849,21 @@ export class Truck {
       // is 23 percent of frame height against his 10 to 20.
       addPart(matDark, 0.035, 0.10, 0.035, 0.47, 2.700, 3.02);     // stalk down from the header
       addPart(matDark, 0.22, 0.070, 0.035, 0.47, 2.632, 2.96);     // housing
-      addPart(new THREE.MeshBasicMaterial({ color: 0x101418 }), 0.198, 0.050, 0.006, 0.47, 2.632, 2.940);  // face
+      // the face is a painted reflection, not a black plate: a mirror showing nothing reads as a
+      // hole in the windscreen. A canvas the size of the glass with the sky above, the horizon at
+      // the same height as the one outside, the road below and the trailer's flank to the right.
+      {
+        const mc = document.createElement('canvas'); mc.width = 128; mc.height = 32;
+        const g2 = mc.getContext('2d');
+        const sky = g2.createLinearGradient(0, 0, 0, 14);
+        sky.addColorStop(0, '#7d90a8'); sky.addColorStop(1, '#c9c2ae');
+        g2.fillStyle = sky; g2.fillRect(0, 0, 128, 14);
+        g2.fillStyle = '#3a352c'; g2.fillRect(0, 14, 128, 18);       // road and verge
+        g2.fillStyle = '#6a6459'; g2.fillRect(0, 14, 128, 2);        // horizon line
+        g2.fillStyle = '#2b2f33'; g2.fillRect(96, 4, 32, 28);        // the trailer's flank, behind
+        const mt = new THREE.CanvasTexture(mc); mt.colorSpace = THREE.SRGBColorSpace;
+        addPart(new THREE.MeshBasicMaterial({ map: mt }), 0.198, 0.050, 0.006, 0.47, 2.632, 2.940);
+      }
       addPart(matDark, 0.12, 0.95, 0.16, 1.10, 2.29, 2.80);       // left A-pillar
       addPart(matDark, 0.12, 0.95, 0.16, -1.10, 2.29, 2.80);      // right A-pillar
       addPart(matDark, 0.11, 1.60, 0.11, 1.16, 1.90, 0.80);       // rear corner posts, z 11.4
@@ -1072,7 +1086,7 @@ export class Truck {
                 const rw = rim.getWorldPosition(new THREE.Vector3());
                 const lp = rw.clone().add(new THREE.Vector3(-0.30, 0.03, -0.16));
                 trim.worldToLocal(lp);
-                const wheelLight = new THREE.PointLight(0xffe9cc, 0.55, 1.7, 2);
+                const wheelLight = new THREE.PointLight(0xffe9cc, 0.36, 1.7, 2);
                 wheelLight.name = 'wheelLight';
                 wheelLight.position.copy(lp);
                 trim.add(wheelLight);
@@ -1614,11 +1628,25 @@ export class Truck {
   // f is the world's own daylight: the sine of the sun's elevation. 0.25 and up is full day,
   // the horizon is dusk, below it is night. One system, so a time of day moves the cabin with
   // it and nobody retunes a constant later.
-  setDaylight(f) {
-    const day = Math.max(0, Math.min(1, (f || 0) / 0.25));
-    const s = 0.10 + 0.40 * day;
-    if (this.cab && this.cab.fills) for (const e of this.cab.fills) e.l.intensity = e.base * s;
-    if (this.cab && this.cab.envMats) for (const e of this.cab.envMats) e.m.envMapIntensity = e.base * s;
+  setDaylight(e) {
+    // The world lane publishes the daylight as a plain perceptual number, window.__world.sunElevation:
+    // 0 night, 0.451 dusk, 1 noon. That number is the input - no sine, no re-derivation. Dusk is the
+    // anchor because it is the only condition his reference frames show: at 0.451 the fill multiplier
+    // is DUSK, solved so the wheel lands on his 33.8. Noon and night are judgement either side.
+    // Until their patch lands in this tree there is no sunElevation, so the sun's own elevation is
+    // mapped into the same space, with the current dusk reading as 0.451 - the curve does not move
+    // when the real scalar arrives.
+    const w = (typeof window !== 'undefined' && window.__world) || null;
+    let v;
+    if (w && typeof w.sunElevation === 'number') v = w.sunElevation;
+    else if (w && w.sunDir) { const y = w.sunDir.y; v = y >= 0 ? 0.451 + (y / 0.444) * (1 - 0.451) : 0.451 + (y / 0.10) * (0 - 0.451); }
+    else v = 1;
+    v = Math.max(0, Math.min(1, v));
+    const DUSK = 0.30, DAY = 0.50, NIGHT = 0.12;
+    const s = v <= 0.451 ? NIGHT + (DUSK - NIGHT) * (v / 0.451)
+                         : DUSK + (DAY - DUSK) * ((v - 0.451) / (1 - 0.451));
+    if (this.cab && this.cab.fills) for (const q of this.cab.fills) q.l.intensity = q.base * s;
+    if (this.cab && this.cab.envMats) for (const q of this.cab.envMats) q.m.envMapIntensity = q.base * s;
     if (this.cab) this.cab.daylight = s;
   }
 

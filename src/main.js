@@ -448,7 +448,7 @@ function frame(now) {
     world.update(truck.pos, camera.position);
     // the cabin's fill follows the sun's own elevation, so dusk and night come for free when
     // the world lane's time of day starts moving it
-    truck.setDaylight(world.sunDir ? world.sunDir.y : 1);
+    truck.setDaylight();
   } else if (truck && !routeDone && !portraitPaused) {
     truck.update(dt, { throttle: 0, brake: 0, steer: 0 });
   }
