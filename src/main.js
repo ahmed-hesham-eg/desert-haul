@@ -902,13 +902,17 @@ if ('serviceWorker' in navigator) {
   // cache from four builds ago all evening. Ask on a timer, and take the new build as soon as
   // it controls the page - but never reload mid-drive.
   const hadController = !!navigator.serviceWorker.controller;
-  let reloadPending = false;
-  const idle = () => !window.__truck || Math.abs(window.__truck.speed) < 1;
+  // A session in progress is NEVER interrupted. QA saw the page restart under a player twice,
+  // because "idle" was |speed| < 1 m/s: a truck creeping at 2 km/h counted as stopped, and a
+  // player sitting still in a started session counted as stopped too. A tab that restarts
+  // under him is worse than a build that arrives one open later, so the rule is now absolute:
+  // the new worker takes over silently, and the page it takes over keeps running the code it
+  // loaded. The next load is the new build. Before the game starts, a reload costs nothing.
+  const safeToReload = () => !(window.__STATS && window.__STATS.started);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return;                 // first install: claim() is not an update
-    if (idle()) location.reload(); else reloadPending = true;
+    if (safeToReload()) location.reload();
   });
-  setInterval(() => { if (reloadPending && idle()) location.reload(); }, 1000);
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').then((reg) => {
       setInterval(() => { reg.update().catch(() => {}); }, 60000);
@@ -926,6 +930,7 @@ if ('serviceWorker' in navigator) {
           const mine = keys.filter((k) => k.indexOf('desert-haul-') === 0);
           if (!mine.length || mine.indexOf(live) !== -1) return;
           if (sessionStorage.getItem('dh.reloaded') === '1') return;
+          if (!safeToReload()) return;          // never self-heal a session under the player
           sessionStorage.setItem('dh.reloaded', '1');
           return Promise.all(mine.map((k) => caches.delete(k))).then(() => {
             const regs = navigator.serviceWorker.getRegistrations ? navigator.serviceWorker.getRegistrations() : Promise.resolve([]);
