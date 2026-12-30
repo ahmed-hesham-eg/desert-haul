@@ -868,5 +868,20 @@ window.__renderSound = async (seconds) => {
 window.__applyCabVisibility = applyCabVisibility;
 
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+  // A tab that is never reloaded never asks the browser for a new worker, so it can serve a
+  // cache from four builds ago all evening. Ask on a timer, and take the new build as soon as
+  // it controls the page - but never reload mid-drive.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloadPending = false;
+  const idle = () => !window.__truck || Math.abs(window.__truck.speed) < 1;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;                 // first install: claim() is not an update
+    if (idle()) location.reload(); else reloadPending = true;
+  });
+  setInterval(() => { if (reloadPending && idle()) location.reload(); }, 1000);
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+      setInterval(() => { reg.update().catch(() => {}); }, 60000);
+    }).catch(() => {});
+  });
 }
