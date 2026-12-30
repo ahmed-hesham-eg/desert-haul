@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v30';   // v30: the worker is re-checked every minute and a new build is taken when the truck is stopped, so an open tab cannot sit on an old cache
+const CACHE = 'desert-haul-v31';   // v31: the hook offers itself by distance and refuses by speed with a reason; a device on an old cache is moved forward automatically
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

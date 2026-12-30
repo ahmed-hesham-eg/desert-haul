@@ -982,9 +982,13 @@ export class Truck {
       if (this.parkedTrailer) {
         // the wrapper's origin is the kingpin, so this is kingpin to kingpin
         const px = this.parkedTrailer.elements[12], pz = this.parkedTrailer.elements[14];
-        if (Math.hypot(kx - px, kz - pz) > 10 || Math.abs(this.speed) > 2) return false;
+        // distance and speed are separate refusals with separate reasons: a button that goes
+        // grey for a cause nobody can see is the same defect as a dead button
+        if (Math.hypot(kx - px, kz - pz) > 10) { this.hitchRefuse = 'far'; return false; }
+        if (Math.abs(this.speed) > 5 / 3.6) { this.hitchRefuse = 'fast'; return false; }
       }
       this.coupled = true;
+      this.hitchRefuse = null;
       this.parkedTrailer = null;
       this.mass = MASS_LOADED;
       this.trailerYaw = this.yaw;      // pick it up square
