@@ -919,14 +919,26 @@ export class Truck {
             // model's own rim and is hidden by it (measured: 18 visible pixels, not 830).
             // The ring itself is the 95th percentile: 3.074 local = 0.281 m at the wheel's scale.
             const rr = pts.map((q) => Math.hypot(q.x - c.x, q.y - c.y)).sort((a, b) => a - b);
-            const r = rr[Math.min(rr.length - 1, Math.floor(0.95 * rr.length))];
+            const rOut = rr[Math.min(rr.length - 1, Math.floor(0.95 * rr.length))];
+            // The ring's OWN centre, not the centroid of everything that turns: the spokes and hub
+            // pull the centroid off the hub, and a torus built on it sits off-centre over the model's
+            // rim (visible at 2x: the bright ring hung down and to the left of the spokes). Take the
+            // vertices in the outer band only - their centroid is the hub - and the band's own mean
+            // radius as the ring radius.
+            const band = pts.filter((q) => Math.hypot(q.x - c.x, q.y - c.y) >= rOut * 0.90);
+            const cRing = new THREE.Vector3();
+            for (const q of band) cRing.add(q);
+            if (band.length) cRing.multiplyScalar(1 / band.length);
+            let rSum = 0;
+            for (const q of band) rSum += Math.hypot(q.x - cRing.x, q.y - cRing.y);
+            const r = band.length ? rSum / band.length : rOut;
             // colour 0.055 is the measured one: swept in place, it puts the ring at 0.94 of the
             // dash (0.02 -> 0.51, 0.035 -> 0.71, 0.05 -> 0.89, 0.07 -> 1.11, 0.09 -> 1.31)
             const rimMat = new THREE.MeshStandardMaterial({ color: 0x0e0e0e, roughness: 0.50, metalness: 0.08 });
             rimMat.color.setScalar(0.055);
             const rim = new THREE.Mesh(new THREE.TorusGeometry(r, Math.max(r * 0.11, 0.010), 12, 48), rimMat);
             rim.name = 'steeringRim';
-            rim.position.copy(c);
+            rim.position.copy(cRing);
             rimNode.add(rim);
             const ws2 = new THREE.Vector3(); rimNode.getWorldScale(ws2);
             console.log('STEERING RIM r=' + r.toFixed(4) + ' local (' + (r * ws2.x).toFixed(3) + ' m) tube ' + (Math.max(r * 0.11, 0.010) * ws2.x).toFixed(3) + ' m at '
@@ -962,6 +974,47 @@ export class Truck {
           w2.position.addScaledVector(localUp, lift);
           console.log('WHEEL frame scale ' + S + ', world lift ' + lift + ' m');
         }
+      }
+      // ---- the cluster, into the wheel's opening ----------------------------------------------
+      // The cluster sat up and to the right of the wheel's hub: measured on v52, the cluster box
+      // centred on col 383 while the wheel's opening centred on col 491. Concentric from the eye
+      // means the eye, the hub and the cluster centre are collinear, and the line through the hub
+      // and the old cluster centre reaches the eye's z 0.89 m BELOW the dash top - so the cluster
+      // moves, not the eye. +0.155 m in x and -0.014 m in y puts its centre on the opening's centre.
+      // The D3 panel is DOM (#gearsel at the frame's right edge), not part of this mesh, so moving
+      // the cluster cannot split it. Only the cab's own cluster moves - the body carries a second
+      // set at z 10.885 which is never seen from inside.
+      {
+        // the cab's cluster sits within a metre of the wheel's hub; the body carries a second set
+        // about 2.4 m behind it, and that one is never seen from inside
+        let hubZ = 12.9;
+        { let rim = null; holder.traverse((o) => { if (!rim && o.name === 'steeringRim') rim = o; });
+          if (rim) hubZ = rim.getWorldPosition(new THREE.Vector3()).z; }
+        let nMatch = 0;
+        // the cab is fitted under a ~180 degree rotation, so a world +x shift moves the cluster
+        // LEFT on screen: measured +0.155 m moved it 383 -> 293, i.e. -581 px per metre. The
+        // opening's centre is at col 491, so the shift that lands there is -0.186 m.
+        // and 4.3 points ABOVE the opening's centre, which is where his cluster sits (his cluster
+        // centre 72.2 percent of frame height, his wheel opening centre 76.5): dead centre puts the
+        // dials behind the wheel's hub, and you cannot read a gauge through a hub.
+        const shift = new THREE.Vector3(-0.186, 0.012, 0);
+        root.traverse((o) => {
+          if (!o.isMesh) return;
+          let n = o, nm = '';
+          while (n && !nm) { nm = n.name || ''; n = n.parent; }
+          if (!/^(Gauge_Faces|Needle_Speedo|Needle_Tacho)$/.test(nm)) return;
+          const wp = o.getWorldPosition(new THREE.Vector3());
+          nMatch++;
+          if (Math.abs(wp.z - hubZ) > 1.0) return;       // the body's set, not the cab's
+          const pq = new THREE.Quaternion(); o.parent.getWorldQuaternion(pq);
+          const ps = new THREE.Vector3(); o.parent.getWorldScale(ps);
+          const before = wp.clone();
+          o.position.add(shift.clone().applyQuaternion(pq.invert()).divide(ps));
+          o.updateWorldMatrix(true, false);
+          const after = o.getWorldPosition(new THREE.Vector3());
+          console.log('CLUSTER ' + nm + ' ' + before.toArray().map(v=>v.toFixed(3)).join(',') + ' -> ' + after.toArray().map(v=>v.toFixed(3)).join(','));
+        });
+        console.log('CLUSTER moved +0.155 m x, -0.014 m y into the wheel opening, matched ' + nMatch);
       }
       cab = { group: holder, wheel: wheelNode, wheelSpin: wheelRig ? wheelRig.spin : null, trim: trim,
         rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
