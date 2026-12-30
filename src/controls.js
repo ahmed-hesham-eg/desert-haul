@@ -50,9 +50,19 @@ export function createInput(root) {
     if (saved.mode === 'wheel' || saved.mode === 'buttons' || saved.mode === 'tilt') CTRL.mode = saved.mode;
     if (typeof saved.sens === 'number') CTRL.sens = Math.min(1.5, Math.max(0.4, saved.sens));
   } catch (_) {}
-  let steerAngle = 0;
-  let drag = null;                          // {id, cx, cy, last, accum, start}
+  let steerAngle = 0;                       // the ONE number: what the rim, the 3D wheel and the road wheels read
+  let steerTarget = 0;                      // where the finger has asked the wheel to be
+  let drag = null;                          // {id, cx, cy, last, raw, start}
   const clampW = (v) => Math.max(-WHEEL_LOCK, Math.min(WHEEL_LOCK, v));
+  // ---- feel constants, both measured (see the sweep in the report) ----
+  // Deadzone: a finger arc smaller than this does not move the wheel at all, so a resting
+  // thumb cannot steer. Sized in PIXELS at the rim, not degrees, so it stays the same
+  // physical distance at any viewport: DZ_PX / (rim radius) radians. 2 px is the low end of
+  // Android touch jitter on a stationary finger; a take-up deadzone means it costs the user
+  // only a 2 px start, not the first 2 px of steering.
+  const DZ_PX = 2.0;
+  // Rate limit: the wheel cannot spin faster than this, so a flick cannot snap it.
+  const RATE = 540 * Math.PI / 180;         // 540 deg/s = 450 deg lock in 0.83 s
 
   // The finger rides the rim: track the angle of the touch around the wheel's
   // centre and add its change to the wheel angle, so the rim follows the thumb
@@ -67,7 +77,7 @@ export function createInput(root) {
     // the centre swings wildly for a millimetre of movement, so a touch there is
     // ignored, and a finger that crosses the hub mid-drag resumes from where the
     // wheel already is instead of jumping.
-    const HUB = 0.15;
+    const HUB = 0.22;
     wheelEl.addEventListener('pointerdown', (e) => {
       if (CTRL.mode !== 'wheel') return;
       e.preventDefault();
@@ -76,7 +86,8 @@ export function createInput(root) {
       const dx0 = e.clientX - c.cx, dy0 = e.clientY - c.cy;
       if (Math.hypot(dx0, dy0) < rw * HUB) return;
       drag = { id: e.pointerId, cx: c.cx, cy: c.cy, rw,
-               last: Math.atan2(e.clientY - c.cy, e.clientX - c.cx), accum: 0, start: steerAngle, hub: false };
+               dz: DZ_PX / (rw * 0.75),        // 2 px of arc at the rim, in radians
+               last: Math.atan2(e.clientY - c.cy, e.clientX - c.cx), raw: 0, applied: 0, start: steerTarget, hub: false };
       wheelEl.classList.add('hit');
       try { wheelEl.setPointerCapture(e.pointerId); } catch (_) {}
     });
@@ -87,7 +98,7 @@ export function createInput(root) {
       const a2 = Math.atan2(dym, dxm);
       if (Math.hypot(dxm, dym) < drag.rw * HUB) { drag.hub = true; return; }
       if (drag.hub) {           // left the hub: re-seat here, no jump
-        drag.hub = false; drag.last = a2; drag.start = steerAngle; drag.accum = 0;
+        drag.hub = false; drag.last = a2; drag.start = steerTarget; drag.raw = 0; drag.applied = 0;
         return;
       }
       let d = a2 - drag.last;
@@ -96,10 +107,17 @@ export function createInput(root) {
       while (d > Math.PI) d -= 2 * Math.PI;
       while (d < -Math.PI) d += 2 * Math.PI;
       drag.last = a2;
-      drag.accum += d;
-      steerAngle = clampW(drag.start + drag.accum);
+      drag.raw += d;
+      // hysteresis deadzone: the wheel only moves once the finger has travelled more than
+      // drag.dz from where it last moved it, then it gets the whole travel back.
+      const rel = drag.raw - drag.applied;
+      if (Math.abs(rel) > drag.dz) {
+        drag.applied += rel - Math.sign(rel) * drag.dz;
+        steerTarget = clampW(drag.start + drag.applied);
+      }
       if (typeof window !== 'undefined' && window.__steerLog && window.__steerLog.length < 400) {
         window.__steerLog.push({ touch: +(a2 * 180 / Math.PI).toFixed(1), delta: +(d * 180 / Math.PI).toFixed(1),
+                                 target: +(steerTarget * 180 / Math.PI).toFixed(1),
                                  wheel: +(steerAngle * 180 / Math.PI).toFixed(1) });
       }
     });
@@ -182,14 +200,23 @@ export function createInput(root) {
     if (drag === null) {
       if (keySteer !== 0 && CTRL.mode !== 'tilt') {
         // keys and the arrow buttons turn the same wheel the finger does
-        steerAngle += keySteer * (WHEEL_LOCK / 1.6) * dt;
+        steerTarget = clampW(steerTarget + keySteer * (WHEEL_LOCK / 1.6) * dt);
       } else if (CTRL.mode !== 'tilt') {
         // auto-centre on release: 2.2/s parked, 4.2/s at 94 km/h and up
         const spN = Math.min(1, Math.abs(speed || 0) / 26);
-        steerAngle += (0 - steerAngle) * Math.min(1, dt * (2.2 + spN * 2.0));
-        if (Math.abs(steerAngle) < 0.004) steerAngle = 0;
+        steerTarget += (0 - steerTarget) * Math.min(1, dt * (2.2 + spN * 2.0));
+        if (Math.abs(steerTarget) < 0.004) steerTarget = 0;
       }
-      steerAngle = clampW(steerAngle);
+      steerTarget = clampW(steerTarget);
+    }
+    // The rate limit runs whether or not a finger is down: a touch drag writes steerTarget
+    // in the event handler, and this is the only thing that moves steerAngle toward it.
+    // Without this outside the drag check the wheel would freeze for the whole touch.
+    {
+      const maxStep = RATE * dt;
+      const diff = steerTarget - steerAngle;
+      steerAngle += Math.max(-maxStep, Math.min(maxStep, diff));
+      if (steerAngle === steerTarget) steerAngle = steerTarget;   // settle exactly, no residue
     }
     if (wheelInner) wheelInner.style.transform = 'rotate(' + steerAngle.toFixed(4) + 'rad)';
 
@@ -311,7 +338,7 @@ export function createAudio(opts) {
   function update(rpm, load, speed, when) {
     if (!ctx || !engine) return;
     const t = (when === undefined) ? ctx.currentTime : when;
-    const r = Math.min(1, Math.max(0, (rpm - 500) / 1700));
+    const r = Math.min(1, Math.max(0, (rpm - 500) / 1900));   // governor is 2400 rpm now
     // one real big-diesel recording (firing note ~33 Hz at its own pitch). Idle sits
     // just above unity, the governor at 2.1x, so the note stays deep all the way up.
     engine.playbackRate.setTargetAtTime(0.95 + r * 1.25, t, 0.10);

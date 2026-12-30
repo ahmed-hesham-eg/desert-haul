@@ -125,7 +125,10 @@
    gear selector you cannot reach is worse than one that is not in the corner */
 #gearsel {
   position: absolute;
-  right: calc(10px + env(safe-area-inset-right));
+  /* 18 px of margin, not 10: the D button now carries the live gear (D5, D12, C1),
+     so the box is wider and the stack has to sit clear of the right edge at the
+     widest string it can ever show */
+  right: calc(18px + env(safe-area-inset-right));
   top: calc(42.8vh + env(safe-area-inset-top));
   bottom: auto;
   display: flex;
@@ -135,6 +138,8 @@
 }
 #gearsel button {
   width: clamp(18px, 5vh, 24px);
+  /* three characters: D12 and C1 both have to fit inside the box */
+  min-width: clamp(24px, 6.2vh, 32px);
   height: clamp(16px, 4.4vh, 21px);
   border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, .28);
@@ -471,3 +476,15 @@ body #panel .seg button { font-size: 11px; padding: 8px 11px; }
               stroke-linecap: round; stroke-linejoin: round;
               filter: drop-shadow(0 0 3px rgba(0, 0, 0, .85)) drop-shadow(0 1px 2px rgba(0, 0, 0, .9)); }
 .dh-rnd:active { background: rgba(51, 209, 122, .22); }
+
+/* ===== INTEGRATOR ADDENDUM 2026-12-30 - cockpit hides the bottom HUD =====
+   He rejected the cockpit frame: the corner dials and the mission card were
+   drawn over the in-cab cluster and cut off at the bottom edge. Agreement is
+   that cockpit shows the CAB's cluster only; chase and orbit keep the full
+   bottom HUD. The body class cam-cockpit is set by main.js setCam(), so this
+   is one rule and it survives any view mode change.
+   If a lane merge replaces this file, RE-APPEND THIS BLOCK. */
+body.cam-cockpit #gL,
+body.cam-cockpit #gR,
+body.cam-cockpit #dhMission,
+body.cam-cockpit .dh-icons { display: none !important; }

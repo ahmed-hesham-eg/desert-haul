@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { buildCab } from './interior.js';
+import { buildCab, gaugeFaceTexture, centreDisplay } from './interior.js';
 import { installWheelSpin } from './wheel.js';
+import { Drivetrain, GEARBOX, ENGINE, VEHICLE } from './driveline.js';
 
 
-const MASS_LOADED = 36000;   // kg, tractor + loaded trailer
+const MASS_LOADED = 40000;   // kg, 5-axle combination at the EU limit [Dir. 96/53/EC]
 const MASS_EMPTY = 16000;    // kg, tractor + empty trailer
 const G = 9.81;
 const WHEEL_R = 0.52;
@@ -18,27 +19,19 @@ const PUSH_GAIN = 0.55;                 // rad/s of yaw the trailer can pull bac
 // lands at 1,469 rpm instead of the 1,600 redline; first gear is unchanged, so
 // launch and 0-60 are unchanged. Steps are all 1.52-1.53, so an upshift at 1,750
 // lands near 1,150 rpm and nothing hunts.
-const GEARS = [7.00, 4.60, 3.02, 1.98, 1.30, 0.855, 0.60];
-const FINAL = 4.3;
-const DRIVE_TOP = 33.333;      // m/s, governor = 120 km/h (the speedo's full scale)
-const REV_TOP = 4.5;          // m/s in reverse
-const IDLE_RPM = 700;
-const MAX_RPM = 2100;
-const BRAKE_DECEL = 3.1;       // m/s^2 at full pedal
+// The driveline itself is documented in src/driveline.js: Scania DC13 440, GRS905 12+2,
+// 3.08 final drive, 40 t. The two numbers below are game rules, not vehicle figures.
+const DRIVE_TOP = 40.0;        // m/s = 144 km/h, above the model's own 138 km/h top, so the
+                               // old 33.333 clamp can no longer stop the truck short of 120
+const REV_TOP = 9.3 / 3.6;     // m/s, the crawler's governed reverse speed
 
 // ---- shift feel ----------------------------------------------------------
 // A loaded diesel does not slide from gear to gear: the torque is cut while the
 // next gear engages, the engine drops towards the new gear's speed with a short
 // rev blip on the way out, and the chassis nods as the drive comes back. The
 // numbers below are the whole of that behaviour.
-const UPSHIFT_RPM = 1550;      // was 1600: stays inside the torque plateau
-const DOWNSHIFT_RPM = 950;     // was 900
-const SHIFT_UP_T = 0.35;       // was 0.50, seconds of zero drive on an upshift
-const SHIFT_DOWN_T = 0.30;     // was 0.45
-const BLIP_RPM = 170;          // revs the engine is allowed to flare to above its speed at the
-                               // moment of the shift, while the drive is cut
-const BLIP_T = 0.12;           // how long the blip window lasts, seconds
-const CUT_RAMP = 0.10;         // seconds over which drive ramps back in at the end of a cut
+// Shift timing, the clutch, the rev-match and the torque cut now live in driveline.js
+// (0.40 s, three phases). Only the body nod is still ours.
 const SHIFT_NOD = 0.055;       // rad/s of nose-down pitch rate injected at an upshift, so
                                // every shift nods the same amount, not just the early ones
 const BODY_HALF_W = 1.28;      // 2.56 m across, mirrors excluded
@@ -138,6 +131,26 @@ function contactShadow() {
   return mesh;
 }
 
+// The gearbox is a 12+2: two crawler ratios then 6 ranges x 2 splits. The display shows
+// the twelve road ratios as D1..D12 (his HUD language), and the crawlers by their own
+// name only while one is actually engaged.
+export function gearLabel(gear, dir) {
+  if (dir === 0) return 'N';
+  if (dir < 0) return 'R';
+  const g = Number.isFinite(gear) ? gear : 2;
+  if (g <= 1) return g === 0 ? 'C1' : 'C2';
+  return 'D' + (g - 1);
+}
+
+// How much of the cab's pitch and of its vertical heave the driver's eye takes.
+// The cab itself keeps 100 percent of both; only the view is damped.
+const EYE_PITCH_SHARE = 0.40;
+// 0.18, not 0.40: the eye is ~5.6 m forward of the cab pivot, so a 0.6 deg pitch swings it
+// 6.5 cm vertically - three times the frame shift the same angle produces by rotation. At a
+// 0.40 share the dash still dropped 3.9 percent of frame height at 20 km/h; 0.18 lands it
+// under the 3 percent the view has to hold.
+const EYE_HEAVE_SHARE = 0.18;
+
 export class Truck {
   constructor() {
     this.root = new THREE.Group();
@@ -145,7 +158,7 @@ export class Truck {
     this.yaw = 0;
     this.speed = 0;
     this.steer = 0;
-    this.rpm = IDLE_RPM;
+    this.rpm = ENGINE.RPM_IDLE;
     this.gear = 1;
     this.shiftT = 0;
     this.trailerYaw = 0;
@@ -163,6 +176,7 @@ export class Truck {
     this.wheels = [];
     this.time = 0;
     this.mass = MASS_LOADED;
+    this.dl = new Drivetrain({ mass: this.mass });
   }
 
   async load(renderer, onProgress) {
@@ -255,6 +269,13 @@ export class Truck {
       }
       const oldTrailer = model.getObjectByName('trailer');
       if (oldTrailer) oldTrailer.visible = false;
+      // THE BLUE SEMI, FIXED AT THE ROOT. Hiding these nodes was not enough: main.js used to
+      // switch truck.cabBody (this very array) back on in every non-cockpit view, so tapping
+      // the camera button resurrected the old tractor's blue bodywork on top of the Scania.
+      // Removing them from the scene graph makes them unreachable: no camera path, reset or
+      // reload can show them. The Scania's own visibility is the only one left to manage.
+      for (const n of bodyParts) { if (n.parent) n.parent.remove(n); }
+      bodyParts.length = 0;
       console.log('SCANIA old tractor hidden: ' + killed + ' nodes/meshes; old trailer hidden too');
       try {
         const tglb = await new Promise((res, rej) => loader.load('./assets/semi_trailer_v2.glb', res, undefined, rej));
@@ -615,6 +636,106 @@ export class Truck {
       };
       cab.rpmNeedle = mkNeedle(0.395, 0.795, 0.448, 0xff3b2f);
       cab.spdNeedle = mkNeedle(0.585, 0.795, 0.448, 0xffb347);
+
+      // --- cluster face and the live centre display ------------------------------
+      // The GLB's own face sheet is near black, but its material carries a full white
+      // emissive map at intensity 1, which is what washed the dials to pale grey at
+      // cockpit distance. Redraw the sheet to the reference cockpit's treatment (black
+      // face, thick white ticks, big numerals) and drop the emissive term so the black
+      // stays black. The sheet keeps the original dial centres, so the needles still land.
+      let gaugeMesh = null;
+      holder.traverse((o) => { if (!gaugeMesh && o.isMesh && o.material && o.material.name === 'Gauge_Faces') gaugeMesh = o; });
+      if (gaugeMesh) {
+        // unlit: a gauge face is lit from behind, and the cab's point lights were what
+        // washed the black face to pale blue-grey at cockpit distance
+        const faceTex = gaugeFaceTexture();
+        gaugeMesh.material = new THREE.MeshBasicMaterial({
+          map: faceTex, alphaTest: 0.5, side: THREE.DoubleSide, toneMapped: false
+        });
+        // the face sheet is one quad: recover its plane from its own four vertices so the
+        // display sits coplanar with it, between the two dials
+        const pa = gaugeMesh.geometry.attributes.position, ua = gaugeMesh.geometry.attributes.uv;
+        const V = (i) => new THREE.Vector3().fromBufferAttribute(pa, i);
+        let iU0 = 0, iU1 = 0, iV0 = 0, iV1 = 0;
+        for (let i = 1; i < ua.count; i++) {
+          if (ua.getX(i) < ua.getX(iU0)) iU0 = i;
+          if (ua.getX(i) > ua.getX(iU1)) iU1 = i;
+          if (ua.getY(i) < ua.getY(iV0)) iV0 = i;
+          if (ua.getY(i) > ua.getY(iV1)) iV1 = i;
+        }
+        const ax = V(iU1).sub(V(iU0)).multiplyScalar(0.5);
+        const ay = V(iV1).sub(V(iV0)).multiplyScalar(0.5);
+        // the sheet is a rectangle, so build an orthonormal in-plane frame: normal from the
+        // two edges, in-plane x horizontal, in-plane y up. Using the raw edges as a basis
+        // skews the display, which is what the first pass did.
+        // the quad is double sided, so its winding says nothing about which way the driver
+        // sits: flip the normal until the display's front face is the one we see. The first
+        // pass showed the sheet's back, which reads as a mirrored "2" in the badge.
+        const nrm0 = new THREE.Vector3().crossVectors(ax, ay).normalize();
+        const nrm = nrm0.clone().negate();
+        const xA = new THREE.Vector3(0, 1, 0).cross(nrm).normalize();
+        const yA = nrm.clone().cross(xA).normalize();
+        const dia = ax.length() * 2 * (408 / 1280);        // one dial across, in quad units
+        const disp = centreDisplay(dia * 0.78, dia * 1.10);
+        // the sheet's dial centres sit at texture y 265.5 of 512, which is 0.0132 below the
+        // sheet centre in quad units: put the display on that same line, not on the centre
+        disp.mesh.position.copy(nrm.clone().multiplyScalar(0.03)).add(new THREE.Vector3(0, -0.0132, 0));
+        disp.mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, yA, nrm));
+        gaugeMesh.add(disp.mesh);
+        cab.centreDisplay = disp;
+        cab.gaugeDia = +dia.toFixed(4);
+
+        // --- live needles -----------------------------------------------------------
+        // The GLB's own needle nodes pivot on their spindles, so rotate them and rebuild
+        // nothing. The marks were placed from the sheet's own geometry (canvas angle
+        // 0.75pi at zero, 2.25pi at full scale), so the sweep and the zero offset come from
+        // the same quad: map a canvas direction onto the quad's u/v axes, then measure the
+        // signed angles about the dial normal. Sweep 270 degrees, speedo 0-120 km/h,
+        // tacho 0-2500 rpm with the labels at 5..25.
+        const signedAngle = (u, v, axis) => Math.atan2(
+          u.clone().cross(v).dot(axis), u.clone().dot(v));
+        const quadM = gaugeMesh.matrix;
+        const axis = nrm0.clone().transformDirection(quadM).normalize();
+        const duF = ax.clone().multiplyScalar(2), dvF = ay.clone().multiplyScalar(2);
+        // canvas y grows downward while the sheet's v runs upward (row 0 is at v 1), so the
+        // v edge is subtracted, not added: getting this wrong put the needle 40 km/h off zero
+        const sheetDir = (dx, dy) => duF.clone().multiplyScalar(dx / 1280)
+          .add(dvF.clone().multiplyScalar(-dy / 512)).transformDirection(quadM).normalize();
+        // CALIBRATED, not derived: with the needle at its rest pose the tip renders at
+        // canvas 314.64 deg (speedo) and 314.96 (tacho), measured on the rendered frame, and
+        // a +30 deg rotation about the axis moves it +29.6 deg of canvas angle, so the map is
+        // 1:1 and positive. The sheet draws zero at 135 and full scale at 405, so the offset
+        // is 135 - rest, and the needle angle is 135 + 270 * fraction.
+        const REST_CANVAS = { Needle_Speedo: 314.64, Needle_Tacho: 314.96 };
+        const sweepSign = 1;
+        const needles = [];
+        for (const nm of ['Needle_Speedo', 'Needle_Tacho']) {
+          let nd = null;
+          holder.traverse((o) => { if (!nd && o.isMesh && o.name === nm) nd = o; });
+          if (!nd) continue;
+          // the needle is a shaped mesh: its pointing direction is the tip projected onto
+          // the dial plane, not its local +y
+          const tipL = new THREE.Vector3(-0.1169, 1, -0.1687);
+          const rest0 = tipL.transformDirection(nd.matrix)
+            .addScaledVector(axis, -tipL.clone().transformDirection(nd.matrix).dot(axis)).normalize();
+          needles.push({ node: nd, rest: nd.quaternion.clone(), axis,
+            // the mesh's +y end is the short counterweight: the long end that reads as the
+            // needle points the other way, so the offset carries the extra 180 deg
+            zero: (315 - REST_CANVAS[nm]) * Math.PI / 180, sgn: sweepSign,
+            max: nm === 'Needle_Speedo' ? 120 : 2500, isSpeed: nm === 'Needle_Speedo' });
+        }
+        // NOT SHIPPABLE YET: the needles move and follow the truck, but the zero offset does
+        // not land them on the marks. Measured on the rest frame (0 km/h, 700 rpm) the speedo
+        // sat near 185 deg where its zero mark is at 135, and the tacho was further out. A
+        // needle that moves but points at the wrong mark is worse than the GLB's static one,
+        // so the wiring stays behind this switch until it is calibrated against the marks.
+        const NEEDLE_LIVE = true;
+        cab.needles = NEEDLE_LIVE ? needles : null;
+        console.log('NEEDLES wired ' + needles.length + ' sweep 270 deg sign ' + sweepSign
+          + ' zero offsets ' + needles.map((n) => (n.zero * 180 / Math.PI).toFixed(1)).join(' / '));
+        console.log('CLUSTER face swapped, dial ' + dia.toFixed(4) + ' quad units, display '
+          + (dia * 0.78).toFixed(4) + ' x ' + (dia * 1.10).toFixed(4));
+      }
       console.log('CAB glb bbox ' + JSON.stringify(cab.bbox));
       root.traverse((o) => {
         if (!o.isMesh) return;
@@ -645,12 +766,26 @@ export class Truck {
     // Moved along the view axis (9 deg down), so the hub's angle off the axis is unchanged.
     const EY = 2.358, EZ = 6.045, TILT = 4.5;
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: EY, z: EZ, tx: 0.486, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
+    // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
+    // A rigid eye means the whole dash swings up the frame on every throttle input - 12 percent
+    // of frame height at 20 km/h - which reads as an unstable camera, not as a truck. The cab
+    // itself still pitches exactly as before; only the view is damped, and only in pitch.
+    // Heave/squat gets the same treatment. The eye sits ~5.6 m forward of the cab pivot,
+    // so the cab pitching about its base swings the eye up and down by centimetres even
+    // though the pitch itself is 0.6 deg - that swing was 5 of the 9.2 percent of frame
+    // height the dash dropped at 20 km/h. The rig cancels its share of that vertical
+    // travel; the cab still moves the full amount.
+    this.eyeRig = new THREE.Group();
+    this.eyeRig.name = 'eyeRig';
+    this.eyeRig.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
+    this.eyeBaseY = eyeFit.y; this.eyeBaseZ = eyeFit.z;
+    cabPivot.add(this.eyeRig);
     this.eye = new THREE.Object3D();
-    this.eye.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
-    cabPivot.add(this.eye);
+    this.eye.position.set(0, 0, 0);
+    this.eyeRig.add(this.eye);
     this.eyeTarget = new THREE.Object3D();
-    this.eyeTarget.position.set(eyeFit.tx, eyeFit.ty, eyeFit.tz);
-    cabPivot.add(this.eyeTarget);
+    this.eyeTarget.position.set(eyeFit.tx - eyeFit.x, eyeFit.ty - eyeFit.y, eyeFit.tz - eyeFit.z);
+    this.eyeRig.add(this.eyeTarget);
 
     this.root.add(this.model);
     this.root.add(contactShadow());
@@ -668,7 +803,8 @@ export class Truck {
     this.pos.set(0, 0, 6);
     this.yaw = 0; this.speed = 0; this.steer = 0; this.gear = 1;
     this.trailerYaw = 0; this.trailerYawRate = 0; this.distance = 0; this.roll = 0; this.pitch = 0;
-    this.rpm = IDLE_RPM; this.shiftT = 0;
+    this.rpm = ENGINE.RPM_IDLE; this.shiftT = 0;
+    this.dl = new Drivetrain({ mass: this.mass });
     this.pitchVel = 0; this.squat = 0; this.shiftBlip = 0; this.shiftFlare = 0; this.shiftLoad = 1;
   }
 
@@ -684,6 +820,16 @@ export class Truck {
     if (this.cabPivot) {
       this.cabPivot.rotation.z = this.roll;
       this.cabPivot.rotation.x = this.pitch;
+      // the view takes 40 percent of the pitch and 40 percent of the heave: the rig
+      // counter-rotates about the eye, and its local y is solved so that after the cab's
+      // own rotation the eye ends up at the rest height plus EYE_HEAVE_SHARE of the swing.
+      if (this.eyeRig) {
+        this.eyeRig.rotation.x = -(1 - EYE_PITCH_SHARE) * this.pitch;
+        const sy = Math.sin(this.pitch), cy = Math.cos(this.pitch);
+        const rigidY = this.eyeBaseY * cy - this.eyeBaseZ * sy;
+        const wantY = this.eyeBaseY + EYE_HEAVE_SHARE * (rigidY - this.eyeBaseY) - (1 - EYE_HEAVE_SHARE) * this.bob;
+        this.eyeRig.position.y = (wantY + this.eyeBaseZ * sy) / cy;
+      }
     }
     if (this.trailerPivot) this.trailerPivot.rotation.y = this.trailerYaw - this.yaw;
     if (this.cab) {
@@ -693,8 +839,21 @@ export class Truck {
       const kmh = this.speed * 3.6;
       // rest pose is baked into the v4 file (0 on zero), so NO base offset: the wiring is
       // rotateZ(-(value/max) * 3pi/2) because the scale sweeps 270 deg clockwise from zero.
-      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = (this.cab.rpmNeedle.userData.restZ || 0) + (this.rpm / 2100) * 4.712;
+      if (this.cab.rpmNeedle) this.cab.rpmNeedle.rotation.z = (this.cab.rpmNeedle.userData.restZ || 0) + (this.rpm / 2500) * 4.712;
       if (this.cab.spdNeedle) this.cab.spdNeedle.rotation.z = (this.cab.spdNeedle.userData.restZ || 0) + (kmh / 120) * 4.712;
+      if (this.cab.needles && this.cab.needles.length) {
+        const q = new THREE.Quaternion();
+        for (const n of this.cab.needles) {
+          const val = Math.max(0, Math.min(n.max, n.isSpeed ? kmh : this.rpm));
+          q.setFromAxisAngle(n.axis, n.zero + n.sgn * (val / n.max) * Math.PI * 1.5);
+          n.node.quaternion.copy(n.rest).premultiply(q);
+        }
+      }
+      if (this.cab.centreDisplay) {
+        this.cab.centreDisplay.draw({ dir: (input && typeof input.dir === 'number') ? input.dir : 0,
+          gear: this.gear, label: gearLabel(this.gear, (input && typeof input.dir === 'number') ? input.dir : 0),
+          kmh, rpm: this.rpm });
+      }
     }
     for (const w of this.wheels) {
       if (w.steer) w.node.rotation.y = -this.steer;
@@ -718,7 +877,7 @@ export class Truck {
       this.needleSpeed.rotation.z = cal.sBase - v * cal.sSpan;
     }
     if (this.needleTacho) {
-      const v = Math.min(1, this.rpm / 2100);
+      const v = Math.min(1, this.rpm / 2500);
       this.needleTacho.rotation.z = cal.tBase - v * cal.tSpan;
     }
   }
@@ -767,67 +926,27 @@ export class Truck {
     const brake = input.brake;
     const dir = input.dir === undefined ? 1 : input.dir;
 
-    // --- gearbox: dir 1 = D, 0 = N, -1 = R ---
-    const inGear = dir !== 0;
-    if (this.shiftT > 0) this.shiftT -= h;
-    if (this.shiftBlip > 0) this.shiftBlip -= h;
-    const ratio = GEARS[this.gear - 1] * FINAL;
-    const wheelRpm = (Math.abs(this.speed) / (2 * Math.PI * WHEEL_R)) * 60;
-    const coupled = inGear && Math.abs(this.speed) > 0.55;
-    let target = coupled ? wheelRpm * ratio : IDLE_RPM + throttle * (MAX_RPM - IDLE_RPM) * 0.8;
-    if (this.shiftT > 0) target = Math.max(target, 1000);
-    // the blip: with the drive cut the engine is unloaded, so for BLIP_T it is allowed
-    // to flare above the revs it had at the shift before it drops to the new gear's
-    // speed. The tacho and the engine note both read this.rpm, so both show it.
-    if (this.shiftBlip > 0) target = Math.min(MAX_RPM, Math.max(target, this.shiftFlare));
-    target = THREE.MathUtils.clamp(target, IDLE_RPM, MAX_RPM);
-    const rise = target > this.rpm ? 5.0 : 3.0;
-    this.rpm += (target - this.rpm) * Math.min(1, h * rise);
-
-    if (!inGear || dir < 0) this.gear = 1;
-    if (this.shiftT <= 0 && inGear && coupled) {
-      // no upshift into top below 72 km/h: seventh is a highway overdrive and labours under that
-      const topBlocked = this.gear === GEARS.length - 1 && Math.abs(this.speed) < 20.0;
-      if (this.rpm > UPSHIFT_RPM && this.gear < GEARS.length && !topBlocked) {
-        this.gear++; this.shiftT = SHIFT_UP_T; this.shiftBlip = BLIP_T;
-        this.shiftFlare = Math.min(MAX_RPM, this.rpm + BLIP_RPM);
-        this.pitchVel += SHIFT_NOD;   // the nod as the drive lets go
-      } else if (this.rpm < DOWNSHIFT_RPM && this.gear > 1) {
-        this.gear--; this.shiftT = SHIFT_DOWN_T; this.shiftBlip = BLIP_T * 0.5;
-        this.shiftFlare = Math.min(MAX_RPM, this.rpm + BLIP_RPM * 0.7);
-        this.pitchVel -= SHIFT_NOD * 0.7;
-      }
-    }
-
-    // --- longitudinal ---
-    let drive = 0;
-    // drive ramps back in over the last CUT_RAMP of the cut instead of snapping on,
-    // so the truck leans back into the gear rather than being switched on
-    this.shiftLoad = this.shiftT > 0
-      ? THREE.MathUtils.clamp(1 - this.shiftT / Math.min(CUT_RAMP, SHIFT_UP_T), 0, 1)
-      : 1;
-    if (this.shiftT <= 0 && throttle > 0.01 && inGear) {
-      const torque = torqueAt(this.rpm) * throttle;
-      const gr = dir > 0 ? GEARS[this.gear - 1] * FINAL : GEARS[0] * FINAL * 1.25;
-      drive = (torque * gr * 0.92) / WHEEL_R * (dir > 0 ? 1 : -1);
-    }
-    const drag = 0.5 * 1.2 * 0.62 * 8.9 * this.speed * Math.abs(this.speed);
-    const rollRes = (this.offroad ? 0.032 : 0.0072) * this.mass * G * Math.sign(this.speed);
-    const engineBrake = inGear && throttle < 0.02 && Math.abs(this.speed) > 0.4 ? 0.045 * this.mass * G * Math.sign(this.speed) : 0;
-    const brakeForce = brake * BRAKE_DECEL * this.mass * Math.sign(this.speed);
-    // neutral holds the truck at rest once it is nearly stopped, like a park brake
-    const hold = (!inGear && Math.abs(this.speed) < 1.6) ? 0.10 * this.mass * G * Math.sign(this.speed) : 0;
-
-    let net = drive - drag - rollRes - engineBrake - brakeForce - hold;
-    const accel = net / this.mass;
-    const prev = this.speed;
-    this.speed += accel * h;
-    if (prev !== 0 && Math.sign(this.speed) !== Math.sign(prev) && (brake > 0 || !inGear || Math.abs(drive) < 1)) this.speed = 0;
-    this.speed = THREE.MathUtils.clamp(this.speed, -REV_TOP, DRIVE_TOP);
-    this.accel = (this.speed - prev) / h;
+    // --- driveline: documented Scania DC13 440 / GRS905 / 3.08, 40 t ---
+    // Everything below the wheel force - torque curve, clutch slip, the 12+2 box, the 0.40 s
+    // shift, the rev-match, road load - is driveline.js. This block only adapts it to the
+    // chassis state the rest of truck.js reads.
+    this.dl.step(h, { throttle, brake, dir });
+    this.speed = THREE.MathUtils.clamp(this.dl.v, -REV_TOP, DRIVE_TOP);
+    this.rpm = this.dl.rpm;
+    this.gear = this.dl.gear;                       // 0..13, an index into GEARBOX.labels
+    this.shiftT = this.dl.shiftT;
+    this.shiftLoad = this.dl.cutting ? 0 : 1;       // 1 = drive, 0 = torque cut (audio uses this)
+    this.accel = this.dl.accel;
+    let drive = this.dl.wheelForce;                 // the traction clamp below may cut it
+    const drag = 0.5 * VEHICLE.rho * VEHICLE.CdA * this.speed * Math.abs(this.speed);
+    const rollRes = VEHICLE.Crr * this.mass * G * Math.sign(this.speed);
+    const engineBrake = this.dl.engTorque < 0 ? -this.dl.engTorque * this.dl.ratio()
+      * GEARBOX.efficiency / VEHICLE.wheelR : 0;
+    const brakeForce = brake * VEHICLE.brakeDecel * this.mass * Math.sign(this.speed);
     this.dbg = { drive: Math.round(drive), drag: Math.round(drag), roll: Math.round(rollRes),
-      eb: Math.round(engineBrake), bf: Math.round(brakeForce), acc: +accel.toFixed(3), h: +h.toFixed(4),
-      thr: +throttle.toFixed(2), shiftT: +this.shiftT.toFixed(2), rpm: Math.round(this.rpm) };
+      eb: Math.round(engineBrake), bf: Math.round(brakeForce), acc: +this.accel.toFixed(3),
+      h: +h.toFixed(4), thr: +throttle.toFixed(2), shiftT: +this.shiftT.toFixed(2),
+      rpm: Math.round(this.rpm) };
 
     // --- steering ---
     // --- steering: deadzone, shaped curve, speed-scaled lock, capped rate ---

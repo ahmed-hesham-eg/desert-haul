@@ -31,7 +31,9 @@
   function tickRpm() {
     const s = stats();
     if (s && s.dbg && typeof s.dbg.rpm === 'number' && rpmEl) {
-      const r = Math.round(s.dbg.rpm / 10) * 10;
+      // the face is a 0-25 dial, so the number under it is rpm/100, not raw rpm:
+      // 600 rpm prints 6, 1540 prints 15. The raw value contradicted the face.
+      const r = Math.round(s.dbg.rpm / 100);
       if (r !== shownRpm) { shownRpm = r; rpmEl.textContent = r; }
     }
     setTimeout(tickRpm, 90);

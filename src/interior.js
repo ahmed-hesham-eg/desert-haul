@@ -491,3 +491,125 @@ export function buildDetails(model, trailerPivot) {
   }
   return group;
 }
+
+// --- instrument cluster face, redrawn to the reference cockpit's treatment ---------
+// Measured off his 1600x720 cockpit frame: each dial 63 px across, ticks 4.0 percent of
+// that width thick and 11 percent long, numeral caps 18 percent of the width tall, face
+// near black behind a thin light bezel. The GLB's own sheet draws the same two dials at
+// 408 px across in a 1280x512 texture, so those ratios are 16 px thick, 45 px long and
+// 73 px caps here. Same dial centres (270.5 and 1008.5, y 265.5, r 204) as the original
+// sheet, so the GLB's own needle pivots still land dead centre.
+export function gaugeFaceTexture() {
+  const W = 1280, H = 512;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const c = cv.getContext('2d');
+  const TICK_T = 13, TICK_L = 32, NUM = 54;   // 4.0 percent ticks, 10 percent long, 13.2 percent caps
+
+  const dial = (cx, cy, R, o) => {
+    c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2);
+    c.fillStyle = '#cfd6de'; c.fill();
+    c.beginPath(); c.arc(cx, cy, R * 0.968, 0, Math.PI * 2);
+    c.fillStyle = '#05070a'; c.fill();
+    const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
+    if (o.redFrom != null) {
+      c.beginPath();
+      c.arc(cx, cy, R * 0.88, a0 + (o.redFrom / o.max) * (a1 - a0), a1);
+      c.lineWidth = TICK_T * 1.15; c.strokeStyle = '#c0261a'; c.stroke();
+    }
+    for (let v = 0; v <= o.max; v += o.step) {
+      const a = a0 + (v / o.max) * (a1 - a0);
+      const major = (v % o.major) === 0;
+      const ro = R * 0.955, ri = ro - (major ? TICK_L : TICK_L * 0.60);
+      c.beginPath();
+      c.moveTo(cx + Math.cos(a) * ri, cy + Math.sin(a) * ri);
+      c.lineTo(cx + Math.cos(a) * ro, cy + Math.sin(a) * ro);
+      c.lineWidth = major ? TICK_T : TICK_T * 0.55;
+      c.strokeStyle = major ? '#f4f7fa' : '#c9d2dc';
+      c.lineCap = 'butt';
+      c.stroke();
+    }
+    c.fillStyle = '#f4f7fa';
+    c.font = '700 ' + NUM + 'px ui-sans-serif, system-ui, sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (let v = o.labelFrom; v <= o.max; v += o.labelEvery) {
+      const a = a0 + (v / o.max) * (a1 - a0);
+      c.fillText(String(v), cx + Math.cos(a) * R * 0.70, cy + Math.sin(a) * R * 0.70);
+    }
+    // legend inside the numeral ring, above the hub: the ring starts at 0.50R, so 0.26R
+    // sits clear of every numeral, and it is small enough that the needle's inner arm
+    // passes over it only when the needle is near vertical
+    c.fillStyle = '#aebac6';
+    c.font = '600 17px ui-sans-serif, system-ui, sans-serif';
+    c.fillText(o.label, cx, cy + R * 0.24);
+  };
+
+  dial(270.5, 265.5, 204, { max: 120, step: 10, major: 20, labelFrom: 20, labelEvery: 20, label: 'km/h' });
+  dial(1008.5, 265.5, 204, { max: 25, step: 1, major: 5, labelFrom: 5, labelEvery: 5, label: 'rpm x100', redFrom: 19 });
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.flipY = false;          // glTF sheets are not flipped; a CanvasTexture defaults to flipped
+  return tex;
+}
+
+// --- live centre display between the two dials ------------------------------------
+// His cluster carries a display in the gap: a status band at the top, a round readout in
+// the middle and a panel below. This is the live one: gear and range on the band, road
+// speed in the badge, engine speed on the panel, all read from the truck every frame.
+export function centreDisplay(width, height) {
+  const CW = 240, CH = 340;
+  const cv = document.createElement('canvas');
+  cv.width = CW; cv.height = CH;
+  const c = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(width, height),
+    new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, side: THREE.DoubleSide })
+  );
+  mesh.name = 'centreDisplay';
+  let last = '';
+  const draw = (s) => {
+    const dir = s.dir === 0 ? 'N' : (s.dir < 0 ? 'R' : 'D');
+    const gearTxt = s.label || (dir === 'N' ? 'N' : dir + (s.gear || 1));
+    const kmh = Math.max(0, Math.round(s.kmh || 0));
+    const rpm = Math.max(0, Math.round(s.rpm || 0));
+    const key = gearTxt + '|' + kmh + '|' + Math.round(rpm / 10);
+    if (key === last) return;
+    last = key;
+
+    c.fillStyle = '#05070a'; c.fillRect(0, 0, CW, CH);
+    // top band: gear and range
+    c.fillStyle = '#123a56'; c.fillRect(0, 0, CW, CH * 0.22);
+    c.fillStyle = '#cfeaff';
+    c.font = '700 66px ui-sans-serif, system-ui, sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(gearTxt, CW / 2, CH * 0.115);
+    // round badge: road speed
+    const bx = CW / 2, by = CH * 0.50, br = CW * 0.40;
+    c.beginPath(); c.arc(bx, by, br, 0, Math.PI * 2);
+    c.fillStyle = '#0b1622'; c.fill();
+    c.lineWidth = 5; c.strokeStyle = '#2c6d96'; c.stroke();
+    c.fillStyle = '#ffffff';
+    c.font = '700 92px ui-sans-serif, system-ui, sans-serif';
+    c.fillText(String(kmh), bx, by - 8);
+    c.fillStyle = '#8fb6cf';
+    c.font = '600 26px ui-sans-serif, system-ui, sans-serif';
+    c.fillText('km/h', bx, by + 44);
+    // lower panel: engine speed and its bar
+    const py = CH * 0.80;
+    c.fillStyle = '#0b1622'; c.fillRect(10, py, CW - 20, CH * 0.15);
+    c.fillStyle = '#d8e6f2';
+    c.font = '600 30px ui-monospace, monospace';
+    c.fillText(String(rpm), CW / 2, py + CH * 0.048);
+    const frac = Math.max(0, Math.min(1, rpm / 2500));
+    c.fillStyle = '#20323f'; c.fillRect(18, py + CH * 0.098, CW - 36, 10);
+    c.fillStyle = frac > 0.76 ? '#e0482f' : '#3fd08a';
+    c.fillRect(18, py + CH * 0.098, (CW - 36) * frac, 10);
+    tex.needsUpdate = true;
+  };
+  return { mesh, draw };
+}

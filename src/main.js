@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { buildWorld, ROAD_LEN } from './world.js';
+import { GEARBOX } from './driveline.js';
+import { gearLabel } from './truck.js';
 import { Truck } from './truck.js';
 import { createInput, createAudio } from './controls.js';
 import { BUILD_STAMP } from './version.js';
@@ -128,7 +130,7 @@ function updateCamera(dt) {
     truck.eye.getWorldPosition(tmpA);
     truck.eyeTarget.getWorldPosition(tmpB);
     camera.position.copy(tmpA);
-    truck.cabPivot.getWorldQuaternion(tmpQ);
+    (truck.eyeRig || truck.cabPivot).getWorldQuaternion(tmpQ);   // the damped eye, not the cab
     camera.up.set(0, 1, 0).applyQuaternion(tmpQ);
     camera.lookAt(tmpB);
     if (truck.scaniaBody) truck.scaniaBody.visible = false;
@@ -230,6 +232,9 @@ document.querySelectorAll('#gearsel button').forEach((b) => {
   });
 });
 let hudT = 0;
+// the D button doubles as the live gear readout: D3, D12, and C1/C2 only in a crawler
+const gearDBtn = document.querySelector('#gearsel button[data-dir="1"]');
+hud.gearD = gearDBtn;
 
 // ---- frame pacing instrumentation -------------------------------------------
 // p50/p95/p99 and the share of frames over 33 ms (below 30 fps). The counter on
@@ -264,10 +269,15 @@ function frame(now) {
     input.update(dtRaw, truck.speed);
     if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
     // fixed timestep: a slow frame slows the picture, never the simulation
-    simAcc = Math.min(0.30, simAcc + dtRaw);
-    let n = 0;
-    while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); simAcc -= FIXED_DT; n++; }
-    if (n >= 15) simAcc = 0;
+    // __MANUAL exists only so a capture harness can own the clock: it skips the loop's own
+    // stepping and lets window.__step(n) advance the same truck.update with the same input.
+    // It is inert when unset, so the build he runs is this build.
+    if (!window.__MANUAL) {
+      simAcc = Math.min(0.30, simAcc + dtRaw);
+      let n = 0;
+      while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); simAcc -= FIXED_DT; n++; }
+      if (n >= 15) simAcc = 0;
+    }
     audio.update(truck.rpm, input.throttle * truck.shiftLoad, truck.speed);
     world.update(truck.pos, camera.position);
   } else if (truck) {
@@ -294,7 +304,7 @@ function frame(now) {
       dbgT = 0;
       const hinge = (truck.hinge || 0) * 57.3;
       console.log('[dbg] spd ' + (truck.speed * 3.6).toFixed(1) + ' km/h | rpm ' + Math.round(truck.rpm) +
-        ' | gear ' + (input.dir === 0 ? 'N' : (input.dir < 0 ? 'R' + truck.gear : 'D' + truck.gear)) +
+        ' | gear ' + gearLabel(truck.gear, input.dir) +
         ' | steer in ' + (input.steer || 0).toFixed(3) + ' | wheel ' + (truck.steer * 57.3).toFixed(1) + ' deg of ' +
         ((truck.steerLock || 0) * 57.3).toFixed(1) + ' | yaw ' + (truck.yaw * 57.3).toFixed(1) + ' deg | hinge ' + hinge.toFixed(1) + ' deg');
     }
@@ -304,9 +314,10 @@ function frame(now) {
     hudT = 0;
     const kmh = Math.abs(truck.speed) * 3.6;
     hud.spd.textContent = Math.round(kmh);
-    hud.rpmval.textContent = Math.round(truck.rpm);
-    hud.needleSpd.style.transform = 'rotate(' + (225 + (kmh / 120) * 270) + 'deg)';
-    hud.needleRpm.style.transform = 'rotate(' + (225 + (Math.min(truck.rpm, 2100) / 2100) * 270) + 'deg)';
+    hud.rpmval.textContent = Math.round(truck.rpm / 100);   // the face reads 0-25, not 0-2500
+    hud.needleSpd.style.transform = 'rotate(' + (140.7 + (kmh / 120) * 221.6) + 'deg)';
+    hud.needleRpm.style.transform = 'rotate(' + (138.7 + (Math.min(truck.rpm, 2500) / 2500) * 225) + 'deg)';
+    if (hud.gearD) hud.gearD.textContent = gearLabel(truck.gear, input.dir);
     const d = Math.min(ROAD_LEN, Math.round(truck.distance));
     hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
     hud.lbl.textContent = d + ' / ' + ROAD_LEN + ' M';
@@ -350,6 +361,8 @@ try { navigator.serviceWorker?.getRegistration().then((r) => r && r.update()); }
 renderer.setAnimationLoop(frame);
 window.__scene = scene; window.__camera = camera; window.__THREE = THREE; window.__renderer = renderer;
 setTimeout(() => { window.__truck = truck; }, 300);
+// capture harness hook: n fixed steps of the same update the loop runs, on the same input
+window.__step = (n) => { if (truck) for (let i = 0; i < (n || 1); i++) truck.update(FIXED_DT, input); };
 
 window.__setCam = (px, py, pz, lx, ly, lz) => {
   window.__FREEZE = true;
@@ -433,7 +446,10 @@ function applyCabVisibility() {
   const inside = camMode === 'cockpit';
   const full = !!(truck.cab && truck.cab.full);
   if (truck.cab) truck.cab.group.visible = full ? true : inside;
-  for (const n of truck.cabBody || []) n.visible = full ? false : !inside;
+  // The old semi's bodywork used to be switched on here in every non-cockpit view, which
+  // resurrected the blue tractor on top of the Scania the moment the camera changed. It is
+  // now removed from the scene graph at load, so there is nothing to switch on. The only
+  // body visibility decision left is the Scania's, and that lives in updateCamera().
 }
 document.querySelectorAll('#panel [data-cam]').forEach((b) => {
   b.addEventListener('click', () => setCam(b.dataset.cam));
