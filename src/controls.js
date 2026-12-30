@@ -262,7 +262,9 @@ export function createAudio(opts) {
   let started = false, muted = false;
   const layers = {}; const missingAudio = [];   // brake/air layer, filled by start()
   let lastBrake = 0;                              // rising-edge detector for the air release
-  let duckUntil = 0;                              // the air release ducks the engine for 350 ms
+  let duckStart = -1;                             // the air release ducks the engine, linear, over 350 ms
+  const VMAX = 40;                                // m/s, the truck's top speed: C = v / VMAX
+  let lastMix = null;                             // what the last frame asked the engine gain to be
   let airRelease = null;                          // decoded one-shot, loaded in start()
   const timers = { leakOn: false, leakNext: 0, compOn: true, compNext: 0 };
 
@@ -307,7 +309,7 @@ export function createAudio(opts) {
       ['squeal', './assets/brake-squeal-loop.ogg', 0.90],
       ['airLeak', './assets/air-leak.ogg', 0.30],
       ['compressor', './assets/air-compressor.ogg', 0.30],
-      ['windHiss', './assets/wind-hiss-loop.ogg', 0.35],
+      ['windHiss', './assets/wind-hiss-loop.ogg', 0.216],
     ];
     await Promise.all(LAYERS.map(async ([key, url, gain]) => {
       try {
@@ -395,8 +397,15 @@ export function createAudio(opts) {
     engine.playbackRate.setTargetAtTime(0.95 + r * 1.25, t, 0.10);
     // the duck is a multiplier here, not a scheduled ramp: update() rewrites this gain every
     // frame, so anything scheduled on it would be cancelled on the next frame
-    const duck = (t < duckUntil) ? 0.708 : 1;            // -3 dB
-    engineGain.gain.setTargetAtTime((0.27 + r * 0.20 + load * 0.13) * duck, t, (t < duckUntil) ? 0.05 : 0.12);
+    // linear envelope, not an exponential approach: -3 dB reached exactly 350 ms after the
+    // release fires, then straight back over 150 ms to the value it had before
+    let duck = 1;
+    const dt0 = t - duckStart;
+    if (duckStart >= 0 && dt0 >= 0 && dt0 < 0.35) duck = 1 - 0.292 * (dt0 / 0.35);
+    else if (duckStart >= 0 && dt0 >= 0.35 && dt0 < 0.50) duck = 0.708 + 0.292 * ((dt0 - 0.35) / 0.15);
+    const baseGain = 0.27 + r * 0.20 + load * 0.13;
+    lastMix = { r: +r.toFixed(3), load: +load.toFixed(3), duck: +duck.toFixed(3), base: +baseGain.toFixed(4), target: +(baseGain * duck).toFixed(4) };
+    engineGain.gain.setTargetAtTime(baseGain * duck, t, 0.012);
     if (bodyF) bodyF.frequency.setTargetAtTime(560 + r * 1500, t, 0.15);
     if (pull) {
       pull.s.playbackRate.setTargetAtTime(0.85 + r * 1.25, t, 0.10);
@@ -424,9 +433,11 @@ export function createAudio(opts) {
     if (L.brakeLight) L.brakeLight.g.gain.setTargetAtTime((b > 0.05 && moving) ? L.brakeLight.base : 0, t, 0.06);
     if (L.brakeHard) L.brakeHard.g.gain.setTargetAtTime((b > 0.6 && moving) ? L.brakeHard.base : 0, t, 0.06);
     if (L.squeal) {
-      const on = b > 0.85 && moving;
+      // C is the normalised speed, v / vmax, with vmax the truck's own 40 m/s top
+      const C = Math.min(1, Math.abs(speed) / VMAX);
+      const on = b > 0.85 && C > 0.25;
       L.squeal.g.gain.setTargetAtTime(on ? L.squeal.base : 0, t, on ? 0.083 : 0.117);  // 250 ms in, 350 ms out
-      L.squeal.s.playbackRate.setTargetAtTime(0.85 + Math.min(1, Math.abs(speed) / 25) * 0.15, t, 0.2);
+      L.squeal.s.playbackRate.setTargetAtTime(0.85 + C * 0.15, t, 0.2);
     }
     if (L.windHiss) L.windHiss.g.gain.setTargetAtTime(L.windHiss.base, t, 0.5);
     // the two timed layers: the leak is intermittent, the compressor cycles
@@ -454,7 +465,7 @@ export function createAudio(opts) {
     s.start(t);
     // duck the engine under the release for 350 ms, then hand it straight back.
     // It is a multiplier read by update(), so the engine's own per-frame gain cannot cancel it.
-    duckUntil = t + 0.35;
+    duckStart = t;
   }
 
   // debug read-out for the capture harness and the tests: the live gain of every layer
@@ -462,7 +473,8 @@ export function createAudio(opts) {
     engine: engineGain ? +engineGain.gain.value.toFixed(4) : null,
     layers: Object.fromEntries(Object.entries(layers).map(([k, v]) => [k, +v.g.gain.value.toFixed(4)])),
     missing: missingAudio.slice(),
-    duck: !!(ctx && ctx.currentTime < duckUntil),
+    mix: lastMix,
+    duck: !!(ctx && duckStart >= 0 && ctx.currentTime >= duckStart && ctx.currentTime < duckStart + 0.35),
     hasRelease: !!airRelease,
   });
 

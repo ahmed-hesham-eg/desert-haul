@@ -18,12 +18,15 @@ const srv = http.createServer((req, res) => { let u = decodeURIComponent(req.url
   await p.evaluate(() => { window.__MANUAL = true; window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' })); });
   await sleep(600);
   await p.evaluate(() => window.__step(300));   // 5 s of sim, throttle on
+  // freeze the sim so the engine base gain cannot move: the only thing that can change
+  // the engine gain from here is the duck itself
+  await p.evaluate(() => { window.__MANUAL = true; });
   const s1 = await p.evaluate(() => ({ kmh: +(window.__truck.speed * 3.6).toFixed(1), brk: window.__STATS.brk, thr: window.__STATS.thr, dbg: window.__audioDbg() }));
   // throttle stays held so load does not change: the only thing that moves the engine gain is the duck
   const pre = await p.evaluate(() => window.__audioDbg().engine);
   await p.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' })));
   const trace = [];
-  for (let i = 0; i < 22; i++) { const d = await p.evaluate(() => { const a = window.__audioDbg(); return { e: a.engine, duck: a.duck, l: a.layers.brakeLight, brk: +window.__STATS.brk.toFixed(2) }; }); trace.push(d); await sleep(30); }
+  for (let i = 0; i < 26; i++) { const d = await p.evaluate(() => { const a = window.__audioDbg(); return { e: a.engine, duck: a.duck, mix: a.mix, brk: +window.__STATS.brk.toFixed(2) }; }); trace.push(d); await sleep(30); }
   await p.evaluate(() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowDown' })));
   await sleep(700);
   const post = await p.evaluate(() => window.__audioDbg().engine);
