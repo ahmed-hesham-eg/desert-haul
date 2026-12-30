@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v26';   // v26: touch targets for the gears and the coupling button, and the sensitivity value on its row
+const CACHE = 'desert-haul-v27';   // v27: engine profiles - 620 fitted, stock one press away
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

@@ -456,6 +456,10 @@ function frame(now) {
     hud.needleSpd.style.transform = 'rotate(' + (140.7 + (kmh / 120) * 221.6) + 'deg)';
     hud.needleRpm.style.transform = 'rotate(' + (138.7 + (Math.min(truck.rpm, 2500) / 2500) * 225) + 'deg)';
     if (hud.gearD) hud.gearD.textContent = gearLabel(truck.gear, input.dir);
+    // the strip polls the lever button every 120 ms, so a gear change could show D5 on the
+    // lever and D3 in the strip for one tick. Write both here, in the same frame.
+    const stripGear = document.getElementById('dhStripGear');
+    if (stripGear && hud.gearD) stripGear.textContent = hud.gearD.textContent;
     hitchLabel();
     const d = Math.min(ROAD_LEN, Math.round(truck.distance));
     hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
@@ -710,6 +714,16 @@ try {
   const sl = $('ctrlSens');
   if (sl) {
     sl.value = String(Math.round(((input.ctrl && input.ctrl.sens) || 1) * 100));
+    // the engine part: 'heavy' is fitted, 'stock' is the truck every accepted number was
+    // measured on, and it has to be one press away or "he can go back" is not true
+    document.querySelectorAll('#engseg button').forEach((b) => {
+      b.addEventListener('click', () => {
+        if (!truck) return;
+        if (truck.setEngine(b.dataset.eng)) {
+          document.querySelectorAll('#engseg button').forEach((o) => o.classList.toggle('on', o === b));
+        }
+      });
+    });
     const sensVal = document.getElementById('ctrlSensVal');
     const showSens = () => { if (sensVal) sensVal.textContent = (Number(sl.value) / 100).toFixed(2); };
     showSens();
