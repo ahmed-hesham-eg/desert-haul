@@ -17,7 +17,15 @@ const TAG = process.argv[2] || 'cur';
   await p.click('#go'); await sleep(1000);
   for (let i = 0; i < 10; i++) { const m = await p.evaluate(() => (window.__STATS||{}).camMode); if (m === 'cockpit') break; await p.evaluate(() => document.getElementById('dhCam').click()); await sleep(1100); }
   const shots = [];
-  const snap = async (label) => { const s = await p.evaluate(() => { const t = window.__truck; return { kmh: +(t.speed*3.6).toFixed(1), rpm: Math.round(t.rpm), gear: t.gear, eye: t.eyeRig ? +t.eyeRig.position.y.toFixed(4) : null }; });
+  const snap = async (label) => { const s = await p.evaluate(() => { const t = window.__truck, THREE = window.__THREE, cam = window.__camera;
+      const proj = (obj) => { if (!obj || !obj.isObject3D) return null; const bb = new THREE.Box3().setFromObject(obj); if (bb.isEmpty()) return null;
+        const c = bb.getCenter(new THREE.Vector3()).project(cam);
+        return { x: +((c.x * 0.5 + 0.5)).toFixed(4), y: +((-c.y * 0.5 + 0.5)).toFixed(4) }; };
+      let wheel = null; window.__scene.traverse(o => { if (!wheel && /steering.?wheel/i.test(o.name || '') && o.isObject3D) wheel = o; });
+      let disp = null; window.__scene.traverse(o => { if (!disp && o.name === 'centreDisplay') disp = o; });
+      return { kmh: +(t.speed*3.6).toFixed(1), rpm: Math.round(t.rpm), gear: t.gear,
+        eye: t.eyeRig ? { x: +t.eyeRig.position.x.toFixed(3), y: +t.eyeRig.position.y.toFixed(3), z: +t.eyeRig.position.z.toFixed(3) } : null,
+        wheelCentre: proj(wheel), displayCentre: proj(disp), camX: +cam.position.x.toFixed(3) }; });
     const f = '/tmp/photo/dash-' + TAG + '-' + label + '.png'; await p.screenshot({ path: f }); shots.push({ label, file: f, ...s }); };
   await snap('rest');
   await p.evaluate(() => { window.__MANUAL = true; window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' })); });

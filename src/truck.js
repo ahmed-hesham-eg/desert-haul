@@ -765,7 +765,7 @@ export class Truck {
     // against a 42.2 spec, and width goes inversely with distance, so 0.969*38.6/42.2.
     // Moved along the view axis (9 deg down), so the hub's angle off the axis is unchanged.
     const EY = 2.531, EZ = 6.045, TILT = 11.4;
-    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.486, y: EY, z: EZ, tx: 0.486, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
+    const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.568, y: EY, z: EZ, tx: 0.568, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
     // A rigid eye means the whole dash swings up the frame on every throttle input - 12 percent
     // of frame height at 20 km/h - which reads as an unstable camera, not as a truck. The cab
