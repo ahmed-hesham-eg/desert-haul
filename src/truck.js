@@ -427,6 +427,9 @@ export class Truck {
         tm.position.z = (-50.06 / 12.91 + HITCH_BACK) * 12.91;   // keep the body where it was
         model.add(wrap);
         this.trailerWrap = wrap;
+        // the pose the trailer has when it is on the fifth wheel, kept so a couple can snap
+        // back to it: the parked-pose compensation overwrites position, quaternion and scale
+        this.trailerWrapRest = { p: wrap.position.clone(), q: wrap.quaternion.clone(), s: wrap.scale.clone() };
         this.sourcedTrailer = tm;
         const bb = new THREE.Box3().setFromObject(tm);
         console.log('SOURCED trailer box ' + JSON.stringify({ z: [ +bb.min.z.toFixed(2), +bb.max.z.toFixed(2) ], y: [ +bb.min.y.toFixed(2), +bb.max.y.toFixed(2) ] }));
@@ -972,6 +975,15 @@ export class Truck {
       this.mass = MASS_LOADED;
       this.trailerYaw = this.yaw;      // pick it up square
       this.trailerYawRate = 0;
+      // Snap the trailer onto the fifth wheel. Squaring the heading was only half of it: the
+      // parked-pose compensation had moved the drawn trailer to wherever it was dropped, so a
+      // couple from 9 m out left it drawn 9 m behind the kingpin, offset to one side.
+      const node = this.trailerWrap || this.trailerPivot;
+      if (node) {
+        const rest = (node === this.trailerWrap) ? this.trailerWrapRest : null;
+        if (rest) { node.position.copy(rest.p); node.quaternion.copy(rest.q); node.scale.copy(rest.s); }
+        else { node.position.set(0, 0, -HITCH_BACK); node.quaternion.set(0, 0, 0, 1); }
+      }
     }
     this.dl.mass = this.mass;
     // The start gear follows the load. Re-picking mid-drive would jump the box to a launch
