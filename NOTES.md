@@ -204,3 +204,19 @@ The daylight curve is anchored on DUSK, not noon: `window.__world.sunElevation` 
 and every interior material's envMapIntensity. Dusk is the anchor because it is the only
 condition the reference frames show. The first version of this curve was anchored at noon and
 fed dusk 0.10 - three times too dark at the one moment that can be checked.
+
+## A seam that cannot exist beats a workaround that hides one (31 Dec)
+The sky is an equirectangular canvas, so u = 0 and u = 1 are the same meridian and anything
+painted across the edge is cut. v49 showed a vertical seam at due east: a lighter band about
+50 px wide from the top of the frame to the horizon. v50 hid it by drawing every painted blob
+three times, at x-W, x and x+W, and that was the right fix for painted blobs.
+
+The world lane then replaced the painted blobs with a value-noise cloud field, and the seam
+stopped being possible rather than being hidden: `vnoise` wraps its lattice with
+`wrap(i) = ((i % cells) + cells) % cells`, so the noise is periodic in x by construction and
+the two edges of the canvas carry the same value. There is nothing to draw three times.
+
+Keep this distinction when a world.js comes in from that lane: the three-draw workaround is
+gone and must NOT be re-applied, because re-adding it would draw the noise field three times
+and change the sky. The rule that still holds is the one that caused the bug: check the wrap
+of anything painted into an equirect canvas, and prefer a construction that cannot seam.
