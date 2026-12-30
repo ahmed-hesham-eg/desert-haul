@@ -1015,25 +1015,36 @@ export async function buildWorld(scene, renderer, onProgress) {
     group.add(rails, gposts);
 
     // ---- brake zone marker ------------------------------------------------
-    // The last 600 m is the braking zone: paint the entry line across the track so the
-    // driver can see where the stop begins, instead of finding out by arriving.
-    const bz = centre.reduce((best, p) => (Math.abs(p.dist - 7400) < Math.abs(best.dist - 7400) ? p : best), centre[0]);
-    const bandGeo = new THREE.PlaneGeometry(ROAD_W, 1.2);
-    const bandMat = new THREE.MeshBasicMaterial({ color: 0xe8dcc0, transparent: true, opacity: 0.85 });
-    const band = new THREE.Mesh(bandGeo, bandMat);
-    band.rotation.x = -Math.PI / 2;
-    band.rotation.z = -Math.atan2(bz.ux, bz.uz);
-    band.position.set(bz.x, 0.035, bz.z);
-    group.add(band);
-    for (let k = 0; k < 3; k++) {
-      const p2 = centre.reduce((best, p) => (Math.abs(p.dist - (7400 + 12 + k * 14)) < Math.abs(best.dist - (7400 + 12 + k * 14)) ? p : best), centre[0]);
-      const c = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_W * 0.55, 0.7),
-        new THREE.MeshBasicMaterial({ color: 0xd8c9a6, transparent: true, opacity: 0.6 }));
-      c.rotation.x = -Math.PI / 2;
-      c.rotation.z = -Math.atan2(p2.ux, p2.uz);
-      c.position.set(p2.x, 0.035, p2.z);
-      group.add(c);
-    }
+    // Built as explicit quads from the centre line, not as a rotated PlaneGeometry: the plane
+    // needed rotation.x = -90 and rotation.z = heading, and three.js composes those in Euler
+    // order, which put the band edge-on and made it invisible in three chase frames. A quad
+    // with its four corners computed from the centre line cannot be oriented wrongly.
+    const bandAt = (d, halfLen, width, colour, opacity) => {
+      const p = centre.reduce((best, q) => (Math.abs(q.dist - d) < Math.abs(best.dist - d) ? q : best), centre[0]);
+      const nx = p.uz, nz = -p.ux;                     // left of the centre line
+      const tx = p.ux * halfLen, tz = p.uz * halfLen;  // along it
+      const hw = width / 2;
+      const g = new THREE.BufferGeometry();
+      const v = new Float32Array([
+        p.x + nx * hw, 0, p.z + nz * hw,
+        p.x - nx * hw, 0, p.z - nz * hw,
+        p.x + nx * hw + tx, 0, p.z + nz * hw + tz,
+        p.x - nx * hw + tx, 0, p.z - nz * hw + tz,
+      ]);
+      g.setAttribute('position', new THREE.BufferAttribute(v, 3));
+      g.setIndex([0, 1, 2, 2, 1, 3]);
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+        color: colour, transparent: true, opacity,
+        side: THREE.DoubleSide, depthWrite: false,
+        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+      }));
+      m.position.y = 0.06;                             // above the ribbon's 0.02
+      group.add(m);
+      return m;
+    };
+    bandAt(7400, 0.6, ROAD_W, 0xe8dcc0, 0.9);
+    for (let k = 0; k < 3; k++) bandAt(7414 + k * 14, 0.35, ROAD_W * 0.55, 0xd8c9a6, 0.55 - k * 0.1);
   }
 
   // ---- wooden pole line with wires (near, gives the eye speed) ------------

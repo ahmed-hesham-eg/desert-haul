@@ -51,6 +51,46 @@ async function coldLoad(i) {
   return out;
 }
 
+// a transient stall: the first GLB request is held for N ms, so the deadline fires and the
+// retry goes out; the retry is answered normally. That is the case the retry exists for, and
+// the figure he asked for is the time from the deadline to a usable model.
+async function delay(firstMs) {
+  const ctx = await browser.createBrowserContext();
+  const page = await ctx.newPage();
+  await page.setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1');
+  await page.setViewport({ width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await page.setRequestInterception(true);
+  let seen = 0;
+  page.on('request', (req) => {
+    if (/\.glb(\?|$)/.test(req.url())) {
+      seen++;
+      if (seen === 1) { setTimeout(() => req.continue().catch(() => {}), firstMs); return; }
+      req.continue().catch(() => {});
+      return;
+    }
+    req.continue().catch(() => {});
+  });
+  const t0 = Date.now();
+  await page.goto(`http://127.0.0.1:${port}/index.html`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+  const marks = [];
+  let last = '', deadlineMs = null, readyMs = null, failedMs = null;
+  for (let k = 0; k < 300; k++) {
+    const s = await page.evaluate(() => ({ stage: (window.__BOOT && window.__BOOT.stage) || null,
+      tex: (window.__BOOT && window.__BOOT.tex) || null })).catch(() => null);
+    if (!s) { await sleep(200); continue; }
+    const tag = s.stage + '|' + s.tex;
+    if (tag !== last) { marks.push({ ms: Date.now() - t0, ...s }); last = tag; }
+    if (/retry/.test(s.tex || '') && deadlineMs === null) deadlineMs = Date.now() - t0;
+    if (s.stage === 'ready') { readyMs = Date.now() - t0; break; }
+    if (s.stage === 'failed') { failedMs = Date.now() - t0; break; }
+    await sleep(200);
+  }
+  const out = { firstRequestHeldMs: firstMs, glbRequests: seen, deadlineMs, readyMs, failedMs,
+    retryToUsableMs: deadlineMs && readyMs ? readyMs - deadlineMs : null, marks: marks.slice(0, 12) };
+  await ctx.close();
+  return out;
+}
+
 async function stall() {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
@@ -89,6 +129,7 @@ async function stall() {
 }
 
 if (MODE === 'stall') console.log(JSON.stringify(await stall(), null, 1));
+else if (MODE === 'delay') console.log(JSON.stringify(await delay(Number(process.argv[3] || 22000)), null, 1));
 else {
   const rows = [];
   for (let i = 0; i < N; i++) rows.push(await coldLoad(i));

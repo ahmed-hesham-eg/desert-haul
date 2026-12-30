@@ -194,7 +194,13 @@ export class Truck {
   // measured on the live build, the loading screen sat on "model" for over a minute with
   // nothing behind it. Every model fetch gets a deadline and one retry, like the textures.
   loadGLB(loader, url, onProgress, label) {
-    const DEADLINE_MS = 30000;          // 3.2 MB on a slow phone connection is not instant
+    // ONE 30 s budget for the whole load, shared by both attempts. It used to be 30 s per
+    // attempt, so a stalled model reached the failed state at 61.5 s: measured on a blocked
+    // GLB, 20.45 s boot watchdog / 31.27 s first deadline / 61.48 s failed. A player who has
+    // already waited half a minute gets a state, not another half minute of nothing.
+    const DEADLINE_MS = 26000;          // total, both attempts together, so the failed state lands under 30 s from navigation
+    const FIRST_MS = 18000;             // a normal load measures 8 s, so 18 s is 2.25x headroom
+    const t0 = Date.now();
     // A cold-load test needs the 3.2 MB GLB to come down again, not just the page: a ?cb= on
     // the page busts the HTML, the worker and nothing else, so every "cold" run was a cache
     // hit on the model and the download could not be timed at all. Carry the same value onto
@@ -208,11 +214,12 @@ export class Truck {
       const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
       const attempt = (n) => {
         if (typeof window !== 'undefined' && window.__BOOT) window.__BOOT.tex = label + (n ? ' (retry)' : '');
+        const left = Math.max(4000, DEADLINE_MS - (Date.now() - t0));
         timer = setTimeout(() => {
           if (settled) return;
           if (n === 0) { attempt(1); return; }
           finish(reject, new Error('model timed out: ' + url));
-        }, DEADLINE_MS);
+        }, n === 0 ? Math.min(FIRST_MS, left) : left);
         loader.load(url, (g) => finish(resolve, g), onProgress, (err) => {
           if (n === 0) { attempt(1); return; }
           finish(reject, err || new Error('model failed: ' + url));
