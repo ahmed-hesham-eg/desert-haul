@@ -545,7 +545,8 @@ document.querySelectorAll('#loadMode button').forEach((b) => b.addEventListener(
     if (truck.dl) truck.dl.mass = truck.mass;
     truck.reset();                       // recomputes the traction limit for the new mass
     routeT0 = performance.now(); window.__routeT0 = routeT0; topKmh = 0; routeDone = false; simSeconds = 0;
-    document.body.classList.remove('route-done');
+    if (truck && truck.cab && truck.cab.cluster) truck.cab.cluster.visible = true;
+  document.body.classList.remove('route-done');
     const dn = $('done'); if (dn) dn.classList.remove('on');
   }
   window.__LOAD_MODE = loadMode;
@@ -581,6 +582,9 @@ function finishRoute() {
     el.innerHTML = '<b>' + fmt(km) + ' km</b> driven &middot; <b>' + mm + ':' + (ss < 10 ? '0' + ss : ss) + '</b> on the road<br>' +
       'average <b>' + fmt(avg) + ' km/h</b> &middot; top <b>' + Math.round(topKmh) + ' km/h</b>';
   }
+  // the cockpit cluster is drawn in the 3D scene, so CSS cannot hide it: the panel is
+  // translucent and the dials read straight through it. Hide the group itself.
+  if (truck && truck.cab && truck.cab.cluster) truck.cab.cluster.visible = false;
   document.body.classList.add('route-done');
   const dn = $('done');
   if (dn) dn.classList.add('on');
