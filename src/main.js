@@ -122,6 +122,7 @@ async function boot() {
   truck = new Truck();
   window.__truck = truck;                 // the harness reads this the moment it exists
   if (world && world.barriers) truck.setBarriers(world.barriers);
+  if (world && world.centreQuery) truck.setCentreQuery(world.centreQuery);
   try {
     window.__BOOT.stage = 'model';
     await truck.load(renderer, () => {});

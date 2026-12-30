@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { trackCentreline } from './track.js';
+import { trackCentreline, makeTrackQuery } from './track.js';
 import { ROAD_W, SHOULDER_W } from './road.js';
 
 // ---------------------------------------------------------------------------
@@ -674,6 +674,11 @@ export async function buildWorld(scene, renderer, onProgress) {
   const centre = (typeof window !== 'undefined' && window.__TRACK)
     ? trackCentreline(10)
     : roadCentreline(ROAD_SEGMENTS, 10);
+  // On the straight road the offroad test is |x| > the verge. On the track that is
+  // meaningless: after the first 90 degree corner the truck is driving at x = 120 m and
+  // would be on sand for the rest of the lap. The track therefore hands the truck a
+  // distance-to-centre-line function and the physics asks that instead.
+  const centreQuery = (typeof window !== 'undefined' && window.__TRACK) ? makeTrackQuery(10) : null;
   const roadWidth = ROAD_SEGMENTS[0].width;
   for (const t of [aspD2, aspRough]) t.repeat.set(1, 1);
   aspN.repeat.set(1, 1);
@@ -958,6 +963,77 @@ export async function buildWorld(scene, renderer, onProgress) {
     rails.instanceMatrix.needsUpdate = true;
     gposts.instanceMatrix.needsUpdate = true;
     group.add(rails, gposts);
+  }
+
+  // ---- guardrail on the track's curves ------------------------------------
+  // The straight road's runs are four axis-aligned barriers, which the collision code could
+  // treat as "x constant between two z values". A curved track cannot be expressed that way,
+  // so on ?track=1 the rail is a chain of short segments, each carrying its own outward
+  // normal, and the physics pushes along that normal instead of along x.
+  if (typeof window !== 'undefined' && window.__TRACK) {
+    const railGeo = new THREE.BoxGeometry(0.07, 0.34, 10.4);
+    railGeo.translate(0, 0.68, 0);
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xbcc0c0, roughness: 0.42, metalness: 0.72 });
+    const postGeo = new THREE.BoxGeometry(0.1, 0.85, 0.14);
+    postGeo.translate(0, 0.42, 0);
+    const gpMat = new THREE.MeshStandardMaterial({ color: 0x8f9496, roughness: 0.65, metalness: 0.5 });
+    const STEP = 10;                                   // metres per rail segment
+    const off = ROAD_W / 2 + 1.15;                     // the same offset as the desert road
+    const segs = [];
+    for (let i = 0; i + 1 < centre.length; i++) {
+      const a = centre[i], b = centre[i + 1];
+      if (b.dist - a.dist > STEP * 1.6) continue;      // the gap between elements
+      // left of the centre line is (uz, -ux); the right edge is the mirror of it
+      for (const side of [1, -1]) {
+        const ax = a.x + side * a.uz * off, az = a.z - side * a.ux * off;
+        const bx = b.x + side * b.uz * off, bz = b.z - side * b.ux * off;
+        const ex = bx - ax, ez = bz - az;
+        const L = Math.hypot(ex, ez) || 1;
+        segs.push({ ax, az, bx, bz, nx: side * (ez / L), nz: side * (-ex / L),
+                    mx: (ax + bx) / 2, mz: (az + bz) / 2, side });
+      }
+    }
+    barriers.push(...segs);
+    const total = segs.length;
+    const rails = new THREE.InstancedMesh(railGeo, railMat, total);
+    const gposts = new THREE.InstancedMesh(postGeo, gpMat, total);
+    rails.receiveShadow = true;
+    const m4t = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    const sc1 = new THREE.Vector3(1, 1, 1), vp = new THREE.Vector3();
+    for (let i = 0; i < total; i++) {
+      const g = segs[i];
+      const ang = Math.atan2(g.bx - g.ax, g.bz - g.az);
+      q.setFromAxisAngle(up, ang);
+      vp.set(g.mx, 0, g.mz);
+      m4t.compose(vp, q, sc1);
+      rails.setMatrixAt(i, m4t);
+      m4t.compose(vp, q, sc1);
+      gposts.setMatrixAt(i, m4t);
+    }
+    rails.instanceMatrix.needsUpdate = true;
+    gposts.instanceMatrix.needsUpdate = true;
+    group.add(rails, gposts);
+
+    // ---- brake zone marker ------------------------------------------------
+    // The last 600 m is the braking zone: paint the entry line across the track so the
+    // driver can see where the stop begins, instead of finding out by arriving.
+    const bz = centre.reduce((best, p) => (Math.abs(p.dist - 7400) < Math.abs(best.dist - 7400) ? p : best), centre[0]);
+    const bandGeo = new THREE.PlaneGeometry(ROAD_W, 1.2);
+    const bandMat = new THREE.MeshBasicMaterial({ color: 0xe8dcc0, transparent: true, opacity: 0.85 });
+    const band = new THREE.Mesh(bandGeo, bandMat);
+    band.rotation.x = -Math.PI / 2;
+    band.rotation.z = -Math.atan2(bz.ux, bz.uz);
+    band.position.set(bz.x, 0.035, bz.z);
+    group.add(band);
+    for (let k = 0; k < 3; k++) {
+      const p2 = centre.reduce((best, p) => (Math.abs(p.dist - (7400 + 12 + k * 14)) < Math.abs(best.dist - (7400 + 12 + k * 14)) ? p : best), centre[0]);
+      const c = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_W * 0.55, 0.7),
+        new THREE.MeshBasicMaterial({ color: 0xd8c9a6, transparent: true, opacity: 0.6 }));
+      c.rotation.x = -Math.PI / 2;
+      c.rotation.z = -Math.atan2(p2.ux, p2.uz);
+      c.position.set(p2.x, 0.035, p2.z);
+      group.add(c);
+    }
   }
 
   // ---- wooden pole line with wires (near, gives the eye speed) ------------
@@ -1247,6 +1323,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     sun, sunDir, horizon: HAZE,
     road: { segments: ROAD_SEGMENTS, width: roadWidth, centre },
     barriers,
+    centreQuery,
     update(truckPos, camPos) {
       sunWorld.copy(truckPos).addScaledVector(sunDir, 130);
       sun.position.copy(sunWorld);

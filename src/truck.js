@@ -848,6 +848,9 @@ export class Truck {
   // test is on the position after the step, a truck moving 0.55 m per step at
   // 120 km/h cannot tunnel: a corner past the rail is always pushed back to it.
   setBarriers(list) { this.barriers = Array.isArray(list) ? list : []; }
+  // the track hands over a distance-to-centre-line function; the straight road does not,
+  // because there |x| IS the distance to the centre line
+  setCentreQuery(fn) { this.centreQuery = typeof fn === 'function' ? fn : null; }
 
   reset() {
     this.pos.set(0, 0, 6);
@@ -950,17 +953,40 @@ export class Truck {
       [hx + trx * BODY_HALF_W, hz + trz * BODY_HALF_W],
       [hx - trx * BODY_HALF_W, hz - trz * BODY_HALF_W],
     ];
-    let push = 0, side = 0, hits = 0;
+    // Two shapes of barrier. The desert road's rails are axis-aligned: x constant between two
+    // z values. The track's rails follow a curve, so each one is a short segment with its own
+    // outward normal, and the correction is a vector rather than a push along x.
+    let push = 0, pushX = 0, pushZ = 0, hits = 0, railAng = 0;
     for (const b of list) {
+      const isSeg = b.ax !== undefined;
+      if (isSeg) {
+        // a segment 50 m away cannot be touching an 8-point 13 m rig; skip it before the maths
+        const dxm = b.mx - this.pos.x, dzm = b.mz - this.pos.z;
+        if (dxm * dxm + dzm * dzm > 2500) continue;
+      }
       for (const p of pts) {
-        if (p[1] < b.from || p[1] > b.to) continue;
-        const over = (b.side > 0) ? (p[0] - b.x) : (b.x - p[0]);
-        if (over > push) { push = over; side = b.side; hits++; }
+        let over;
+        if (isSeg) {
+          const ex = b.bx - b.ax, ez = b.bz - b.az;
+          const L2 = ex * ex + ez * ez || 1;
+          const u = ((p[0] - b.ax) * ex + (p[1] - b.az) * ez) / L2;
+          if (u < -0.05 || u > 1.05) continue;
+          over = (p[0] - b.ax) * b.nx + (p[1] - b.az) * b.nz;
+          if (over > push) { push = over; pushX = b.nx * over; pushZ = b.nz * over; railAng = Math.atan2(ex, ez); hits++; }
+        } else {
+          if (p[1] < b.from || p[1] > b.to) continue;
+          over = (b.side > 0) ? (p[0] - b.x) : (b.x - p[0]);
+          if (over > push) { push = over; pushX = b.side * over; pushZ = 0; railAng = 0; hits++; }
+        }
       }
     }
     this.barrierHits = hits;
+    // how deep the worst point was before it was pushed out: telemetry, so a test can say
+    // whether the rail held or the truck went through it
+    this.barrierPenetration = push;
     if (!push) { this.barrierContact = false; return; }
-    this.pos.x -= side * push;
+    this.pos.x -= pushX;
+    this.pos.z -= pushZ;
     // Scrape, not a wall. Two effects, and the old version had only the first of them:
     //  1. sliding friction along the rail bleeds SPEED for as long as contact lasts, and it
     //     grows with the incidence angle - a 5 degree touch is a scrape, a 20 degree hit is
@@ -971,15 +997,16 @@ export class Truck {
     //     multiplying it down each step, so the truck straightens out over about a third of a
     //     second and the driver can still steer out of it. Steering away is never fought,
     //     because this only ever reduces |yaw|.
-    const inc = Math.abs(Math.sin(this.yaw));
+    const rel = this.yaw - railAng;              // 0 = parallel to the rail
+    const inc = Math.abs(Math.sin(rel));
     this.speed *= Math.max(0, 1 - h * (0.10 + 3.0 * inc));
     // ...and the loss has to go back into the driveline, or it never happened: step() reads
     // this.speed straight back out of dl.v at the top of every frame, so a multiplier applied
     // here was overwritten on the next step. That is why the old scrape cost nothing at all -
     // measured, one second of continuous contact changed the speed by 0.0 km/h.
     this.dl.v = this.speed;
-    const align = Math.min(Math.abs(this.yaw), (0.35 + 1.2 * inc) * h);
-    this.yaw -= Math.sign(this.yaw) * align;
+    const align = Math.min(Math.abs(rel), (0.35 + 1.2 * inc) * h);
+    this.yaw -= Math.sign(rel) * align;
     this.trailerYaw -= (this.trailerYaw - this.yaw) * Math.min(1, h * 4);
     this.barrierContact = true;
   }
@@ -1125,7 +1152,9 @@ export class Truck {
 
     this.wheelSpin += (this.speed / WHEEL_R) * h;
     // measured from the road module, not written out by hand: asphalt to 4.2, gravel to 6.2
-    this.offroad = Math.abs(this.pos.x) > OFFROAD_X;
+    this.offroad = this.centreQuery
+      ? this.centreQuery(this.pos.x, this.pos.z).d > OFFROAD_X
+      : Math.abs(this.pos.x) > OFFROAD_X;
   }
 }
 
