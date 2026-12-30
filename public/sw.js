@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v31';   // v31: the hook offers itself by distance and refuses by speed with a reason; a device on an old cache is moved forward automatically
+const CACHE = 'desert-haul-v32';   // v32: the drawn wheels steer at the real Ackermann angle, the box drops out of a gear it cannot pull, wheelspin is real and shown, brakeDecel 5.5
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
