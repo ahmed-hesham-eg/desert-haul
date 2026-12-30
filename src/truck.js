@@ -20,6 +20,19 @@ const WHEEL_R = 0.52;
 // it was a fudge that made the turn radius come out near the right size. With the real
 // wheelbase in place the lock angle is what sets the radius, so the lock is the real one too.
 const WHEELBASE = 3.70;
+// The R440's steering geometry, from the road tests: 4.9 turns lock to lock, 23.5:1
+// overall, 43.37 deg inner and 31.75 deg outer at full lock, 14.80 m turning circle.
+// Those four are one shape, not four numbers: a 3.70 m wheelbase with a 2.06 m track
+// gives the 43.37/31.75 split at a 4.945 m rear-axle radius, and that radius puts the
+// outer front corner on 7.40 m once the body's front overhang is added, which is the
+// 14.80 m the sheet quotes. The bicycle angle the physics uses at full lock is the
+// atan of that radius, 36.81 deg - NOT the 26.57 the old code used, which was the
+// 7.40 m read as if it were the rear-axle radius rather than the outer corner.
+const TRACK_W = 2.06;                 // m, front axle track [R440 LA4x2, 2,061 mm]
+const TURN_R_REAR = 4.945;            // m, rear-axle radius at full lock
+const STEER_CURVE_LINEAR = 0.25;      // THE input-feel parameter: share of the input
+                                      // that is linear, the rest cubic. Softening the
+                                      // steering is this one number and nothing else.
 const TRAILER_LEN = 7.4;
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
 const PUSH_GAIN = 0;                 // rad/s of yaw the trailer can pull back at full hinge
@@ -62,6 +75,7 @@ const BODY_HALF_W = 1.28;      // 2.56 m across, mirrors excluded
 const TRACTOR_FRONT = 2.55;    // metres ahead of the reference point
 const TRACTOR_REAR = 3.30;
 const TRAILER_LEN_B = 7.35;    // hinge to trailer tail
+const _v3 = new THREE.Vector3();
 const _invM = new THREE.Matrix4();
 const _localM = new THREE.Matrix4();
 const HITCH_BACK = 2.20;       // reference point to the fifth wheel
@@ -1042,13 +1056,25 @@ export class Truck {
           kmh, rpm: this.rpm });
       }
     }
+    // Ackermann: the two front wheels do not turn the same amount. From the bicycle angle
+    // the physics uses, recover the rear-axle radius and give each wheel its own angle, so
+    // at full lock the inside wheel reads 43.4 deg and the outside 31.8 - the sheet's split,
+    // which falls out of the wheelbase and the track rather than being typed in.
+    const ack = this.ackermann();
+    const rvx = Math.cos(this.yaw), rvz = -Math.sin(this.yaw);   // the truck's right, in world
+    const sideOf = (node) => {
+      node.getWorldPosition(_v3);
+      return ((_v3.x - this.pos.x) * rvx + (_v3.z - this.pos.z) * rvz) >= 0 ? 1 : -1;
+    };
     for (const w of this.wheels) {
-      if (w.steer) w.node.rotation.y = -this.steer;
+      if (w.steer) w.node.rotation.y = -(sideOf(w.node) > 0 ? ack.right : ack.left);
       w.mesh.rotation.x = -this.wheelSpin;
     }
     if (this.scaniaWheels) {
       for (const w of this.scaniaWheels) {
-        if (w.steer) w.pivot.rotation.y = -this.steer * 0.62;
+        // the visible Scania wheels keep their existing 0.62 visual factor; the physics and
+        // the semi.glb wheels carry the true angle
+        if (w.steer) w.pivot.rotation.y = -(sideOf(w.pivot) > 0 ? ack.right : ack.left) * 0.62;
         w.pivot.rotation.x = -this.wheelSpin * (WHEEL_R / w.r);
       }
     }
@@ -1067,6 +1093,20 @@ export class Truck {
       const v = Math.min(1, this.rpm / 2500);
       this.needleTacho.rotation.z = cal.tBase - v * cal.tSpan;
     }
+  }
+
+  // inner and outer front-wheel angles for the current bicycle angle
+  ackermann() {
+    const a = Math.abs(this.steer);
+    if (a < 1e-4) return { left: 0, right: 0 };
+    const R = WHEELBASE / Math.tan(a);                 // rear-axle radius, m
+    const inner = Math.atan(WHEELBASE / Math.max(0.6, R - TRACK_W / 2));
+    const outer = Math.atan(WHEELBASE / (R + TRACK_W / 2));
+    // positive steer decreases yaw, which swings the heading toward -x, and +x is the
+    // truck's right: so positive steer is a LEFT turn, and the left wheel is the inner one
+    const left = this.steer > 0 ? inner : outer;
+    const right = this.steer > 0 ? outer : inner;
+    return { left, right };
   }
 
   collideBarriers(h) {
@@ -1194,7 +1234,7 @@ export class Truck {
     // speed to 6 deg at 94 km/h. The exponent was 0.6, which collapsed the lock straight away
     // (78% of it gone by 10 km/h); 1.6 holds the real lock at walking pace, where the 7.40 m
     // actually lives, and only tapers once the truck is moving.
-    const LOCK_PARK = Math.atan(WHEELBASE / 7.40);      // 0.4637 rad = 26.57 deg
+    const LOCK_PARK = Math.atan(WHEELBASE / TURN_R_REAR);   // 0.6425 rad = 36.81 deg
     const lockMax = THREE.MathUtils.lerp(LOCK_PARK, 0.105, Math.pow(spN, 1.6));
     // input deadzone 3% of travel, then a gentle-centre curve (45% linear + 55% cubic)
     const DEAD = 0.01;
@@ -1203,7 +1243,7 @@ export class Truck {
     // sensitivity (0.4-1.5) changes how much wheel travel it takes to reach a given
     // road-wheel angle; the maximum lock itself is unchanged
     const sens = (input.ctrlSens === undefined ? 1 : input.ctrlSens);
-    const shaped = Math.min(1, (0.25 * u + 0.75 * u * u * u) * sens);
+    const shaped = Math.min(1, (STEER_CURVE_LINEAR * u + (1 - STEER_CURVE_LINEAR) * u * u * u) * sens);
     const steerTarget = shaped * lockMax;
     // wheel travel is rate limited: 28 deg/s of road wheel at rest, 14 deg/s at speed
     const rate = THREE.MathUtils.lerp(28, 14, spN) * Math.PI / 180;

@@ -43,7 +43,10 @@ export function createInput(root) {
   // full road-wheel lock, and that lock shrinks with speed inside truck.js.
   const wheelEl = root.querySelector('#wheel');
   const wheelInner = root.querySelector('#wheelInner');
-  const WHEEL_LOCK = 450 * Math.PI / 180;   // +-450 deg, so 900 deg lock to lock
+  // 4.9 turns lock to lock, the R440's road-test figure, so 1764 deg of rim and 882 each
+  // way. This is the input's own travel; the ratio to the road wheel is set in truck.js
+  // by the Ackermann geometry, not here.
+  const WHEEL_LOCK = 882 * Math.PI / 180;
   const CTRL = { mode: 'wheel', sens: 1 };
   try {
     const saved = JSON.parse(localStorage.getItem('dh.ctrl') || '{}');
@@ -65,7 +68,9 @@ export function createInput(root) {
   // only a 2 px start, not the first 2 px of steering.
   const DZ_PX = 2.0;
   // Rate limit: the wheel cannot spin faster than this, so a flick cannot snap it.
-  const RATE = 540 * Math.PI / 180;         // 540 deg/s = 450 deg lock in 0.83 s
+  // full travel in 1.6 s, which is the same time the key ramp below takes, so a held
+  // arrow key and the rate limit agree instead of one hiding the other
+  const RATE = WHEEL_LOCK / 1.6;
 
   // The finger rides the rim: track the angle of the touch around the wheel's
   // centre and add its change to the wheel angle, so the rim follows the thumb
