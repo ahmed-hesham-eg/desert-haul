@@ -456,6 +456,10 @@ function frame(now) {
     hud.needleSpd.style.transform = 'rotate(' + (140.7 + (kmh / 120) * 221.6) + 'deg)';
     hud.needleRpm.style.transform = 'rotate(' + (138.7 + (Math.min(truck.rpm, 2500) / 2500) * 225) + 'deg)';
     if (hud.gearD) hud.gearD.textContent = gearLabel(truck.gear, input.dir);
+    // the strip polls the lever button every 120 ms, so a gear change could show D5 on the
+    // lever and D3 in the strip for one tick. Write both here, in the same frame.
+    const stripGear = document.getElementById('dhStripGear');
+    if (stripGear && hud.gearD) stripGear.textContent = hud.gearD.textContent;
     hitchLabel();
     const d = Math.min(ROAD_LEN, Math.round(truck.distance));
     hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
