@@ -483,6 +483,35 @@ export class Truck {
         this.scaniaWheels.push({ pivot: node, r: 0.535, steer: pair[1] });
       }
       console.log('SCANIA body wheels ' + this.scaniaWheels.length + ' named nodes');
+      // ---- cab roof: bring it under the 4.00 m legal height, and under the trailer's 4.03 roof
+      // The model is a material-merger output, so there is no deflector leaf to shorten: the roof
+      // and the deflector are triangles inside the shell meshes. The vertex histogram of
+      // Object_13 shows the windows top out around 3.20 and a sparse band from 3.35 to 3.50, so
+      // 3.90 is clean geometry with nothing but roof above it. Everything above 3.90 is scaled
+      // toward 3.98 - 2 cm under the limit, so nobody has to defend a number sitting on it.
+      // Applied to all three shells that reach above 3.90, because leaving Object_14 at 4.16
+      // would miss the target while looking like the edit had been made.
+      const CAB_CUT = 3.90, CAB_TOP = 3.98;
+      for (const nm of ['Object_13', 'Object_14', 'Object_15']) {
+        const o = bm.getObjectByName(nm);
+        if (!o || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) continue;
+        o.updateWorldMatrix(true, false);
+        const pos = o.geometry.attributes.position;
+        const inv = new THREE.Matrix4().copy(o.matrixWorld).invert();
+        const v = new THREE.Vector3();
+        let top = -1e9, moved = 0;
+        for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); if (v.y > top) top = v.y; }
+        if (top <= CAB_CUT) continue;
+        const k = (CAB_TOP - CAB_CUT) / (top - CAB_CUT);
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+          if (v.y > CAB_CUT) { v.y = CAB_CUT + (v.y - CAB_CUT) * k; v.applyMatrix4(inv); pos.setXYZ(i, v.x, v.y, v.z); moved++; }
+        }
+        pos.needsUpdate = true;
+        o.geometry.computeVertexNormals();
+        o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere();
+        console.log('CAB roof ' + nm + ': ' + moved + ' of ' + pos.count + ' verts above ' + CAB_CUT + ' m, top ' + top.toFixed(3) + ' -> ' + CAB_TOP.toFixed(3));
+      }
     }
 
     const trailerPivot = find('trailer');
@@ -1146,7 +1175,7 @@ export class Truck {
       }
       if (this.cab.centreDisplay) {
         this.cab.centreDisplay.draw({ dir: (input && typeof input.dir === 'number') ? input.dir : 0,
-          gear: this.gear, label: gearLabel(this.gear, (input && typeof input.dir === 'number') ? input.dir : 0),
+          gear: this.gear, label: gearLabel(this.gear, this.dl.dir),
           kmh, rpm: this.rpm });
       }
     }
@@ -1308,7 +1337,7 @@ export class Truck {
     this.speed = THREE.MathUtils.clamp(this.dl.v, -REV_TOP, DRIVE_TOP);
     this.rpm = this.dl.rpm;
     this.gear = this.dl.gear;                       // 0..13, an index into GEARBOX.labels
-    this.gearName = gearLabel(this.gear, dir);      // what the strip shows, readable outside
+    this.gearName = gearLabel(this.gear, this.dl.dir);   // the ENGAGED direction, readable outside
     this.shiftT = this.dl.shiftT;
     this.shiftLoad = this.dl.cutting ? 0 : 1;       // 1 = drive, 0 = torque cut (audio uses this)
     this.accel = this.dl.accel;

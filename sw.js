@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v38';   // v38: the inner front wheel's 43 deg stop is the input and the turning radius falls out of it, so the ratio is a consequence again; the trailer collision box is its measured 5.69 m
+const CACHE = 'desert-haul-v39';   // v39: the gear strip shows the ENGAGED direction and the reverse refusal is held, not toasted, so R at 15 km/h no longer reads R while the truck drives on; the cab roof is under 4.00 m
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
