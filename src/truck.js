@@ -491,7 +491,14 @@ export class Truck {
       // toward 3.98 - 2 cm under the limit, so nobody has to defend a number sitting on it.
       // Applied to all three shells that reach above 3.90, because leaving Object_14 at 4.16
       // would miss the target while looking like the edit had been made.
-      const CAB_CUT = 3.90, CAB_TOP = 3.98;
+      // PROPORTIONAL, not a clamp. The first version scaled everything above 3.90 toward 3.98,
+      // which flattens: every vertex above the cut lands at the same height, so the domed roof
+      // became a flat plate with hard corners and the cab read as a different, low-roof truck.
+      // This compresses the whole roof region uniformly instead: y' = CUT + (y - CUT) * k, with
+      // k set so the highest point lands on 3.98. The dome stays a dome and the curve into the
+      // windscreen stays a curve; the roof just sits 0.26 m lower. The cut is 3.20, the top of
+      // the window band, so no window vertex is touched.
+      const CAB_CUT = 3.20, CAB_TOP = 3.98;
       for (const nm of ['Object_13', 'Object_14', 'Object_15']) {
         const o = bm.getObjectByName(nm);
         if (!o || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) continue;
@@ -1012,6 +1019,7 @@ export class Truck {
   setCentreQuery(fn) { this.centreQuery = typeof fn === 'function' ? fn : null; }
   // the world's skid-mark sink: {emit({id,x,z,yaw,halfWidth,slip,surface}), flush()}
   setMarks(m) { this.marks = (m && typeof m.emit === 'function') ? m : null; }
+  get hitchBack() { return HITCH_BACK; }   // so a distance test cannot hardcode a stale offset
 
   // Fit an engine part by id. 'stock' restores the truck the project was audited against,
   // so the reference is always one call away and never a code change.
