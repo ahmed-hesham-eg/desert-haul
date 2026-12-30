@@ -13,6 +13,254 @@ export const ROAD_LEN = 2000;
 
 const VERGE = 24;
 
+// ---- the route -------------------------------------------------------------
+// The desert road is a PATH, not a line: a run of straights and arcs that the road
+// ribbon, the verges, the markings, the grading and every road-following prop are
+// generated from. Distances are metres along the path; the tight corner is R120, which a
+// loaded 36 t rig has to brake for.
+const PATH = [
+  { t: 's', len: 380 },
+  { t: 'a', r: 700, deg: -11 },   // gentle right sweep
+  { t: 's', len: 190 },
+  { t: 'a', r: 900, deg: 9 },     // and back
+  { t: 's', len: 170 },
+  { t: 'a', r: 420, deg: -13 },
+  { t: 's', len: 150 },
+  { t: 'a', r: 120, deg: -34 },   // THE tight corner
+  { t: 's', len: 60 },
+  { t: 'a', r: 140, deg: 30 },    // opens out of it
+  { t: 's', len: 140 },
+  { t: 'a', r: 600, deg: -8 },
+  { t: 's', len: 200 },
+  { t: 'a', r: 700, deg: 6 },
+  { t: 's', len: 40 },
+];
+
+// sample the path into the centreline shape everything else consumes:
+// { x, z, ux, uz, dist, width } with ux/uz the unit tangent.
+function pathCentreline(step = 10, width = ROAD_W) {
+  let x = 0, z = 0, h = 0, dist = 0;
+  const pts = [];
+  const push = (px, pz, hh, d) => pts.push({ x: px, z: pz, ux: Math.sin(hh), uz: Math.cos(hh), dist: d, width });
+  push(x, z, h, 0);
+  for (const el of PATH) {
+    if (el.t === 's') {
+      const n2 = Math.max(1, Math.round(el.len / step));
+      for (let i = 1; i <= n2; i++) {
+        const d = el.len * i / n2;
+        push(x + Math.sin(h) * d, z + Math.cos(h) * d, h, dist + d);
+      }
+      x += Math.sin(h) * el.len; z += Math.cos(h) * el.len; dist += el.len;
+    } else {
+      const rad = el.deg * Math.PI / 180, sgn = Math.sign(rad), r = el.r;
+      const n2 = Math.max(2, Math.round((r * Math.abs(rad)) / step));
+      for (let i = 1; i <= n2; i++) {
+        const a = rad * i / n2;
+        push(x + sgn * r * (Math.cos(h) - Math.cos(h + a)),
+             z + sgn * r * (Math.sin(h + a) - Math.sin(h)), h + a, dist + r * Math.abs(a));
+      }
+      x += sgn * r * (Math.cos(h) - Math.cos(h + rad));
+      z += sgn * r * (Math.sin(h + rad) - Math.sin(h));
+      dist += r * Math.abs(rad); h += rad;
+    }
+  }
+  return pts;
+}
+
+// The path, built once per world and read by terrainH, the grading and every placement.
+let PATH_PTS = null;
+function pathPts() { if (!PATH_PTS) PATH_PTS = pathCentreline(8); return PATH_PTS; }
+
+// distance from a world point to the path, and the point's distance along it.
+function pathNearest(px, pz) {
+  const P = pathPts();
+  let best = Infinity, bi = 0;
+  for (let i = 0; i < P.length; i++) {
+    const dx = px - P[i].x, dz = pz - P[i].z;
+    const d = dx * dx + dz * dz;
+    if (d < best) { best = d; bi = i; }
+  }
+  const p = P[bi], q = P[Math.min(P.length - 1, bi + 1)];
+  const ex = q.x - p.x, ez = q.z - p.z;
+  const L = ex * ex + ez * ez || 1;
+  let t = ((px - p.x) * ex + (pz - p.z) * ez) / L;
+  t = Math.max(0, Math.min(1, t));
+  const nx = p.x + ex * t, nz = p.z + ez * t;
+  return { d: Math.hypot(px - nx, pz - nz), dist: p.dist + (q.dist - p.dist) * t, i: bi };
+}
+
+// place a prop at (along, lateral): world position and the heading to turn it by.
+// lateral is signed: positive is the driver's left, matching the ribbon's left normal.
+function pathPlace(along, lateral) {
+  const P = pathPts();
+  let i = 0;
+  while (i < P.length - 2 && P[i + 1].dist < along) i++;
+  const a = P[i], b = P[Math.min(P.length - 1, i + 1)];
+  const seg = (b.dist - a.dist) || 1;
+  const t = Math.max(0, Math.min(1, (along - a.dist) / seg));
+  const ux = a.ux + (b.ux - a.ux) * t, uz = a.uz + (b.uz - a.uz) * t;
+  const len = Math.hypot(ux, uz) || 1;
+  const nx = -uz / len, nz = ux / len;
+  return { x: a.x + (b.x - a.x) * t + nx * lateral,
+           z: a.z + (b.z - a.z) * t + nz * lateral,
+           yaw: Math.atan2(ux / len, uz / len) };
+}
+
+// ---- roadside furniture, generated from the path --------------------------
+// One layout, read by the meshes in buildWorld and by test/furniture-audit.js. The
+// interval is a constant because a constant is what "unbroken" means; the only thing here
+// that asks the road a question is the bend rule, so the rhythm tightens exactly where the
+// road bends and nowhere else. Pure maths, no THREE, so the audit can drive it directly.
+export const FURNITURE = {
+  postEvery: 50,        // m between delineator posts, constant, no jitter
+  postBend: 25,         // ...plus one more at half that through a bend
+  postBendR: 500,       // a bend, for the posts, is anything tighter than this radius
+  railBendR: 400,       // a guardrail run covers bends tighter than this
+  railPad: 40,          // m of rail either side of a bend
+  stoneEvery: 1000,     // kilometre stone, right side
+  hectoEvery: 100,      // hectometre post, right side
+  postLat: ROAD_W / 2 + 1.5,     // on the gravel verge, where a delineator belongs
+  railLat: ROAD_W / 2 + 1.15,
+  stoneLat: ROAD_W / 2 + 3.2,    // off the verge, out of the truck's reach
+  hectoLat: ROAD_W / 2 + 2.8,
+};
+
+// the radius of the path at each sample, from the turn rate of its own tangents.
+// Infinity on a straight. The furniture never stores a radius; it asks this.
+export function pathRadii(pts) {
+  const r = new Array(pts.length).fill(Infinity);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[i - 1], b = pts[i], c = pts[i + 1];
+    const d1 = Math.hypot(b.x - a.x, b.z - a.z) || 1e-9;
+    const d2 = Math.hypot(c.x - b.x, c.z - b.z) || 1e-9;
+    const cross = (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x);
+    const dot = (b.x - a.x) * (c.x - b.x) + (b.z - a.z) * (c.z - b.z);
+    const ang = Math.abs(Math.atan2(cross, dot));
+    if (ang < 1e-7) continue;
+    r[i] = (d1 + d2) / (2 * ang);
+  }
+  if (pts.length > 2) { r[0] = r[1]; r[pts.length - 1] = r[pts.length - 2]; }
+  return r;
+}
+
+export function radiusAt(pts, radii, along) {
+  if (along <= pts[0].dist) return radii[0];
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i].dist >= along) {
+      const a = pts[i - 1], b = pts[i];
+      const ra = radii[i - 1], rb = radii[i];
+      const t = (along - a.dist) / ((b.dist - a.dist) || 1);
+      if (!isFinite(ra) && !isFinite(rb)) return Infinity;
+      if (!isFinite(ra)) return rb;
+      if (!isFinite(rb)) return ra;
+      return ra + (rb - ra) * t;
+    }
+  }
+  return radii[radii.length - 1];
+}
+
+// the radius of the path at any distance along it: the heading turned inside a window either
+// side of that distance, divided into the length of the window. Not a three-point estimate,
+// because the centreline is a polyline: its turn collects at the sample joints, and three
+// points that straddle one joint read twice the true curvature. Summing the turn along the
+// window does not care where the joints fall.
+export function curvatureRadius(centre, d, w = 15) {
+  const len = centre[centre.length - 1].dist;
+  const a = Math.max(0, d - w), b = Math.min(len, d + w);
+  if (b - a < 1e-6) return Infinity;
+  let turn = 0;
+  for (let i = 1; i < centre.length; i++) {
+    const p = centre[i - 1], q = centre[i];
+    const mid = (p.dist + q.dist) / 2;
+    if (mid <= a || mid >= b) continue;
+    let dh = Math.atan2(q.ux, q.uz) - Math.atan2(p.ux, p.uz);
+    while (dh > Math.PI) dh -= 2 * Math.PI;
+    while (dh < -Math.PI) dh += 2 * Math.PI;
+    turn += Math.abs(dh);
+  }
+  if (turn < 1e-9) return Infinity;
+  return (b - a) / turn;
+}
+
+// contiguous stretches of path tighter than r, as {from, to} in metres along, padded
+export function bendRanges(pts, radii, r, pad = 0) {
+  const len = pts[pts.length - 1].dist;
+  const out = [];
+  let start = null;
+  for (let i = 0; i < pts.length; i++) {
+    const tight = radii[i] < r;
+    if (tight && start === null) start = pts[i].dist;
+    if (!tight && start !== null) { out.push({ from: start, to: pts[i].dist }); start = null; }
+  }
+  if (start !== null) out.push({ from: start, to: len });
+  return out.map((b) => ({ from: Math.max(0, b.from - pad), to: Math.min(len, b.to + pad) }));
+}
+
+export function furniturePlan(centre) {
+  const len = centre[centre.length - 1].dist;
+  const radii = pathRadii(centre);
+  const F = FURNITURE;
+  const radiusOf = (d) => curvatureRadius(centre, d);
+
+  const posts = [];
+  for (const side of [-1, 1]) {
+    for (let d = 0; d <= len + 1e-6; d += F.postEvery) {
+      posts.push({ along: d, lateral: side * F.postLat, side, bend: false });
+    }
+    for (let d = F.postBend; d < len - 1e-6; d += F.postEvery) {
+      if (radiusOf(d) < F.postBendR) posts.push({ along: d, lateral: side * F.postLat, side, bend: true });
+    }
+  }
+
+  const stones = [], hectos = [];
+  for (let d = 0; d <= len + 1e-6; d += F.stoneEvery) {
+    stones.push({ along: d, lateral: F.stoneLat, km: Math.round(d / 1000) });
+  }
+  for (let d = F.hectoEvery; d < len - 1e-6; d += F.hectoEvery) {
+    if (Math.abs(d % F.stoneEvery) > 1e-6) hectos.push({ along: d, lateral: F.hectoLat, m: d });
+  }
+
+  // guardrail: the drop-side runs the references show, every end snapped clear of a bend,
+  // and any tight bend that has no rail given one. Then merged, so a run that was broken
+  // only because its end was misplaced becomes one continuous run.
+  const bends = bendRanges(centre, radii, F.railBendR, F.railPad);
+  const base = [
+    { side: 1, from: 40, to: 980 },
+    { side: 1, from: 1060, to: 1960 },
+    { side: -1, from: 60, to: 860 },
+    { side: -1, from: 940, to: 1900 },
+  ];
+  const snap = (d, dir) => {
+    let v = Math.max(0, Math.min(len, d));
+    for (let guard = 0; guard < 8; guard++) {
+      const hit = bends.find((b) => v > b.from && v < b.to);
+      if (!hit) break;
+      v = dir > 0 ? hit.from : hit.to;
+    }
+    return Math.max(0, Math.min(len, v));
+  };
+  const runs = [];
+  for (const r of base) {
+    const from = snap(r.from, +1), to = snap(r.to, -1);
+    if (to - from > 1) runs.push({ side: r.side, from, to });
+  }
+  for (const side of [-1, 1]) {
+    for (const b of bends) {
+      const covered = runs.some((r) => r.side === side && r.from <= b.from + 1e-6 && r.to >= b.to - 1e-6);
+      if (!covered) runs.push({ side, from: b.from, to: b.to });
+    }
+  }
+  runs.sort((a, b) => (a.side - b.side) || (a.from - b.from));
+  const merged = [];
+  for (const r of runs) {
+    const last = merged[merged.length - 1];
+    if (last && last.side === r.side && r.from <= last.to + 1e-6) last.to = Math.max(last.to, r.to);
+    else merged.push({ side: r.side, from: r.from, to: r.to });
+  }
+
+  return { length: len, radii, posts, stones, hectos, runs: merged, bends };
+}
+
 // The road is described as segments: start, end, width. Today that is one straight
 // run, but everything below is generated from this list, so a junction is another
 // segment that meets this one at an angle rather than a rewrite.
@@ -75,6 +323,177 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smoothstep = (x, e0, e1) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
 const hash = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 const hash2 = (x, y) => hash(x * 57.3 + y * 131.7);
+
+
+// ---------------------------------------------------------------------------
+// Wheel marks: the marks a locked or slipping wheel leaves on the surface.
+//
+// Two layers, because the two surfaces are not the same thing. On asphalt a tyre
+// leaves a thin dark rubber line. On sand a locked wheel does not paint anything: it
+// digs, so the mark is a wider, broken, slightly darker track with the sand thrown to
+// the edges. Drawing rubber on sand would read as a stripe of paint.
+//
+// Storage is a fixed ring buffer per surface, so the cost cannot grow: marks stay for
+// the whole run and the oldest are only lost when the buffer wraps, which at 0.6 m per
+// segment is 2.4 km of continuous marking per surface. Two draw calls total, and zero
+// when nothing has been marked.
+// ---------------------------------------------------------------------------
+function buildMarkLayer({ max, color, opacity, noise, widthScale, lift }) {
+  const verts = max * 4, idx = max * 6;
+  const pos = new Float32Array(verts * 3);
+  const col = new Float32Array(verts * 3);
+  const uv = new Float32Array(verts * 2);
+  const index = new Uint32Array(idx);
+  for (let q = 0; q < max; q++) {
+    const v = q * 4, i = q * 6;
+    // wound so the face looks up: a mark is only ever seen from above
+    index[i] = v; index[i + 1] = v + 2; index[i + 2] = v + 1;
+    index[i + 3] = v + 1; index[i + 4] = v + 2; index[i + 5] = v + 3;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(new THREE.BufferAttribute(index, 1));
+  geo.setDrawRange(0, 0);
+  const mat = new THREE.MeshBasicMaterial({
+    color, vertexColors: true, transparent: true, opacity,
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    alphaMap: noise || null, fog: true,
+    // the quads are wound to look up (see the index above), so one face is enough: a
+    // double-sided transparent material is drawn twice by three.js and would cost two
+    // draw calls per layer for nothing
+    side: THREE.FrontSide,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 1;
+  mesh.visible = false;
+  return { geo, pos, col, uv, mesh, max, head: 0, used: 0, widthScale, lift, count: 0 };
+}
+
+function buildMarks() {
+  // Alpha for a mark. Two things make a mark read as rubber or as dug sand rather than as a
+  // painted stripe: it has to break up along its length, and its edges have to be soft.
+  // u runs across the mark, so the edge falloff is baked here and lands exactly on the
+  // ribbon's edges; v tiles along it. (three.js reads an alphaMap from the green channel.)
+  function markAlpha({ edge, base, spots, spread, chewed }) {
+    const S = 128;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const c = cv.getContext('2d');
+    c.fillStyle = 'rgb(0,' + Math.round(base * 255) + ',0)';
+    c.fillRect(0, 0, S, S);
+    for (let i = 0; i < spots; i++) {
+      const x = Math.random() * S, y = Math.random() * S, r = 1 + Math.random() * spread;
+      const g = c.createRadialGradient(x, y, 0, x, y, r);
+      const v = Math.max(0, Math.min(255, Math.round(255 * (base + (Math.random() - 0.5) * 2 * chewed))));
+      g.addColorStop(0, 'rgba(0,' + v + ',0,0.9)');
+      g.addColorStop(1, 'rgba(0,' + v + ',0,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, 6.283); c.fill();
+    }
+    const img = c.getImageData(0, 0, S, S), d = img.data;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const u = x / (S - 1);
+        const e = Math.min(1, Math.min(u, 1 - u) / edge);
+        d[(y * S + x) * 4 + 1] *= e * e * (3 - 2 * e);    // soft edge across the mark
+      }
+    }
+    c.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  }
+
+  // rubber on asphalt: a dark smear, mostly continuous, edges feathered
+  // width and opacity are set for the chase camera at 70 km/h, not for a still: at that
+  // distance a true 0.3 m tyre line is three pixels and reads as nothing
+  const asphalt = buildMarkLayer({ max: 4000, color: 0x0c0908, opacity: 0.7, widthScale: 1.5, lift: 0.035,
+    noise: markAlpha({ edge: 0.22, base: 0.66, spots: 700, spread: 4, chewed: 0.3 }) });
+  // sand: the wheel digs, so the track is wider, darker in the middle and chewed at the edges
+  const sand = buildMarkLayer({ max: 4000, color: 0x453620, opacity: 0.8, widthScale: 2.4, lift: 0.05,
+    noise: markAlpha({ edge: 0.28, base: 0.52, spots: 2200, spread: 6, chewed: 0.6 }) });
+  const layers = { asphalt, sand };
+
+  // last sample per wheel id, so a mark is a ribbon between two samples of that wheel
+  const last = new Map();
+
+  function fadeQuad(L, q, f) {
+    if (!L || q === undefined) return;
+    const v = q * 4;
+    for (let i = 0; i < 4; i++) {
+      L.col[(v + i) * 3] *= f; L.col[(v + i) * 3 + 1] *= f; L.col[(v + i) * 3 + 2] *= f;
+    }
+  }
+
+  function emit(m) {
+    // m: { id, x, z, yaw, halfWidth, slip, strength, surface }
+    const L = layers[m.surface === 'sand' ? 'sand' : 'asphalt'];
+    const prev = last.get(m.id);
+    if (!prev) { last.set(m.id, { x: m.x, z: m.z, run: 0 }); return; }
+    const dx = m.x - prev.x, dz = m.z - prev.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.25) return;                       // same spot: keep the sample we already have
+    if (len > 6) {                                // a teleport, not a slide
+      fadeQuad(prev.layer, prev.q, 0.4);
+      last.set(m.id, { x: m.x, z: m.z, run: 0 });
+      return;
+    }
+    const run = len > 1.5 ? 0 : prev.run + 1;
+    if (run === 0) fadeQuad(prev.layer, prev.q, 0.4);   // the last run ended here: taper its end
+    const nx = -dz / len, nz = dx / len;          // across the wheel's path
+    // strength (0..1) is how hard the wheel is working, and it is separate from slip: a
+    // heavy trailer under a hard stop lays a wider, darker mark than a light one, and on
+    // sand a deeper furrow. slip says the wheel is sliding at all.
+    const st = m.strength === undefined ? 1 : Math.max(0, Math.min(1, m.strength));
+    const sl = m.slip === undefined ? 1 : Math.max(0, Math.min(1, m.slip));
+    const hw = (m.halfWidth || 0.16) * L.widthScale * (0.7 + 0.5 * st);
+    const q = L.head;
+    const v = q * 4;
+    // sand is not flat: the mark has to sit on the terrain, not at y = 0 under it
+    const onSand = m.surface === 'sand';
+    const ya = (onSand ? terrainH(prev.x, prev.z) : 0) + L.lift;
+    const yb = (onSand ? terrainH(m.x, m.z) : 0) + L.lift;
+    const va = (q - 1) * 0.8, vb = q * 0.8;
+    const set = (i, px, pz, u, py, vv) => {
+      L.pos[(v + i) * 3] = px; L.pos[(v + i) * 3 + 1] = py; L.pos[(v + i) * 3 + 2] = pz;
+      L.uv[(v + i) * 2] = u; L.uv[(v + i) * 2 + 1] = vv;
+    };
+    set(0, prev.x + nx * hw, prev.z + nz * hw, 0, ya, va);
+    set(1, prev.x - nx * hw, prev.z - nz * hw, 1, ya, va);
+    set(2, m.x + nx * hw, m.z + nz * hw, 0, yb, vb);
+    set(3, m.x - nx * hw, m.z - nz * hw, 1, yb, vb);
+    // the start of a run fades in, so a mark begins as a smear instead of a cut edge
+    const k = (0.5 + 0.5 * sl) * (0.6 + 0.4 * st) * Math.min(1, 0.3 + 0.35 * run);
+    for (let i = 0; i < 4; i++) {
+      L.col[(v + i) * 3] = k; L.col[(v + i) * 3 + 1] = k; L.col[(v + i) * 3 + 2] = k;
+    }
+    L.head = (L.head + 1) % L.max;
+    L.used = Math.min(L.max, L.used + 1);
+    L.count++;
+    last.set(m.id, { x: m.x, z: m.z, run, q, layer: L });
+  }
+
+  function flush() {
+    for (const L of Object.values(layers)) {
+      if (!L.used) continue;
+      L.mesh.visible = true;
+      L.geo.setDrawRange(0, L.used * 6);
+      L.geo.attributes.position.needsUpdate = true;
+      L.geo.attributes.color.needsUpdate = true;
+      L.geo.attributes.uv.needsUpdate = true;
+      // the buffer is a ring: once it wraps, the oldest quads are still in the array but
+      // they are behind the head, so draw the whole used range and let the new quads win
+    }
+  }
+
+  return {
+    layers, emit, flush,
+    count: () => layers.asphalt.count + layers.sand.count,
+    reset() { for (const L of Object.values(layers)) { L.head = 0; L.used = 0; L.count = 0; L.mesh.visible = false; L.geo.setDrawRange(0, 0); } last.clear(); },
+  };
+}
 
 // ---------------------------------------------------------------------------
 // small geometry helpers
@@ -232,7 +651,9 @@ function makeSkyTexture(env) {
 // ---------------------------------------------------------------------------
 
 function terrainH(x, z) {
-  const ax = Math.abs(x);
+  // graded by distance to the road, not by |x|: the road curves now, so |x| would grade
+  // a straight corridor through a bending one.
+  const ax = pathNearest(x, z).d;
   const apron = smoothstep(ax, VERGE, VERGE + 20);      // graded flat beside the road
   const mid = smoothstep(ax, 60, 300);
   const far = smoothstep(ax, 220, 1100);
@@ -742,13 +1163,15 @@ export async function buildWorld(scene, renderer, onProgress) {
   const roadLen = (typeof window !== 'undefined' && window.__TRACK) ? 8120 : ROAD_LEN + 120;
   const centre = (typeof window !== 'undefined' && window.__TRACK)
     ? trackCentreline(10)
-    : roadCentreline(ROAD_SEGMENTS, 10);
+    : pathCentreline(10);
   // On the straight road the offroad test is |x| > the verge. On the track that is
   // meaningless: after the first 90 degree corner the truck is driving at x = 120 m and
   // would be on sand for the rest of the lap. The track therefore hands the truck a
   // distance-to-centre-line function and the physics asks that instead.
-  const centreQuery = (typeof window !== 'undefined' && window.__TRACK) ? makeTrackQuery(10) : null;
-  const roadWidth = ROAD_SEGMENTS[0].width;
+  const centreQuery = (typeof window !== 'undefined' && window.__TRACK)
+    ? makeTrackQuery(10)
+    : ((x, z) => pathNearest(x, z));
+  const roadWidth = ROAD_W;
   for (const t of [aspD2, aspRough]) t.repeat.set(1, 1);
   aspN.repeat.set(1, 1);
 
@@ -854,12 +1277,13 @@ export async function buildWorld(scene, renderer, onProgress) {
       const x = side * (ROAD_W / 2 + SHOULDER_W + 1.0 + Math.pow(hash(i * 5.9), 1.6) * 90);
       const z = -60 + hash(i * 3.7) * (ROAD_LEN + 140);
       const s = 0.45 + Math.pow(hash(i * 7.1), 1.4) * 1.5;
-      v3.set(x, terrainH(x, z) + s * 0.16, z);
+      const P = pathPlace(z, x);
+      v3.set(P.x, terrainH(P.x, P.z) + s * 0.16, P.z);
       q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), hash(i * 13.7) * 6.283);
       s3.set(s, s * (0.55 + hash(i * 11.3) * 0.6), s);
       m4.compose(v3, q4, s3);
       bushes.setMatrixAt(i, m4);
-      contactSpots.push({ x, z, r: s * 1.15 });
+      contactSpots.push({ x: P.x, z: P.z, r: s * 1.15 });
       tint.setHSL(0.13 + hash(i * 17.3) * 0.05, 0.20 + hash(i * 19.1) * 0.16, 0.24 + hash(i * 23.7) * 0.12);
       bushes.setColorAt(i, tint);
     }
@@ -894,7 +1318,8 @@ export async function buildWorld(scene, renderer, onProgress) {
       const x = cx + (hash(i * 3.7) - 0.5) * 7.5;
       const z = cz + (hash(i * 5.9) - 0.5) * 7.5;
       const s = 0.35 + Math.pow(hash(i * 8.3), 1.5) * 1.1;
-      v3.set(x, terrainH(x, z), z);
+      const P = pathPlace(z, x);
+      v3.set(P.x, terrainH(P.x, P.z), P.z);
       q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), hash(i * 12.1) * 6.283);
       s3.set(s * (0.8 + hash(i * 14.3) * 0.6), s, s);
       m4.compose(v3, q4, s3);
@@ -919,7 +1344,8 @@ export async function buildWorld(scene, renderer, onProgress) {
       const x = side * (ROAD_W / 2 + 0.15 + Math.pow(hash(i * 5.1), 2.6) * 22);
       const z = -60 + Math.pow(hash(i * 7.7), 1.8) * 520;
       const s = 0.22 + Math.pow(hash(i * 9.3), 2.2) * 1.5;
-      v3.set(x, terrainH(x, z) + s * 0.10, z);
+      const P = pathPlace(z, x);
+      v3.set(P.x, terrainH(P.x, P.z) + s * 0.10, P.z);
       q4.setFromEuler(new THREE.Euler(hash(i * 11.1) * 0.7, hash(i * 13.9) * 6.283, hash(i * 15.7) * 0.7));
       s3.set(s, s * 0.75, s);
       m4.compose(v3, q4, s3);
@@ -946,12 +1372,13 @@ export async function buildWorld(scene, renderer, onProgress) {
       const x = side * (13 + Math.pow(hash(i * 5.7), 2.4) * 260);
       const z = -100 + hash(i * 8.1) * (ROAD_LEN + 220);
       const s = 0.45 + Math.pow(hash(i * 9.9), 3.0) * 2.2;
-      v3.set(x, terrainH(x, z) - s * 0.34, z);
+      const P = pathPlace(z, x);
+      v3.set(P.x, terrainH(P.x, P.z) - s * 0.34, P.z);
       q4.setFromEuler(new THREE.Euler(hash(i * 12.7) * 0.6, hash(i * 14.1) * 6.283, hash(i * 16.3) * 0.6));
       s3.set(s * (0.8 + hash(i * 18.1) * 0.5), s * (0.5 + hash(i * 20.3) * 0.5), s * (0.8 + hash(i * 22.9) * 0.5));
       m4.compose(v3, q4, s3);
       rocks.setMatrixAt(i, m4);
-      contactSpots.push({ x, z, r: s * 1.35 });
+      contactSpots.push({ x: P.x, z: P.z, r: s * 1.35 });
       tint.setHSL(0.085 + hash(i * 41.3) * 0.03, 0.16 + hash(i * 43.1) * 0.09, 0.15 + hash(i * 47.9) * 0.09);
       rocks.setColorAt(i, tint);
     }
@@ -961,7 +1388,14 @@ export async function buildWorld(scene, renderer, onProgress) {
   }
   step();
 
-  // ---- delineator posts: white post + red reflector, every 50 m -----------
+  // ---- roadside furniture -------------------------------------------------
+  // The plan decides where everything stands; the blocks below only turn lists into
+  // instances. Every item takes its height from the ground the world draws, never from
+  // y = 0, so a grade or a ridge later does not need this block rewritten.
+  const plan = furniturePlan(centre);
+  const standY = (x, z) => terrainH(x, z);
+
+  // ---- delineator posts: white post + red reflector ------------------------
   {
     const postGeo = new THREE.BoxGeometry(0.11, 0.95, 0.11);
     postGeo.translate(0, 0.475, 0);
@@ -969,25 +1403,50 @@ export async function buildWorld(scene, renderer, onProgress) {
     const reflGeo = new THREE.BoxGeometry(0.13, 0.15, 0.13);
     reflGeo.translate(0, 0.86, 0);
     const reflMat = new THREE.MeshStandardMaterial({ color: 0xc0331f, roughness: 0.45, emissive: 0x3a0a04 });
-    const n = (Math.floor(ROAD_LEN / 50) + 1) * 2;
-    const posts = new THREE.InstancedMesh(postGeo, postMat, n);
-    const refl = new THREE.InstancedMesh(reflGeo, reflMat, n);
+    const posts = new THREE.InstancedMesh(postGeo, postMat, plan.posts.length);
+    const refl = new THREE.InstancedMesh(reflGeo, reflMat, plan.posts.length);
     posts.castShadow = true;
     let i = 0;
-    let dz = 0;
-    for (let k = 0; k <= Math.floor(ROAD_LEN / 50); k++) {
-      for (const s of [-1, 1]) {
-        const z = dz + (hash(k * 5.7 + (s > 0 ? 1.3 : 7.1)) - 0.5) * 16;
-        m4.makeTranslation(s * (ROAD_W / 2 + 1.5), 0, z);
-        posts.setMatrixAt(i, m4);
-        refl.setMatrixAt(i, m4);
-        i++;
-      }
-      dz += 46 + hash(k * 9.3) * 16;
+    for (const p of plan.posts) {
+      const pp = pathPlace(p.along, p.lateral);
+      q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pp.yaw);
+      m4.compose(v3.set(pp.x, standY(pp.x, pp.z), pp.z), q4, s3.set(1, 1, 1));
+      posts.setMatrixAt(i, m4);
+      refl.setMatrixAt(i, m4);
+      i++;
     }
+    posts.count = i; refl.count = i;
     posts.instanceMatrix.needsUpdate = true;
     refl.instanceMatrix.needsUpdate = true;
     group.add(posts, refl);
+  }
+
+  // ---- distance markers: kilometre stone and hectometre post, right side ---
+  // The road had none, so a driver had nothing to read distance from.
+  {
+    const stoneGeo = mergeGeos([box(0.34, 0.62, 0.2, 0, 0.31, 0), box(0.3, 0.1, 0.19, 0, 0.67, 0)]);
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xece6d8, roughness: 0.8 });
+    const stones = new THREE.InstancedMesh(stoneGeo, stoneMat, plan.stones.length);
+    stones.castShadow = true;
+    plan.stones.forEach((p, i) => {
+      const pp = pathPlace(p.along, p.lateral);
+      q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pp.yaw);
+      m4.compose(v3.set(pp.x, standY(pp.x, pp.z), pp.z), q4, s3.set(1, 1, 1));
+      stones.setMatrixAt(i, m4);
+    });
+    stones.instanceMatrix.needsUpdate = true;
+
+    const hectoGeo = mergeGeos([box(0.1, 0.52, 0.1, 0, 0.26, 0), box(0.12, 0.1, 0.12, 0, 0.42, 0)]);
+    const hectoMat = new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.8 });
+    const hectos = new THREE.InstancedMesh(hectoGeo, hectoMat, plan.hectos.length);
+    plan.hectos.forEach((p, i) => {
+      const pp = pathPlace(p.along, p.lateral);
+      q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pp.yaw);
+      m4.compose(v3.set(pp.x, standY(pp.x, pp.z), pp.z), q4, s3.set(1, 1, 1));
+      hectos.setMatrixAt(i, m4);
+    });
+    hectos.instanceMatrix.needsUpdate = true;
+    group.add(stones, hectos);
   }
 
   // ---- guardrail runs: W-beam on posts ------------------------------------
@@ -1002,31 +1461,42 @@ export async function buildWorld(scene, renderer, onProgress) {
     postGeo.translate(0, 0.42, 0);
     const gpMat = new THREE.MeshStandardMaterial({ color: 0x8f9496, roughness: 0.65, metalness: 0.5 });
 
-    const runs = [
-      { side: 1, from: 40, to: 980 },
-      { side: 1, from: 1060, to: 1960 },
-      { side: -1, from: 60, to: 860 },
-      { side: -1, from: 940, to: 1900 },
-    ];
+    // the runs come from the plan: the drop-side runs the references show, with every end
+    // snapped clear of a bend, and any tight bend that had no rail given one
+    const runs = plan.runs;
+    // The rails follow the path, so a run is a chain of 8 m segments, each carrying its own
+    // outward normal. The collision code already understands that shape (it is how the test
+    // track's curves work), so one list serves both the mesh and the physics.
+    const STEP = 8, off = FURNITURE.railLat;
+    const segs = [];
     for (const r of runs) {
-      barriers.push({ x: r.side * (ROAD_W / 2 + 1.15), from: r.from, to: r.to, side: r.side });
+      // the last segment is cut to land exactly on the run's end, so a run stops where the
+      // plan says it stops and not up to 8 m short of it
+      for (let d = r.from; d < r.to - 1e-6; d += STEP) {
+        const d2 = Math.min(d + STEP, r.to);
+        const a = pathPlace(d, r.side * off), b = pathPlace(d2, r.side * off);
+        const ex = b.x - a.x, ez = b.z - a.z;
+        const L = Math.hypot(ex, ez) || 1;
+        segs.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z,
+                    nx: r.side * (ez / L), nz: r.side * (-ex / L),
+                    mx: (a.x + b.x) / 2, mz: (a.z + b.z) / 2, side: r.side, yaw: Math.atan2(ex, ez) });
+      }
     }
-    let total = 0;
-    for (const r of runs) total += Math.floor((r.to - r.from) / 8) + 1;
+    barriers.push(...segs);
+    const total = segs.length;
     const rails = new THREE.InstancedMesh(railGeo, railMat, total);
     const gposts = new THREE.InstancedMesh(postGeo, gpMat, total);
     rails.receiveShadow = true;
     let i = 0;
-    for (const r of runs) {
-      const x = r.side * (ROAD_W / 2 + 1.15);
-      for (let z = r.from; z <= r.to; z += 8) {
-        const yj = -0.1 + hash(z * 0.37) * 0.06;
-        m4.makeTranslation(x, 0, z);
-        rails.setMatrixAt(i, m4);
-        m4.makeTranslation(x, yj, z);
-        gposts.setMatrixAt(i, m4);
-        i++;
-      }
+    for (const g of segs) {
+      const gy = standY(g.mx, g.mz);
+      const yj = gy - 0.1 + hash(g.mz * 0.37) * 0.06;
+      q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), g.yaw);
+      m4.compose(v3.set(g.mx, gy, g.mz), q4, s3.set(1, 1, 1));
+      rails.setMatrixAt(i, m4);
+      m4.compose(v3.set(g.mx, yj, g.mz), q4, s3.set(1, 1, 1));
+      gposts.setMatrixAt(i, m4);
+      i++;
     }
     rails.count = i; gposts.count = i;
     rails.instanceMatrix.needsUpdate = true;
@@ -1143,10 +1613,11 @@ export async function buildWorld(scene, renderer, onProgress) {
       pz += 52 + hash(i * 7.3) * 30;                      // nor evenly spaced
     }
     for (let i = 0; i < nPole; i++) {
-      q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (hash(i * 9.1) - 0.5) * 0.16);
-      m4.compose(new THREE.Vector3(poleX, 0, poleZ[i]), q4, new THREE.Vector3(1, poleS[i], 1));
+      const pp = pathPlace(poleZ[i], poleX);
+      q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pp.yaw + (hash(i * 9.1) - 0.5) * 0.16);
+      m4.compose(new THREE.Vector3(pp.x, 0, pp.z), q4, new THREE.Vector3(1, poleS[i], 1));
       poles.setMatrixAt(i, m4);
-      contactSpots.push({ x: poleX, z: poleZ[i], r: 0.85 });
+      contactSpots.push({ x: pp.x, z: pp.z, r: 0.85 });
     }
     poles.instanceMatrix.needsUpdate = true;
     group.add(poles);
@@ -1156,12 +1627,14 @@ export async function buildWorld(scene, renderer, onProgress) {
     for (let i = 0; i < nPole - 1; i++) {
       const z0 = poleZ[i], z1 = poleZ[i + 1];
       const h0 = 8.62 * poleS[i], h1 = 8.62 * poleS[i + 1];
-      for (const off of [-0.8, 0.8]) {
+      for (const woff of [-0.8, 0.8]) {
         const segs = 6;
         for (let k = 0; k < segs; k++) {
           const t0 = k / segs, t1 = (k + 1) / segs;
-          wirePts.push(poleX + off, sagAt2(t0, h0, h1), z0 + (z1 - z0) * t0);
-          wirePts.push(poleX + off, sagAt2(t1, h0, h1), z0 + (z1 - z0) * t1);
+          const q0 = pathPlace(z0 + (z1 - z0) * t0, poleX + woff);
+          const q1 = pathPlace(z0 + (z1 - z0) * t1, poleX + woff);
+          wirePts.push(q0.x, sagAt2(t0, h0, h1), q0.z);
+          wirePts.push(q1.x, sagAt2(t1, h0, h1), q1.z);
         }
       }
     }
@@ -1212,7 +1685,9 @@ export async function buildWorld(scene, renderer, onProgress) {
     for (let i = 0; i < N; i++) { pylonZ.push(qz); qz += 230 + hash(i * 3.9) * 130; }
     for (let i = 0; i < N; i++) {
       const sc = 0.94 + hash(i * 6.1) * 0.12;
-      m4.compose(new THREE.Vector3(px, 0, pylonZ[i]), new THREE.Quaternion(), new THREE.Vector3(1, sc, 1));
+      const pp = pathPlace(pylonZ[i], px);
+      q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), pp.yaw);
+      m4.compose(new THREE.Vector3(pp.x, 0, pp.z), q4, new THREE.Vector3(1, sc, 1));
       pylons.setMatrixAt(i, m4);
     }
     pylons.instanceMatrix.needsUpdate = true;
@@ -1228,8 +1703,10 @@ export async function buildWorld(scene, renderer, onProgress) {
         const segs = 8;
         for (let k = 0; k < segs; k++) {
           const a0 = k / segs, a1 = (k + 1) / segs;
-          pts.push(px + off, sagAt(y, span, a0), z0 + span * a0);
-          pts.push(px + off, sagAt(y, span, a1), z0 + span * a1);
+          const c0 = pathPlace(z0 + span * a0, px + off);
+          const c1 = pathPlace(z0 + span * a1, px + off);
+          pts.push(c0.x, sagAt(y, span, a0), c0.z);
+          pts.push(c1.x, sagAt(y, span, a1), c1.z);
         }
       }
     }
@@ -1247,8 +1724,10 @@ export async function buildWorld(scene, renderer, onProgress) {
         const w = 8 + hash(seed + i * 3.1) * 16;
         const d = 8 + hash(seed + i * 5.3) * 14;
         const h = 3.5 + hash(seed + i * 7.7) * 5;
-        const x = cx + (hash(seed + i * 9.1) - 0.5) * 90;
-        const z = cz + (hash(seed + i * 11.3) - 0.5) * 90;
+        const lx = cx + (hash(seed + i * 9.1) - 0.5) * 90;
+        const lz = cz + (hash(seed + i * 11.3) - 0.5) * 90;
+        const PP = pathPlace(lz, lx);
+        const x = PP.x, z = PP.z;
         parts.push(box(w, h, d, x, h / 2, z, hash(seed + i * 13.7) * 0.6));
       }
     };
@@ -1264,9 +1743,9 @@ export async function buildWorld(scene, renderer, onProgress) {
     // silos beside the biggest cluster
     const siloParts = [];
     for (let i = 0; i < 4; i++) {
-      const x = -300 + i * 11;
-      siloParts.push(cyl(3.2, 3.2, 16, 10, x, 8, 1150));
-      siloParts.push(cyl(0.1, 3.2, 3.4, 10, x, 17.7, 1150));
+      const sp = pathPlace(1150, -300 + i * 11);
+      siloParts.push(cyl(3.2, 3.2, 16, 10, sp.x, 8, sp.z));
+      siloParts.push(cyl(0.1, 3.2, 3.4, 10, sp.x, 17.7, sp.z));
     }
     const siloGeo = mergeGeos(siloParts);
     const silos = new THREE.Mesh(siloGeo, new THREE.MeshStandardMaterial({ color: 0xc9c4b6, roughness: 0.9 }));
@@ -1310,7 +1789,10 @@ export async function buildWorld(scene, renderer, onProgress) {
     const N = 4;
     const marks2 = new THREE.InstancedMesh(geo, mat, N);
     for (let i = 0; i < N; i++) {
-      m4.makeTranslation(ROAD_W / 2 + 2.6, 0, 500 + i * 500);
+      {
+        const mp = pathPlace(500 + i * 500, ROAD_W / 2 + 2.6);
+        m4.compose(v3.set(mp.x, 0, mp.z), q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), mp.yaw), s3.set(1, 1, 1));
+      }
       marks2.setMatrixAt(i, m4);
     }
     marks2.instanceMatrix.needsUpdate = true;
@@ -1332,18 +1814,26 @@ export async function buildWorld(scene, renderer, onProgress) {
       new THREE.BoxGeometry(ROAD_W + 1.5, 0.34, 0.22),
       new THREE.MeshStandardMaterial({ map: stripe, roughness: 0.6 })
     );
-    barrier.position.set(0, 0.95, ROAD_LEN);
+    const endP = pathPlace(ROAD_LEN, 0);
+    barrier.position.set(endP.x, 0.95, endP.z);
+    barrier.rotation.y = endP.yaw;
     barrier.castShadow = true;
     group.add(barrier);
     for (const s of [-1, 1]) {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1, 0.16), new THREE.MeshStandardMaterial({ color: 0x555049, roughness: 0.8 }));
-      leg.position.set(s * (ROAD_W / 2 + 0.4), 0.5, ROAD_LEN);
+      const lp = pathPlace(ROAD_LEN, s * (ROAD_W / 2 + 0.4));
+      leg.position.set(lp.x, 0.5, lp.z);
+      leg.rotation.y = lp.yaw;
       group.add(leg);
     }
   }
   step();
 
   const sunWorld = new THREE.Vector3();
+
+  // ---- wheel marks ---------------------------------------------------------
+  const wheelMarks = buildMarks();
+  group.add(wheelMarks.layers.asphalt.mesh, wheelMarks.layers.sand.mesh);
 
   killPropShadows(group);
 
@@ -1382,7 +1872,14 @@ export async function buildWorld(scene, renderer, onProgress) {
   // call window.__worldStats() in the page console; __worldGroup is the group itself.
   if (typeof window !== 'undefined') {
     window.__worldGroup = group;
-    window.__worldRoad = () => ({ segments: ROAD_SEGMENTS, width: roadWidth });
+    window.__worldRoad = () => ({ segments: ROAD_SEGMENTS, width: roadWidth, centre,
+      length: centre[centre.length - 1].dist });
+    window.__worldMarks = wheelMarks;      // QA hook: the mark system, for the harness
+    // QA hook: the furniture plan for either route, so test/furniture-audit.js can check the
+    // layout without a camera and without the meshes
+    window.__furnitureCentre = (route) => (route === 'track' ? trackCentreline(10) : pathCentreline(10));
+    window.__furniturePlan = (route) => furniturePlan(window.__furnitureCentre(route));
+    window.__furniturePlanHere = () => plan;
     window.__worldStats = () => {
       const rows = []; let total = 0, casters = 0;
       group.traverse((o) => {
@@ -1407,8 +1904,10 @@ export async function buildWorld(scene, renderer, onProgress) {
   return {
     sun, sunDir, horizon: HAZE,
     road: { segments: ROAD_SEGMENTS, width: roadWidth, centre },
+    furniture: plan,
     barriers,
     centreQuery,
+    marks: wheelMarks,
     update(truckPos, camPos) {
       sunWorld.copy(truckPos).addScaledVector(sunDir, 130);
       sun.position.copy(sunWorld);
