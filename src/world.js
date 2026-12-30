@@ -369,13 +369,31 @@ export async function buildWorld(scene, renderer, onProgress) {
   scene.add(group);
   const step = () => { if (onProgress) onProgress(); };
 
+  // A texture that never fires load or error hangs the whole boot on a promise that can
+  // never settle (measured: the bar sat at 11 percent, one step of nine, forever). Every
+  // fetch gets a deadline and one retry, and it names itself in the boot state.
   const load = (url, srgb) => new Promise((resolve, reject) => {
-    loader.load(url, (t) => {
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      t.anisotropy = aniso;
-      resolve(t);
-    }, undefined, reject);
+    if (typeof window !== 'undefined') window.__BOOT = Object.assign(window.__BOOT || {}, { tex: url });
+    let settled = false;
+    let timer = null;
+    const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
+    const attempt = (n) => {
+      timer = setTimeout(() => {
+        if (settled) return;
+        if (n === 0) { attempt(1); return; }
+        finish(reject, new Error('texture timed out: ' + url));
+      }, 8000);
+      loader.load(url, (t) => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        t.anisotropy = aniso;
+        finish(resolve, t);
+      }, undefined, (err) => {
+        if (n === 0) { attempt(1); return; }
+        finish(reject, err || new Error('texture failed: ' + url));
+      });
+    };
+    attempt(0);
   });
 
   const retone = (tex, sat, bright, tint) => {

@@ -15,13 +15,14 @@ for(let i=0;i<N;i++){
   await p.goto('http://127.0.0.1:8121/index.html',{waitUntil:'load',timeout:90000});
   await sleep(TAP_AT);
   let tapOk=true;
-  try{ await p.click('#go'); }catch(e){ tapOk=false; }
+  // tap where a player taps: the centre of the screen, whatever overlay is on top of it
+  try{ await p.mouse.click(422, 229); }catch(e){ tapOk=false; }
   // camera button twice, fast, whatever state the game is in
   for(let k=0;k<2;k++){ try{ await p.evaluate(()=>{const el=document.getElementById('dhCam'); if(el) el.click();}); }catch(_){} await sleep(60); }
   let st=null;
   for(let k=0;k<40;k++){
     await sleep(250);
-    st=await p.evaluate(()=>{const S=window.__STATS||{};return {started:S.started,ready:!!window.__READY,truck:!!window.__truck,taps:S.tapsReceived,boot:S.boot,errs:(S.errors||[]).slice(0,1)};}).catch(()=>null);
+    st=await p.evaluate(()=>{const S=window.__STATS||{};return {started:S.started,ready:!!window.__READY,truck:!!window.__truck,taps:S.tapsReceived,boot:S.boot,tex:(window.__BOOT||{}).tex,errs:(S.errors||[]).slice(0,1),bar:(document.getElementById('pct')||{}).textContent};}).catch(()=>null);
     if(st&&st.started&&st.truck) break;
   }
   out.push({i,tapOk,errs:errs.slice(0,2),...st});

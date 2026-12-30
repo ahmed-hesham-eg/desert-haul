@@ -10,6 +10,19 @@ const $ = (id) => document.getElementById(id);
 const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || Math.min(screen.width, screen.height) < 600;
 
 const errors = [];
+// The loading overlay covers the start button while it is up, so a tap there never reached
+// #go at all. Count every pointerdown on the page, hold the ones that land before the game
+// is ready, and let the overlay stop eating taps the moment the bar is full.
+document.addEventListener('pointerdown', () => {
+  tapsReceived++;
+  if (!window.__READY || !truck) {
+    pendingStart = true;
+    const lb = $('loading'); if (lb) lb.classList.remove('hide');
+    return;
+  }
+  if (!started) startGame();
+}, true);
+
 function fail(msg) {
   errors.push(msg);
   window.__BOOT.stage = 'failed'; window.__BOOT.err = msg;
@@ -80,7 +93,10 @@ function bump(n = 1) {
   loadedSteps = Math.min(LOAD_STEPS, loadedSteps + n);
   const pct = Math.round((loadedSteps / LOAD_STEPS) * 100);
   $('bar').style.width = pct + '%';
-  $('pct').textContent = pct + '%';
+  // the bar is steps done, not readiness: at 100 percent the model may still be decoding,
+  // and a finished-looking screen with no start button is what a lost tap feels like
+  $('pct').textContent = pct >= 100 ? 'starting\u2026' : pct + '%';
+  if (window.__BOOT && window.__BOOT.tex) $('pct').textContent = pct + '% \u00b7 ' + String(window.__BOOT.tex).split('/').pop();
 }
 
 const input = createInput(document);
@@ -401,7 +417,6 @@ window.__release = () => { window.__FREEZE = false; };
 
 // ---------------- start ----------------
 $('go').addEventListener('click', () => {
-  tapsReceived++;
   if (!window.__READY || !truck) {
     // the tap is real and the player is waiting: hold it and say so
     pendingStart = true;
@@ -413,6 +428,7 @@ $('go').addEventListener('click', () => {
   startGame();
 });
 function startGame() {
+  if (started) return;                       // the page-level tap and the button both land
   started = true;
   if (truck) {
     // the rig is 13.7 m of trailer: at 22 m back and 6.6 m up the chase camera sat just
