@@ -135,7 +135,7 @@
     ctx.clearRect(0, 0, S, S);
     ctx.save();
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = '#2b2117'; ctx.fillRect(0, 0, S, S);
+    ctx.fillStyle = '#120f0c'; ctx.fillRect(0, 0, S, S);
 
     if (s) {
       ctx.translate(cx, cy);
@@ -145,10 +145,10 @@
 
       // schematic: the asphalt is drawn 1.4x wider than it is so it stays
       // readable at phone size
-      const hw = road.halfWidth * 1.4;
+      const hw = road.halfWidth * 1.9;
       ctx.fillStyle = 'rgba(120,102,76,.92)';
       ctx.fillRect(-hw - 2.6, -80, hw * 2 + 5.2, road.length + 160);
-      ctx.fillStyle = 'rgba(158,164,172,.97)';
+      ctx.fillStyle = 'rgba(196,203,212,1)';
       ctx.fillRect(-hw, -80, hw * 2, road.length + 160);
 
       ctx.strokeStyle = 'rgba(40,42,46,.45)';
@@ -159,7 +159,7 @@
 
       // the route, drawn the way the reference map draws it: one bold red line
       ctx.strokeStyle = 'rgba(226,42,52,.82)';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 3.2;
       ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(0, -80); ctx.lineTo(0, road.length); ctx.stroke();
 
@@ -169,7 +169,7 @@
 
       if (route && route.length > 1) {
         ctx.strokeStyle = 'rgba(255,74,61,.9)';
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = 3.6;
         ctx.lineJoin = 'round';
         ctx.beginPath();
         ctx.moveTo(route[0][0], route[0][1]);
@@ -186,10 +186,10 @@
     ctx.lineWidth = S * 0.011;
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(0, -S * 0.082);
-    ctx.lineTo(S * 0.055, S * 0.062);
-    ctx.lineTo(0, S * 0.030);
-    ctx.lineTo(-S * 0.055, S * 0.062);
+    ctx.moveTo(0, -S * 0.105);
+    ctx.lineTo(S * 0.072, S * 0.080);
+    ctx.lineTo(0, S * 0.038);
+    ctx.lineTo(-S * 0.072, S * 0.080);
     ctx.closePath();
     ctx.fill(); ctx.stroke();
     ctx.restore();

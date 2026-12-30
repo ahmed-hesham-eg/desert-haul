@@ -168,11 +168,11 @@
   position: absolute;
   left: calc(8px + env(safe-area-inset-left));
   top: calc(8px + env(safe-area-inset-top));
-  width: clamp(58px, 23vh, 100px);
-  height: clamp(58px, 23vh, 100px);
+  width: clamp(64px, 26vh, 108px);
+  height: clamp(64px, 26vh, 108px);
   border-radius: 50%;
   overflow: hidden;
-  background: rgba(6, 9, 11, .58);
+  background: rgba(4, 6, 8, .82);
   box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .40), 0 4px 14px rgba(0, 0, 0, .55);
 }
 .dh-map canvas { width: 100%; height: 100%; display: block; }
