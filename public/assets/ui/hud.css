@@ -406,8 +406,9 @@ body #panel {
   flex-direction: column;
   gap: 8px;
   width: clamp(286px, 47vw, 400px);
+  max-width: calc(100vw - 20px);   /* never wider than the phone it is opened on */
   min-width: 0;
-  max-height: 54vh;
+  max-height: calc(100vh - 12px);   /* was 54vh: on a 360 px tall phone that cut the panel off before the Steering row */
   overflow: auto;
   padding: 10px 14px 12px;
   border-radius: 14px;
@@ -416,6 +417,23 @@ body #panel {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+}
+/* short landscape phones: tighten the panel so every row fits without scrolling */
+@media (max-height: 430px) {
+  body #panel { gap: 5px; padding: 8px 12px 9px; }
+  body #panel .prow { font-size: 11.5px; }
+  body #panel .seg button { padding: 6px 10px; min-height: 32px; }
+  body #panel .credit { font-size: 9px; line-height: 1.3; }
+  body #panel .buildrow { font-size: 13px; }
+}
+/* the smallest landscape phones: one more notch, so nothing needs scrolling */
+@media (max-height: 375px) {
+  body #panel { gap: 4px; padding: 6px 10px 7px; max-height: calc(100vh - 4px); }
+  body #panel .prow { font-size: 11px; }
+  body #panel .seg button { padding: 5px 9px; min-height: 30px; }
+  body #panel .credit { font-size: 8.5px; line-height: 1.25; }
+  body #panel .buildrow { font-size: 12px; }
+  body #panel .prow.stats { padding-bottom: 5px; }
 }
 body #panel.on { display: flex; }
 body #panel .prow {
