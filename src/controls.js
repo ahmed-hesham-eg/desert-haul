@@ -150,6 +150,9 @@ export function createInput(root) {
   window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
   const dropAllInput = () => {
     keys.clear(); pointerPad.clear(); drag = null;
+    // a button that keeps its hit class after the input is dropped reads as still pressed:
+    // the pedal falls away while the screen says the foot is on it
+    try { document.querySelectorAll('.hit').forEach((el) => el.classList.remove('hit')); } catch (_) {}
     for (const n of Object.keys(pad)) setPad(n, false);
     if (typeof window !== 'undefined' && window.__chevron) { window.__chevron.l = 0; window.__chevron.r = 0; }
   };
@@ -231,6 +234,11 @@ export function createInput(root) {
     state.ctrl = CTRL;
     state.ctrlSens = CTRL.sens;
     state.wheelAngle = steerAngle;
+    // the deadzone and the rate limit, so a harness can quote them instead of guessing
+    state.dzPx = DZ_PX;
+    state.dzRad = DZ_PX / ((wheelEl ? wheelEl.getBoundingClientRect().width / 2 : 100) * 0.75);
+    state.rateRad = RATE;
+    state.lockRad = WHEEL_LOCK;
     state.handbrake = has(' ');
     return state;
   };
@@ -260,6 +268,13 @@ export function createAudio(opts) {
   let engine = null, engineGain = null, tyre = null, tyreGain = null, pull = null, bodyF = null;
   let wind = null, road = null, turbo = null, turboGain = null;
   let started = false, muted = false;
+  const layers = {}; const missingAudio = [];   // brake/air layer, filled by start()
+  let lastBrake = 0;                              // rising-edge detector for the air release
+  let duckStart = -1;                             // the air release ducks the engine, linear, over 350 ms
+  const VMAX = 40;                                // m/s, the truck's top speed: C = v / VMAX
+  let lastMix = null;                             // what the last frame asked the engine gain to be
+  let airRelease = null;                          // decoded one-shot, loaded in start()
+  const timers = { leakOn: false, leakNext: 0, compOn: true, compNext: 0 };
 
   async function start() {
     if (started) return;
@@ -280,11 +295,57 @@ export function createAudio(opts) {
       await Promise.all([
         load('engine', './assets/engine.ogg'),
         load('tyre', './assets/tyre.ogg'),
-        load('air', './assets/air.ogg'),
       ]);
     } catch (e) {
       return;
     }
+
+    // --- brake and air layer -------------------------------------------------
+    // These files arrive already filtered and normalised, so NOTHING here may add a
+    // filter: the table's gains are the only level control. A second filter at the same
+    // settings would take another 60 percent of the energy, which is the mistake the
+    // tyre layer paid for. Each file loads on its own, so a missing one costs only
+    // itself instead of silencing the whole game.
+    // كل ملفات الصوت دي بتوصل جاهزة ومفلترة، والفلتر متطبق جواها قبل التطبيع. الكود مش محتاج
+    // يضيف أي فلتر على أي ملف منها. لو حد حط فلتر تاني بنفس القيم، هيخسر نفس نسبة الطاقة تاني
+    // (من 37% لـ 59% حسب الملف) والطبقة هتندفن، وده نفس الغلط اللي حصل مع الكاوتش. اللي محتاج
+    // يتحدد في الكود هو الـ gain والـ playbackRate والتوقيت بس.
+    const LAYERS = [
+      // key, url, table gain
+      ['brakeLight', './assets/brake-friction-light.ogg', 0.42],
+      ['brakeHard', './assets/brake-friction-hard.ogg', 0.50],
+      ['squeal', './assets/brake-squeal-loop.ogg', 0.90],
+      ['airLeak', './assets/air-leak.ogg', 0.30],
+      ['compressor', './assets/air-compressor.ogg', 0.30],
+      ['windHiss', './assets/wind-hiss-loop.ogg', 0.35],
+    ];
+    await Promise.all(LAYERS.map(async ([key, url, gain]) => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(res.status + ' ' + url);
+        const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+        const s = ctx.createBufferSource();
+        s.buffer = buf; s.loop = true;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        s.connect(g).connect(master);          // source -> gain -> master, nothing else
+        s.start();
+        layers[key] = { s, g, base: gain };
+      } catch (e) { missingAudio.push(url); }
+    }));
+    // the air release is a one-shot, with the engine ducked under it
+    try {
+      const res = await fetch('./assets/brake-air-release.ogg');
+      if (res.ok) airRelease = await ctx.decodeAudioData(await res.arrayBuffer());
+      else missingAudio.push('./assets/brake-air-release.ogg');
+    } catch (e) { missingAudio.push('./assets/brake-air-release.ogg'); }
+    window.__audioMissing = missingAudio;
+
+    // air leak: on for 2-4 s on a random 20-40 s timer, not running all the time
+    // compressor: runs 25-40 s, rests 15-25 s
+    timers.leakNext = ctx.currentTime + 8 + Math.random() * 12;
+    timers.compNext = ctx.currentTime + 25 + Math.random() * 15;
+    if (layers.compressor) layers.compressor.g.gain.value = layers.compressor.base;
 
     // one real heavy-vehicle diesel loop, used twice: a body layer and a load layer
     const mkLoop = (buf, type, freq, q, gain, offset) => {
@@ -335,14 +396,24 @@ export function createAudio(opts) {
     master.gain.setTargetAtTime(muted ? 0 : 0.26, ctx.currentTime, 0.9);
   }
 
-  function update(rpm, load, speed, when) {
+  function update(rpm, load, speed, when, brake) {
     if (!ctx || !engine) return;
     const t = (when === undefined) ? ctx.currentTime : when;
     const r = Math.min(1, Math.max(0, (rpm - 500) / 1900));   // governor is 2400 rpm now
     // one real big-diesel recording (firing note ~33 Hz at its own pitch). Idle sits
     // just above unity, the governor at 2.1x, so the note stays deep all the way up.
     engine.playbackRate.setTargetAtTime(0.95 + r * 1.25, t, 0.10);
-    engineGain.gain.setTargetAtTime(0.27 + r * 0.20 + load * 0.13, t, 0.12);
+    // the duck is a multiplier here, not a scheduled ramp: update() rewrites this gain every
+    // frame, so anything scheduled on it would be cancelled on the next frame
+    // linear envelope, not an exponential approach: -3 dB reached exactly 350 ms after the
+    // release fires, then straight back over 150 ms to the value it had before
+    let duck = 1;
+    const dt0 = t - duckStart;
+    if (duckStart >= 0 && dt0 >= 0 && dt0 < 0.35) duck = 1 - 0.292 * (dt0 / 0.35);
+    else if (duckStart >= 0 && dt0 >= 0.35 && dt0 < 0.50) duck = 0.708 + 0.292 * ((dt0 - 0.35) / 0.15);
+    const baseGain = 0.27 + r * 0.20 + load * 0.13;
+    lastMix = { r: +r.toFixed(3), load: +load.toFixed(3), duck: +duck.toFixed(3), base: +baseGain.toFixed(4), target: +(baseGain * duck).toFixed(4) };
+    engineGain.gain.setTargetAtTime(baseGain * duck, t, 0.012);
     if (bodyF) bodyF.frequency.setTargetAtTime(560 + r * 1500, t, 0.15);
     if (pull) {
       pull.s.playbackRate.setTargetAtTime(0.85 + r * 1.25, t, 0.10);
@@ -359,17 +430,61 @@ export function createAudio(opts) {
       turbo.frequency.setTargetAtTime(1500 + r * 2700, t, 0.12);
       turboGain.gain.setTargetAtTime(Math.max(0, r - 0.22) * (0.010 + load * 0.028), t, 0.15);
     }
+
+    // --- brake and air layer, driven from the same frame -------------------
+    const b = Math.min(1, Math.max(0, brake || 0));
+    // the release fires on the rising edge of the brake, once per application
+    if (b > 0.05 && lastBrake <= 0.05) airBrake();
+    lastBrake = b;
+    const moving = Math.abs(speed) > 2 / 3.6;
+    const L = layers;
+    if (L.brakeLight) L.brakeLight.g.gain.setTargetAtTime((b > 0.05 && moving) ? L.brakeLight.base : 0, t, 0.06);
+    if (L.brakeHard) L.brakeHard.g.gain.setTargetAtTime((b > 0.6 && moving) ? L.brakeHard.base : 0, t, 0.06);
+    if (L.squeal) {
+      // C is the normalised speed, v / vmax, with vmax the truck's own 40 m/s top
+      const C = Math.min(1, Math.abs(speed) / VMAX);
+      const on = b > 0.85 && C > 0.25;
+      L.squeal.g.gain.setTargetAtTime(on ? L.squeal.base : 0, t, on ? 0.083 : 0.117);  // 250 ms in, 350 ms out
+      L.squeal.s.playbackRate.setTargetAtTime(0.85 + C * 0.15, t, 0.2);
+    }
+    if (L.windHiss) L.windHiss.g.gain.setTargetAtTime(L.windHiss.base, t, 0.5);
+    // the two timed layers: the leak is intermittent, the compressor cycles
+    if (t > timers.leakNext) {
+      timers.leakOn = !timers.leakOn;
+      timers.leakNext = t + (timers.leakOn ? 2 + Math.random() * 2 : 20 + Math.random() * 20);
+      if (L.airLeak) L.airLeak.g.gain.setTargetAtTime(timers.leakOn ? L.airLeak.base : 0, t, 0.4);
+    }
+    if (t > timers.compNext) {
+      timers.compOn = !timers.compOn;
+      timers.compNext = t + (timers.compOn ? 25 + Math.random() * 15 : 15 + Math.random() * 10);
+      if (L.compressor) L.compressor.g.gain.setTargetAtTime(timers.compOn ? L.compressor.base : 0, t, 0.5);
+    }
   }
 
+  // one event, one source: the retired air.ogg is gone, this is the release
   function airBrake() {
-    if (!ctx || !buffers.air) return;
+    if (!ctx || !airRelease) return;
+    const t = ctx.currentTime;
     const s = ctx.createBufferSource();
-    s.buffer = buffers.air;
+    s.buffer = airRelease;
     const g = ctx.createGain();
-    g.gain.value = 0.5;
-    s.connect(g).connect(master);
-    s.start();
+    g.gain.value = 0.75;
+    s.connect(g).connect(master);          // no filter: the file is already finished
+    s.start(t);
+    // duck the engine under the release for 350 ms, then hand it straight back.
+    // It is a multiplier read by update(), so the engine's own per-frame gain cannot cancel it.
+    duckStart = t;
   }
+
+  // debug read-out for the capture harness and the tests: the live gain of every layer
+  window.__audioDbg = () => ({
+    engine: engineGain ? +engineGain.gain.value.toFixed(4) : null,
+    layers: Object.fromEntries(Object.entries(layers).map(([k, v]) => [k, +v.g.gain.value.toFixed(4)])),
+    missing: missingAudio.slice(),
+    mix: lastMix,
+    duck: !!(ctx && duckStart >= 0 && ctx.currentTime >= duckStart && ctx.currentTime < duckStart + 0.35),
+    hasRelease: !!airRelease,
+  });
 
   return {
     start,
