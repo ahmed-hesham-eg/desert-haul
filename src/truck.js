@@ -11,6 +11,8 @@ import { OFFROAD_X } from './road.js';
 
 const WHEEL_AXIS = new THREE.Vector3(0, 0, 1);   // the cockpit wheel's facing axis, in its own space
 const MASS_LOADED = 40000;   // kg, 5-axle combination at the EU limit [Dir. 96/53/EC]
+const MASS_BOBTAIL = 7677;   // kg, the tractor alone: front 5,237 + rear 2,440 [R440 LA4x2
+                             // R780 spec sheet, Pesos e Cargas]
 const MASS_EMPTY = 16000;    // kg, tractor + empty trailer
 const G = 9.81;
 const WHEEL_R = 0.52;
@@ -18,6 +20,19 @@ const WHEEL_R = 0.52;
 // it was a fudge that made the turn radius come out near the right size. With the real
 // wheelbase in place the lock angle is what sets the radius, so the lock is the real one too.
 const WHEELBASE = 3.70;
+// The R440's steering geometry, from the road tests: 4.9 turns lock to lock, 23.5:1
+// overall, 43.37 deg inner and 31.75 deg outer at full lock, 14.80 m turning circle.
+// Those four are one shape, not four numbers: a 3.70 m wheelbase with a 2.06 m track
+// gives the 43.37/31.75 split at a 4.945 m rear-axle radius, and that radius puts the
+// outer front corner on 7.40 m once the body's front overhang is added, which is the
+// 14.80 m the sheet quotes. The bicycle angle the physics uses at full lock is the
+// atan of that radius, 36.81 deg - NOT the 26.57 the old code used, which was the
+// 7.40 m read as if it were the rear-axle radius rather than the outer corner.
+const TRACK_W = 2.06;                 // m, front axle track [R440 LA4x2, 2,061 mm]
+const TURN_R_REAR = 4.945;            // m, rear-axle radius at full lock
+const STEER_CURVE_LINEAR = 0.25;      // THE input-feel parameter: share of the input
+                                      // that is linear, the rest cubic. Softening the
+                                      // steering is this one number and nothing else.
 const TRAILER_LEN = 7.4;
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
 const PUSH_GAIN = 0;                 // rad/s of yaw the trailer can pull back at full hinge
@@ -60,6 +75,9 @@ const BODY_HALF_W = 1.28;      // 2.56 m across, mirrors excluded
 const TRACTOR_FRONT = 2.55;    // metres ahead of the reference point
 const TRACTOR_REAR = 3.30;
 const TRAILER_LEN_B = 7.35;    // hinge to trailer tail
+const _v3 = new THREE.Vector3();
+const _invM = new THREE.Matrix4();
+const _localM = new THREE.Matrix4();
 const HITCH_BACK = 2.20;       // reference point to the fifth wheel
 
 // ---- the model seam ---------------------------------------------------------
@@ -198,6 +216,10 @@ export class Truck {
     this.wheels = [];
     this.time = 0;
     this.mass = MASS_LOADED;
+    this.coupled = true;           // the trailer is on the fifth wheel
+    this.gearRepick = false;       // a coupling change made while rolling defers the pick
+    this.parkedTrailer = null;     // world pose the trailer keeps when it is dropped
+    this.trailerWrap = null;       // the trailer node that is actually drawn
     this.tractionMax = 0;          // tyre limit, first frame unlimited
     this.dl = new Drivetrain({ mass: this.mass });
     this._models = new Map();   // one decode per URL: the body and the cab are the same file
@@ -393,7 +415,16 @@ export class Truck {
         const wrap = new THREE.Group();
         wrap.scale.setScalar(K);
         wrap.add(tm);
-        cabPivot.add(wrap);
+        // The trailer that is DRAWN is this one, not the 'trailer' node in semi.glb, which
+        // is hidden below. Until now it was added to cabPivot: rigid with the tractor, and
+        // pitching with the cab. It goes on the model root instead, with its origin on the
+        // kingpin, so rotating it articulates the trailer about the fifth wheel.
+        // Verified against the live scene: reparenting and moving the pivot to the kingpin
+        // leaves the trailer's world position unchanged to 1 mm.
+        wrap.position.set(0, 0, -HITCH_BACK);
+        tm.position.z = (-50.06 / 12.91 + HITCH_BACK) * 12.91;   // keep the body where it was
+        model.add(wrap);
+        this.trailerWrap = wrap;
         this.sourcedTrailer = tm;
         const bb = new THREE.Box3().setFromObject(tm);
         console.log('SOURCED trailer box ' + JSON.stringify({ z: [ +bb.min.z.toFixed(2), +bb.max.z.toFixed(2) ], y: [ +bb.min.y.toFixed(2), +bb.max.y.toFixed(2) ] }));
@@ -912,10 +943,51 @@ export class Truck {
   // because there |x| IS the distance to the centre line
   setCentreQuery(fn) { this.centreQuery = typeof fn === 'function' ? fn : null; }
 
+  // Drop the trailer or pick it up. This is the only way to be a bobtail: the mass, the
+  // tyre limit and the articulation all follow the coupling, and a dropped trailer keeps
+  // the world pose it had when it came off, so the driver has to go back for it.
+  setCoupled(on) {
+    if (on === this.coupled) return false;
+    if (!on) {
+      const node = this.trailerWrap || this.trailerPivot;
+      if (node) {
+        node.updateWorldMatrix(true, false);
+        this.parkedTrailer = node.matrixWorld.clone();
+      }
+      this.coupled = false;
+      this.mass = MASS_BOBTAIL;
+    } else {
+      // only from close by and slow: the fifth wheel has to reach the kingpin
+      const kx = this.pos.x - Math.sin(this.yaw) * HITCH_BACK;
+      const kz = this.pos.z - Math.cos(this.yaw) * HITCH_BACK;
+      if (this.parkedTrailer) {
+        // the wrapper's origin is the kingpin, so this is kingpin to kingpin
+        const px = this.parkedTrailer.elements[12], pz = this.parkedTrailer.elements[14];
+        if (Math.hypot(kx - px, kz - pz) > 10 || Math.abs(this.speed) > 2) return false;
+      }
+      this.coupled = true;
+      this.parkedTrailer = null;
+      this.mass = MASS_LOADED;
+      this.trailerYaw = this.yaw;      // pick it up square
+      this.trailerYawRate = 0;
+    }
+    this.dl.mass = this.mass;
+    // The start gear follows the load. Re-picking mid-drive would jump the box to a launch
+    // gear at 60 km/h, so if the truck is moving the pick is deferred and taken at the next
+    // moment it is below walking pace - otherwise a bobtail keeps the loaded truck's 2L and
+    // pays about a second to 60 for it.
+    this.gearRepick = true;
+    if (Math.abs(this.speed) < 0.5) { this.dl.gear = this.dl.pickStartGear(); this.gearRepick = false; }
+    this.tractionMax = 0;                     // recomputed on the next step
+    return true;
+  }
+
   reset() {
     this.pos.set(0, 0, 6);
     this.yaw = 0; this.speed = 0; this.steer = 0; this.gear = 1;
     this.trailerYaw = 0; this.trailerYawRate = 0; this.distance = 0; this.roadZ = 0; this.odometer = 0; this.roll = 0; this.pitch = 0;
+    this.coupled = true; this.parkedTrailer = null; this.mass = MASS_LOADED; this.gearRepick = false;
+    if (this.trailerPivot) this.trailerPivot.visible = true;
     this.rpm = ENGINE.RPM_IDLE; this.shiftT = 0;
     this.dl = new Drivetrain({ mass: this.mass });
     this.pitchVel = 0; this.squat = 0; this.shiftBlip = 0; this.shiftFlare = 0; this.shiftLoad = 1;
@@ -944,7 +1016,10 @@ export class Truck {
         this.eyeRig.position.y = (wantY + this.eyeBaseZ * sy) / cy;
       }
     }
-    if (this.trailerPivot) this.trailerPivot.rotation.y = this.trailerYaw - this.yaw;
+    if (this.coupled) {
+      if (this.trailerWrap) this.trailerWrap.rotation.y = this.trailerYaw - this.yaw;
+      if (this.trailerPivot) this.trailerPivot.rotation.y = this.trailerYaw - this.yaw;
+    }
     if (this.cab) {
       // the on-screen control and this wheel read the same angle: input.steerAngle
       const wa = (input && typeof input.steerAngle === 'number') ? input.steerAngle : 0;
@@ -981,13 +1056,25 @@ export class Truck {
           kmh, rpm: this.rpm });
       }
     }
+    // Ackermann: the two front wheels do not turn the same amount. From the bicycle angle
+    // the physics uses, recover the rear-axle radius and give each wheel its own angle, so
+    // at full lock the inside wheel reads 43.4 deg and the outside 31.8 - the sheet's split,
+    // which falls out of the wheelbase and the track rather than being typed in.
+    const ack = this.ackermann();
+    const rvx = Math.cos(this.yaw), rvz = -Math.sin(this.yaw);   // the truck's right, in world
+    const sideOf = (node) => {
+      node.getWorldPosition(_v3);
+      return ((_v3.x - this.pos.x) * rvx + (_v3.z - this.pos.z) * rvz) >= 0 ? 1 : -1;
+    };
     for (const w of this.wheels) {
-      if (w.steer) w.node.rotation.y = -this.steer;
+      if (w.steer) w.node.rotation.y = -(sideOf(w.node) > 0 ? ack.right : ack.left);
       w.mesh.rotation.x = -this.wheelSpin;
     }
     if (this.scaniaWheels) {
       for (const w of this.scaniaWheels) {
-        if (w.steer) w.pivot.rotation.y = -this.steer * 0.62;
+        // the visible Scania wheels keep their existing 0.62 visual factor; the physics and
+        // the semi.glb wheels carry the true angle
+        if (w.steer) w.pivot.rotation.y = -(sideOf(w.pivot) > 0 ? ack.right : ack.left) * 0.62;
         w.pivot.rotation.x = -this.wheelSpin * (WHEEL_R / w.r);
       }
     }
@@ -1008,6 +1095,20 @@ export class Truck {
     }
   }
 
+  // inner and outer front-wheel angles for the current bicycle angle
+  ackermann() {
+    const a = Math.abs(this.steer);
+    if (a < 1e-4) return { left: 0, right: 0 };
+    const R = WHEELBASE / Math.tan(a);                 // rear-axle radius, m
+    const inner = Math.atan(WHEELBASE / Math.max(0.6, R - TRACK_W / 2));
+    const outer = Math.atan(WHEELBASE / (R + TRACK_W / 2));
+    // positive steer decreases yaw, which swings the heading toward -x, and +x is the
+    // truck's right: so positive steer is a LEFT turn, and the left wheel is the inner one
+    const left = this.steer > 0 ? inner : outer;
+    const right = this.steer > 0 ? outer : inner;
+    return { left, right };
+  }
+
   collideBarriers(h) {
     const list = this.barriers;
     if (!list || !list.length) return;
@@ -1021,11 +1122,15 @@ export class Truck {
       [this.pos.x + fx * TRACTOR_FRONT - rx * BODY_HALF_W, this.pos.z + fz * TRACTOR_FRONT - rz * BODY_HALF_W],
       [this.pos.x - fx * TRACTOR_REAR + rx * BODY_HALF_W, this.pos.z - fz * TRACTOR_REAR + rz * BODY_HALF_W],
       [this.pos.x - fx * TRACTOR_REAR - rx * BODY_HALF_W, this.pos.z - fz * TRACTOR_REAR - rz * BODY_HALF_W],
+    ];
+    // the trailer's box only exists while it is on the fifth wheel; a parked one is not
+    // being driven and must not collide with the tractor that left it
+    if (this.coupled) pts.push(
       [hx - tfx * TRAILER_LEN_B + trx * BODY_HALF_W, hz - tfz * TRAILER_LEN_B + trz * BODY_HALF_W],
       [hx - tfx * TRAILER_LEN_B - trx * BODY_HALF_W, hz - tfz * TRAILER_LEN_B - trz * BODY_HALF_W],
       [hx + trx * BODY_HALF_W, hz + trz * BODY_HALF_W],
       [hx - trx * BODY_HALF_W, hz - trz * BODY_HALF_W],
-    ];
+    );
     // Two shapes of barrier. The desert road's rails are axis-aligned: x constant between two
     // z values. The track's rails follow a curve, so each one is a short segment with its own
     // outward normal, and the correction is a vector rather than a push along x.
@@ -1117,13 +1222,19 @@ export class Truck {
     // --- steering ---
     // --- steering: deadzone, shaped curve, speed-scaled lock, capped rate ---
     const sp = Math.abs(this.speed);
+    // a coupling change made while rolling is picked up here, at the first moment the box
+    // can be re-chosen without a jump
+    if (this.gearRepick && Math.abs(this.speed) < 0.5) {
+      this.dl.gear = this.dl.pickStartGear();
+      this.gearRepick = false;
+    }
     const spN = THREE.MathUtils.clamp(sp / 26, 0, 1);
     // The parked lock is the angle that gives the R440's published 7.40 m turning radius on
     // its own 3.70 m wheelbase: atan(3.70 / 7.40) = 26.6 deg. Usable lock then shrinks with
     // speed to 6 deg at 94 km/h. The exponent was 0.6, which collapsed the lock straight away
     // (78% of it gone by 10 km/h); 1.6 holds the real lock at walking pace, where the 7.40 m
     // actually lives, and only tapers once the truck is moving.
-    const LOCK_PARK = Math.atan(WHEELBASE / 7.40);      // 0.4637 rad = 26.57 deg
+    const LOCK_PARK = Math.atan(WHEELBASE / TURN_R_REAR);   // 0.6425 rad = 36.81 deg
     const lockMax = THREE.MathUtils.lerp(LOCK_PARK, 0.105, Math.pow(spN, 1.6));
     // input deadzone 3% of travel, then a gentle-centre curve (45% linear + 55% cubic)
     const DEAD = 0.01;
@@ -1132,7 +1243,7 @@ export class Truck {
     // sensitivity (0.4-1.5) changes how much wheel travel it takes to reach a given
     // road-wheel angle; the maximum lock itself is unchanged
     const sens = (input.ctrlSens === undefined ? 1 : input.ctrlSens);
-    const shaped = Math.min(1, (0.25 * u + 0.75 * u * u * u) * sens);
+    const shaped = Math.min(1, (STEER_CURVE_LINEAR * u + (1 - STEER_CURVE_LINEAR) * u * u * u) * sens);
     const steerTarget = shaped * lockMax;
     // wheel travel is rate limited: 28 deg/s of road wheel at rest, 14 deg/s at speed
     const rate = THREE.MathUtils.lerp(28, 14, spN) * Math.PI / 180;
@@ -1186,30 +1297,33 @@ export class Truck {
     // snapping to it, and the force it needs in order to turn is fed back into the
     // tractor through the hinge.
     const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-    const hitchAngle = wrapPi(this.yaw - this.trailerYaw);
-    const wanted = (this.speed / TRAILER_LEN) * Math.sin(hitchAngle);
-    // a heavier load answers the hitch more slowly: 0.30 s empty, 0.75 s fully laden
-    const tau = 0.30 + 0.45 * THREE.MathUtils.clamp(this.mass / MASS_LOADED, 0, 1);
-    // the tyres of a trailer that is already swung round bite harder: the further the hinge
-    // is open, the faster the trailer follows the hitch, which is what stops it folding.
-    // This is the physical stand-in for the made-up push force.
-    // no artificial cap: the sweep showed 1.6, 4 and 8 all landing on the same hinge, which
-    // was this clamp and not the physics. The bite is allowed to grow with the angle.
-    const bite = 1 + TRAILER_SCRUB * Math.abs(wrapPi(this.yaw - this.trailerYaw));
-    this.trailerYawRate += (wanted * bite - this.trailerYawRate) * Math.min(1, h / tau);
-    this.trailerYaw += this.trailerYawRate * h;
-    if (Math.abs(this.speed) < 0.05) {
-      this.trailerYaw += (this.yaw - this.trailerYaw) * Math.min(1, h * 3);
+    if (this.coupled) {
+      // The classic off-tracking relation, integrated directly: the trailer's heading rate is
+      // set by the tractor's speed, the trailer's wheelbase and the articulation angle, and
+      // by nothing else. It used to be pushed through a first-order lag (0.30-0.75 s) and
+      // multiplied by 1 + 1.6|hinge|, which under-articulated by 30-42 percent and left the
+      // trailer tracking OUTSIDE the tractor's path instead of cutting the corner.
+      const hitchAngle = wrapPi(this.yaw - this.trailerYaw);
+      this.trailerYawRate = (this.speed / TRAILER_LEN) * Math.sin(hitchAngle);
+      this.trailerYaw += this.trailerYawRate * h;
+      // the fifth wheel has real travel: past ~85 deg the trailer would be through the cab
+      const hinge = THREE.MathUtils.clamp(wrapPi(this.trailerYaw - this.yaw), -MAX_HINGE, MAX_HINGE);
+      this.trailerYaw = this.yaw + hinge;
+      this.hinge = hinge;
+      this.trailerYawRate = Math.abs(this.speed) < 0.05 ? 0 : this.trailerYawRate;
+    } else {
+      this.hinge = 0;
       this.trailerYawRate = 0;
+      // A dropped trailer stays where it was dropped. Its pivot is parented to the tractor,
+      // so every frame the parked world pose is converted back into the parent's space.
+      const parked = this.trailerWrap || this.trailerPivot;
+      if (parked && this.parkedTrailer && parked.parent) {
+        parked.parent.updateWorldMatrix(true, false);
+        _invM.copy(parked.parent.matrixWorld).invert();
+        _localM.multiplyMatrices(_invM, this.parkedTrailer);
+        _localM.decompose(parked.position, parked.quaternion, parked.scale);
+      }
     }
-    // the trailer resists being swung: the hinge pulls the tractor back towards straight
-    let hinge = THREE.MathUtils.clamp(wrapPi(this.trailerYaw - this.yaw), -MAX_HINGE, MAX_HINGE);
-    const push = Math.min(1, Math.abs(hinge) / 0.35) * Math.min(1, Math.abs(this.speed) / 10);
-    this.yaw += Math.sign(hinge) * push * PUSH_GAIN * h;
-    // the fifth wheel has real travel: past ~85 deg the trailer would be through the cab
-    hinge = THREE.MathUtils.clamp(wrapPi(this.trailerYaw - this.yaw), -MAX_HINGE, MAX_HINGE);
-    this.trailerYaw = this.yaw + hinge;
-    this.hinge = hinge;
 
     // --- body motion ---
     const latAccel = this.speed * yawRate;

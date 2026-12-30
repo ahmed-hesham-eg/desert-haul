@@ -702,6 +702,10 @@ $('resetBtn').addEventListener('click', () => {
 });
 window.addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'c') setCam(camMode === 'cockpit' ? 'chase' : 'cockpit');
+  // H drops the trailer or picks it up: the only way to drive the tractor as a bobtail.
+  // Dropping it leaves it where it came off; picking it up needs the tractor within 10 m
+  // of the kingpin and under 2 m/s, so it cannot be collected from across the map.
+  if (e.key.toLowerCase() === 'h' && truck && started) truck.setCoupled(!truck.coupled);
 });
 {
   const cv = $('c');

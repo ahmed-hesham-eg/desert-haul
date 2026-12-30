@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v21';   // v21: the brake squeal decides once on the press instead of flapping 0.8-2.5 times a second, and the engine roughness band sits above the turbo tone
+const CACHE = 'desert-haul-v22';   // v22: real off-tracking for the trailer, and a coupling state on H
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
