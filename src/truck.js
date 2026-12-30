@@ -208,8 +208,16 @@ export class Truck {
     // attempt, so a stalled model reached the failed state at 61.5 s: measured on a blocked
     // GLB, 20.45 s boot watchdog / 31.27 s first deadline / 61.48 s failed. A player who has
     // already waited half a minute gets a state, not another half minute of nothing.
-    const DEADLINE_MS = 26000;          // total, both attempts together, so the failed state lands under 30 s from navigation
-    const FIRST_MS = 18000;             // a normal load measures 8 s, so 18 s is 2.25x headroom
+    // The deadline used to be an ELAPSED-TIME clock: 18 s for the first attempt, 26 s for both.
+    // On a phone that boots in 22-31 s the clock fired on a download that was still moving, and
+    // the tester measured exactly that: 1 cold load in 10 failed at 10 percent with
+    // 'model timed out: ./assets/semi.glb' while the same build loaded in 8.6 s on a desktop box.
+    // Same treatment the texture path got: the clock is SILENCE, reset by every progress event,
+    // with a hard cap so a load that truly hangs still ends in a state. The model stays fatal -
+    // a flat colour where the truck should be is not a game - but only a stopped transfer is.
+    const STALL_MS = 8000;   // no bytes for 8 s is a stall
+    const PARSE_MS = 20000;  // bytes are in; allow for decode before calling it a stall
+    const CAP_MS = 45000;    // total for both attempts, so 'failed' still lands bounded
     const t0 = Date.now();
     // A cold-load test needs the 3.2 MB GLB to come down again, not just the page: a ?cb= on
     // the page busts the HTML, the worker and nothing else, so every "cold" run was a cache
@@ -222,21 +230,28 @@ export class Truck {
     return new Promise((resolve, reject) => {
       let settled = false, timer = null;
       const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
+      let attemptNo = 0;
+      const arm = (ms) => {
+        clearTimeout(timer);
+        const left = Math.max(0, CAP_MS - (Date.now() - t0));
+        timer = setTimeout(() => {
+          if (settled) return;
+          if (attemptNo === 0) { attempt(1); return; }
+          finish(reject, new Error('model timed out: ' + url));
+        }, Math.max(1, Math.min(ms, left)));
+      };
       const attempt = (n) => {
+        attemptNo = n;
         // the label carries the FILE as well as the role: the first model was labelled
         // 'scania' while it was fetching semi.glb, and that mislabel sent a cold-load
         // investigation after the wrong asset. A label that names its own file cannot drift.
         const tag = (label ? label + ' ' : '') + (String(url).split('/').pop() || '');
         if (typeof window !== 'undefined' && window.__BOOT) window.__BOOT.tex = tag + (n ? ' (retry)' : '');
-        const left = Math.max(4000, DEADLINE_MS - (Date.now() - t0));
-        timer = setTimeout(() => {
-          if (settled) return;
-          if (n === 0) { attempt(1); return; }
-          finish(reject, new Error('model timed out: ' + url));
-        }, n === 0 ? Math.min(FIRST_MS, left) : left);
+        arm(STALL_MS);
         loader.load(url, (g) => finish(resolve, g), (ev) => {
-          // a model that is still downloading is making progress, and the boot watchdog has to
-          // hear about it or a slow connection looks exactly like a hang
+          // a model that is still downloading is making progress: reset the clock, and tell the
+          // boot watchdog, or a slow connection looks exactly like a hang
+          if (ev && ev.total && ev.loaded >= ev.total) arm(PARSE_MS); else arm(STALL_MS);
           if (typeof window !== 'undefined' && window.__noteProgress) window.__noteProgress();
           if (onProgress) onProgress(ev);
         }, (err) => {
