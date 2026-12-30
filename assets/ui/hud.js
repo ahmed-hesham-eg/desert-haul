@@ -233,6 +233,36 @@
   }
   if (timeEl || statusEl || mapCv) tickClock();
 
+  /* ---- 5b. mirror the gear into the cluster centre ---- */
+  (function mirrorGear() {
+    const src = $('gearsel'), dst = $('dhGearMid');
+    if (src && dst) {
+      const sync = () => { if (dst.textContent !== src.textContent) dst.textContent = src.textContent; };
+      new MutationObserver(sync).observe(src, { childList: true, characterData: true, subtree: true });
+      sync();
+    }
+  })();
+
+  /* ---- 5c. integrated strip: mirror speed, rpm, gear ---- */
+  (function strip() {
+    const sp = $('spd'), gr = $('gearsel'), bar = $('dhStripBar');   // NOT dhRpm: that is the dial, already /100
+    const S = $('dhStripSpd'), R = $('dhStripRpm'), G = $('dhStripGear');
+    if (!S || !R || !G) return;
+    const sync = () => {
+      if (sp && S.textContent !== sp.textContent) S.textContent = sp.textContent;
+      // the strip shows a real figure; the dial shows rpm/100 on a 0-25 face. Reading the
+      // dial's text here printed '6 RPM'.
+      const raw = (window.__STATS && window.__STATS.dbg) ? window.__STATS.dbg.rpm : 0;
+      const rt = String(Math.round(raw / 10) * 10);
+      if (R.textContent !== rt) R.textContent = rt;
+      if (gr) { const on = gr.querySelector('button.on'); const g = on ? on.textContent.trim() : '';
+        if (G.textContent !== g) G.textContent = g; }
+      const v = (window.__STATS && window.__STATS.dbg) ? window.__STATS.dbg.rpm : 0;
+      if (bar) bar.style.setProperty('--rpm-fill', Math.max(0, Math.min(100, v / 2500 * 100)).toFixed(1) + '%');
+    };
+    setInterval(sync, 120); sync();
+  })();
+
   /* ---- 6. API ---------------------------------------------------------- */
   window.DesertHud = {
     setMission(m) {
