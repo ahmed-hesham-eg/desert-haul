@@ -211,7 +211,11 @@ export class Truck {
     this.shiftBlip = 0;     // seconds of rev blip left in the current shift
     this.shiftFlare = 0;    // revs the blip is allowed to reach
     this.shiftLoad = 1;     // 1 = full drive, 0 = torque cut (exposed for the engine sound)
-    this.wheelSpin = 0;
+    this.wheelSpin = 0;      // rotation at road speed, shared by every wheel
+    this.driveSpin = 0;      // the driven wheels: road speed plus slip, rad
+    this.driveSpinRate = 0;  // rad/s, so the spin-up and the settle are both smoothed
+    this.wheelSlip = 0;      // the driveline's excess-over-grip ratio, 0 when gripping
+    this.marks = null;       // world.marks, when the world offers one
     this.distance = 0; this.roadZ = 0; this.odometer = 0;
     this.accel = 0;
     this.offroad = false;
@@ -948,6 +952,8 @@ export class Truck {
   // the track hands over a distance-to-centre-line function; the straight road does not,
   // because there |x| IS the distance to the centre line
   setCentreQuery(fn) { this.centreQuery = typeof fn === 'function' ? fn : null; }
+  // the world's skid-mark sink: {emit({id,x,z,yaw,halfWidth,slip,surface}), flush()}
+  setMarks(m) { this.marks = (m && typeof m.emit === 'function') ? m : null; }
 
   // Fit an engine part by id. 'stock' restores the truck the project was audited against,
   // so the reference is always one call away and never a code change.
@@ -1124,10 +1130,14 @@ export class Truck {
     }
     if (this.scaniaWheels) {
       for (const w of this.scaniaWheels) {
-        // the visible Scania wheels keep their existing 0.62 visual factor; the physics and
-        // the semi.glb wheels carry the true angle
-        if (w.steer) w.pivot.rotation.y = -(sideOf(w.pivot) > 0 ? ack.right : ack.left) * 0.62;
-        w.pivot.rotation.x = -this.wheelSpin * (WHEEL_R / w.r);
+        // The drawn wheels get the SAME pair the semi.glb wheels above get, from the same
+        // `ack` - never a recomputation, so the two sets cannot drift apart again. They used
+        // to be multiplied by 0.62 here, which made the visible truck steer at 0.63 of its
+        // real angle: at full lock the drawn front wheels read 26.9 and 19.7 deg while the
+        // hidden semi.glb wheels, correctly, read 43.4 and 31.8.
+        if (w.steer) w.pivot.rotation.y = -(sideOf(w.pivot) > 0 ? ack.right : ack.left);
+        // the driven wheels turn faster than the road while the tyres are spinning
+        w.pivot.rotation.x = -(w.steer ? this.wheelSpin : this.driveSpin) * (WHEEL_R / w.r);
       }
     }
   }
@@ -1258,6 +1268,7 @@ export class Truck {
     this.speed = THREE.MathUtils.clamp(this.dl.v, -REV_TOP, DRIVE_TOP);
     this.rpm = this.dl.rpm;
     this.gear = this.dl.gear;                       // 0..13, an index into GEARBOX.labels
+    this.gearName = gearLabel(this.gear, dir);      // what the strip shows, readable outside
     this.shiftT = this.dl.shiftT;
     this.shiftLoad = this.dl.cutting ? 0 : 1;       // 1 = drive, 0 = torque cut (audio uses this)
     this.accel = this.dl.accel;
@@ -1278,7 +1289,8 @@ export class Truck {
     // a coupling change made while rolling is picked up here, at the first moment the box
     // can be re-chosen without a jump
     if (this.gearRepick && Math.abs(this.speed) < 0.5) {
-      this.dl.gear = this.dl.pickStartGear();
+      this.dl.startGear = this.dl.pickStartGear();
+      this.dl.gear = this.dl.startGear;
       this.gearRepick = false;
     }
     const spN = THREE.MathUtils.clamp(sp / 26, 0, 1);
@@ -1320,8 +1332,11 @@ export class Truck {
     const driveAxleLoad = Math.min(this.mass * DRIVE_AXLE_SHARE, DRIVE_AXLE_MAX);
     const tractionMax = mu * Math.max(0, driveAxleLoad * G + (this.mass * this.accel * HCG) / WHEELBASE);
     this.tractionMax = tractionMax;         // handed to the driveline next step
-    if (drive > tractionMax) { this.wheelSlip = (drive - tractionMax) / Math.max(1, tractionMax); drive = tractionMax; }
-    else this.wheelSlip = 0;
+    // The slip figure is the driveline's, not a second opinion computed here. This block used
+    // to compare `drive` - already clamped by the driveline's gripClamp - against tractionMax,
+    // so the excess had been removed one frame earlier and the number could only ever be 0.
+    // That is why the tester never saw wheelspin: the field existed and was never nonzero.
+    this.wheelSlip = this.dl.wheelSlip || 0;
 
     let yawRate = (this.speed * Math.tan(this.steer)) / WHEELBASE;
     const latMax = mu * (Nf + Nr) / this.mass;   // m/s^2 a tyre can hold
@@ -1403,6 +1418,26 @@ export class Truck {
     this.bob = bump * THREE.MathUtils.clamp(sp / 14, 0, 1) + (this.offroad ? Math.sin(this.time * 23) * 0.012 : 0);
 
     this.wheelSpin += (this.speed / WHEEL_R) * h;
+    // Driven wheels. At road speed they turn at road speed; while the tyres are spinning they
+    // turn faster, by the excess the driveline could not put down, and settle back when grip
+    // returns. The rear pair of the drawn truck is what the driver sees, so this is where a
+    // slip becomes visible without a number on the HUD.
+    const roadRate = this.speed / WHEEL_R;
+    const spinTarget = roadRate * (1 + Math.min(1.5, this.wheelSlip));
+    this.driveSpinRate += (spinTarget - this.driveSpinRate) * Math.min(1, h * (this.wheelSlip > 0.01 ? 14 : 3));
+    this.driveSpin += this.driveSpinRate * h;
+    // Skid marks: only while a driven wheel is actually sliding, and on the surface the truck
+    // is really on. The sink is the world's; if the world does not offer one, nothing draws.
+    if (this.marks && this.wheelSlip > 0.08 && this.scaniaWheels && this.scaniaWheels.length) {
+      const surface = this.offroad ? 'sand' : 'asphalt';
+      let n = 0;
+      for (const w of this.scaniaWheels) {
+        if (w.steer) continue;                     // the drive axle is the rear pair
+        w.pivot.getWorldPosition(_v3);             // the mark goes where the tyre actually is
+        this.marks.emit({ id: 'trk-r' + (n++), x: +_v3.x.toFixed(2), z: +_v3.z.toFixed(2),
+          yaw: this.yaw, halfWidth: 0.16, slip: this.wheelSlip, surface });
+      }
+    }
     // measured from the road module, not written out by hand: asphalt to 4.2, gravel to 6.2
     this.offroad = this.centreQuery
       ? this.centreQuery(this.pos.x, this.pos.z).d > OFFROAD_X
