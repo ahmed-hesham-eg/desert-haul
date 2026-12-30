@@ -14,10 +14,21 @@ await new Promise(r=>setTimeout(r,1500));
 const out=await p.evaluate(()=>{
   const g=(id)=>{const e=document.getElementById(id); if(!e) return null; const r=e.getBoundingClientRect(); const cs=getComputedStyle(e); return {x:+r.x.toFixed(1),y:+r.y.toFixed(1),w:+r.width.toFixed(1),h:+r.height.toFixed(1),display:cs.display};};
   const icons=document.querySelector('.dh-icons'); const ir=icons?icons.getBoundingClientRect():null;
+  const five={}; for (const id of ['dhSnd','dhReset','dhFull','dhCam','dhSet']) { const e=document.getElementById(id); if(e){const r=e.getBoundingClientRect(); five[id]={x:+r.x.toFixed(1),y:+r.y.toFixed(1),right:+r.right.toFixed(1)};} }
   return { gL:g('gL'), gR:g('gR'), strip:{spd:document.getElementById('dhStripSpd').textContent, gear:document.getElementById('dhStripGear').textContent, rpm:document.getElementById('dhStripRpm').textContent},
     icons: ir?{x:+ir.x.toFixed(1),y:+ir.y.toFixed(1),right:+ir.right.toFixed(1),n:icons.querySelectorAll('.dh-ico').length}:null,
-    map:g('dhMap'), card:g('dhMission') };
+    map:g('dhMap'), card:g('dhMission'), five };
 });
 await p.screenshot({path:'/tmp/strip.png'});
+// route complete: card and strip must not be touching, and both clocks must agree
+await p.evaluate(() => { const t = window.__truck; t.pos.z = 1999.4; t.odometer = 2140; });
+await p.waitForFunction('window.__ROUTE_DONE === true', { timeout: 30000 });
+await new Promise(r => setTimeout(r, 500));
+const done = await p.evaluate(() => {
+  const g = (id) => { const e = document.getElementById(id); if (!e) return null; const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return { display: cs.display, y: +r.y.toFixed(1), bottom: +(r.y + r.height).toFixed(1) }; };
+  return { bodyClass: document.body.className, card: g('dhMission'), strip: (() => { const e = document.getElementById('dhStrip'); const cs = getComputedStyle(e); return { display: cs.display }; })(),
+    panelTime: document.getElementById('doneStats').textContent, cardTime: (document.getElementById('dhTime') || {}).textContent };
+});
+console.log('ROUTE ' + JSON.stringify(done));
 console.log(JSON.stringify(out,null,1));
 await b.close(); srv.close();

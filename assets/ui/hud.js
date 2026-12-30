@@ -214,7 +214,10 @@
     const live = hudEl && hudEl.classList.contains('on');
     if (s && s.started) {
       if (!tripStart) tripStart = performance.now();
-      if (timeEl) timeEl.textContent = fmtTrip(performance.now() - tripStart);
+      // one run, one duration: the route-complete panel reads window.__routeT0, set by
+      // main.js startGame(). The card used its own first-tick timestamp, which is how the same
+      // run read 2:03 on the panel and 2:09 on the card.
+      if (timeEl) timeEl.textContent = fmtTrip(performance.now() - (window.__routeT0 || tripStart));
     }
     if (statusEl) {
       const d = s && typeof s.distance === 'number' ? s.distance : 0;
