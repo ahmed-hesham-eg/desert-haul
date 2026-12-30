@@ -13,7 +13,7 @@ const serve = () => new Promise((res) => { const s = http.createServer((q, r) =>
 (async () => {
   const along = +(process.argv[2] || 600);
   const out = process.argv[3] || '/downloads/furniture.png';
-  const top = process.argv[4] === 'top';
+  const mode = process.argv[4] || 'chase';
   const srv = await serve(); const port = srv.address().port;
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome',
     args: ['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--window-size=844,390'] });
@@ -23,7 +23,7 @@ const serve = () => new Promise((res) => { const s = http.createServer((q, r) =>
   await page.goto('http://127.0.0.1:' + port + '/', { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction('window.__READY === true', { timeout: 60000 });
   await page.click('#go'); await new Promise(r => setTimeout(r, 400));
-  const info = await page.evaluate((along, top) => {
+  const info = await page.evaluate((along, mode) => {
     const r = window.__renderer, sc = window.__scene, cam = window.__camera, THREE = window.__THREE;
     r.setAnimationLoop(null);
     const road = window.__worldRoad(), P = road.centre;
@@ -34,7 +34,12 @@ const serve = () => new Promise((res) => { const s = http.createServer((q, r) =>
     const p = at(along);
     const f = { x: Math.sin(p.yaw), z: Math.cos(p.yaw) };
     cam.up.set(0, 1, 0);
-    if (top) {
+    if (mode === 'near') {
+      // the driver's eye a few metres before the marker: what you read as you pass it
+      cam.fov = 62; cam.updateProjectionMatrix();
+      cam.position.set(p.x - f.x * 11, 1.75, p.z - f.z * 11);
+      cam.lookAt(new THREE.Vector3(p.x + f.x * 16, 1.6, p.z + f.z * 16));
+    } else if (mode === 'top') {
       cam.position.set(p.x, 26, p.z);
       cam.up.set(0, 0, 1);
       cam.lookAt(p.x, 0, p.z);
@@ -50,7 +55,7 @@ const serve = () => new Promise((res) => { const s = http.createServer((q, r) =>
     return { calls: r.info.render.calls, tris: r.info.render.triangles, worldTris: st.worldTriangles,
              posts: window.__furniturePlanHere().posts.length, runs: window.__furniturePlanHere().runs.length,
              stones: window.__furniturePlanHere().stones.length, hectos: window.__furniturePlanHere().hectos.length };
-  }, along, top);
+  }, along, mode);
   await page.screenshot({ path: out });
   console.log(JSON.stringify(info), 'errors', errs.slice(0, 2));
   await b.close(); srv.close();
