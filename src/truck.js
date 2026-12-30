@@ -171,7 +171,7 @@ export class Truck {
     this.shiftFlare = 0;    // revs the blip is allowed to reach
     this.shiftLoad = 1;     // 1 = full drive, 0 = torque cut (exposed for the engine sound)
     this.wheelSpin = 0;
-    this.distance = 0;
+    this.distance = 0; this.roadZ = 0; this.odometer = 0;
     this.accel = 0;
     this.offroad = false;
     this.wheels = [];
@@ -808,7 +808,7 @@ export class Truck {
   reset() {
     this.pos.set(0, 0, 6);
     this.yaw = 0; this.speed = 0; this.steer = 0; this.gear = 1;
-    this.trailerYaw = 0; this.trailerYawRate = 0; this.distance = 0; this.roll = 0; this.pitch = 0;
+    this.trailerYaw = 0; this.trailerYawRate = 0; this.distance = 0; this.roadZ = 0; this.odometer = 0; this.roll = 0; this.pitch = 0;
     this.rpm = ENGINE.RPM_IDLE; this.shiftT = 0;
     this.dl = new Drivetrain({ mass: this.mass });
     this.pitchVel = 0; this.squat = 0; this.shiftBlip = 0; this.shiftFlare = 0; this.shiftLoad = 1;
@@ -1001,7 +1001,11 @@ export class Truck {
     this.pos.z += Math.cos(this.yaw) * this.speed * h;
     this.collideBarriers(h);
     this.applyNeedles();
-    this.distance = Math.max(0, this.pos.z);
+    // two different numbers, and they used to be one: pos.z is how far along the road the
+    // truck is (it falls when the road turns), odometer is how far it has actually driven
+    this.roadZ = Math.max(0, this.pos.z);
+    this.odometer += Math.abs(this.speed) * h;
+    this.distance = this.roadZ;              // what the mission card shows: progress, not travel
 
     // --- trailer as a second body at the fifth wheel ---
     // It has inertia of its own, so its heading lags the hitch geometry instead of
