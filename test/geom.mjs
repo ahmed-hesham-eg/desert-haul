@@ -32,5 +32,12 @@ const out = await p.evaluate(() => {
     visible: (function(){ const res=[]; const walk=(o,d)=>{ if(!o) return; if(/wheel_(FL|FR|RL|RR)|semi-truck/.test(o.name||'')) res.push({n:o.name, vis:o.visible}); o.children.forEach(c=>walk(c,d+1)); }; walk(window.__scene,0); return res; })(),
   };
 });
+// side-on frame, same angle as the reference: camera square to the rig's left flank
+await p.evaluate(() => { const T=window.__truck; window.__setCam(T.pos.x+9.5, 1.9, T.pos.z-2.0, T.pos.x, 1.6, T.pos.z-2.0); });
+await new Promise(r=>setTimeout(r,700));
+await p.screenshot({path:'/downloads/geom-side-after.png'});
+await p.evaluate(() => { const T=window.__truck; window.__setCam(T.pos.x+6.0, 2.6, T.pos.z-9.5, T.pos.x, 1.4, T.pos.z-2.0); });
+await new Promise(r=>setTimeout(r,700));
+await p.screenshot({path:'/downloads/geom-rear-after.png'});
 console.log(JSON.stringify(out,null,1));
 await b.close(); srv.close();
