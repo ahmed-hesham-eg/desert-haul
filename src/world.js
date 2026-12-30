@@ -370,30 +370,91 @@ export async function buildWorld(scene, renderer, onProgress) {
   const step = () => { if (onProgress) onProgress(); };
 
   // A texture that never fires load or error hangs the whole boot on a promise that can
-  // never settle (measured: the bar sat at 11 percent, one step of nine, forever). Every
-  // fetch gets a deadline and one retry, and it names itself in the boot state.
+  // never settle (measured: the bar sat at 11 percent, one step of nine, forever). The
+  // deadline was then a FIXED 8 s clock per attempt, and a fixed clock cannot tell a slow
+  // pipe from a dead one: on a cold phone load it fired while the bytes were still arriving
+  // and the whole boot failed on 'texture timed out' with the bar at 11 percent - two cold
+  // failures in three attempts across two builds, on two different textures. The model path
+  // got a progress-aware watchdog and it worked; this is the same treatment. The bytes are
+  // fetched here rather than through the loader because three's ImageLoader reports no
+  // progress at all, so a fixed clock was the only thing it could do.
+  const STALL_MS = 8000;    // SILENCE, not elapsed time: every chunk resets it
+  const TEX_CAP_MS = 45000; // a trickle that never stops still has to end somewhere
+  const fetchBytes = (url) => new Promise((resolve, reject) => {
+    const t0 = Date.now();
+    let settled = false, timer = null;
+    const stop = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
+    const arm = () => {
+      clearTimeout(timer);
+      const cap = Math.max(0, TEX_CAP_MS - (Date.now() - t0));
+      timer = setTimeout(() => stop(reject, new Error('no bytes for ' + (STALL_MS / 1000) + ' s')), Math.min(STALL_MS, cap));
+    };
+    arm();
+    fetch(url, { cache: 'default' }).then((res) => {
+      if (!res.ok) { stop(reject, new Error('HTTP ' + res.status)); return; }
+      const type = res.headers.get('content-type') || 'image/webp';
+      const reader = res.body.getReader();
+      const chunks = [];
+      const pump = () => reader.read().then(({ done, value }) => {
+        if (settled) return;
+        if (done) { stop(resolve, new Blob(chunks, { type })); return; }
+        chunks.push(value);
+        // the boot watchdog has to hear this or a slow texture looks exactly like a hang
+        if (typeof window !== 'undefined' && window.__noteProgress) window.__noteProgress();
+        arm();
+        pump();
+      }).catch((e) => stop(reject, e));
+      pump();
+    }).catch((e) => stop(reject, e));
+  });
+
   const load = (url, srgb) => new Promise((resolve, reject) => {
     if (typeof window !== 'undefined') window.__BOOT = Object.assign(window.__BOOT || {}, { tex: url });
     let settled = false;
-    let timer = null;
-    const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
+    const finish = (fn, v) => { if (settled) return; settled = true; fn(v); };
     const attempt = (n) => {
-      timer = setTimeout(() => {
-        if (settled) return;
+      fetchBytes(url).then((blob) => {
+        // the decode stays on the Image path the rest of this build expects: a blob URL into
+        // the same TextureLoader keeps wrap, colour space and flip exactly as they were
+        const objUrl = URL.createObjectURL(blob);
+        loader.load(objUrl, (t) => {
+          URL.revokeObjectURL(objUrl);
+          t.wrapS = t.wrapT = THREE.RepeatWrapping;
+          t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+          t.anisotropy = aniso;
+          finish(resolve, t);
+        }, undefined, (err) => {
+          URL.revokeObjectURL(objUrl);
+          if (n === 0) { attempt(1); return; }
+          finish(reject, err || new Error('texture decode failed: ' + url));
+        });
+      }).catch((err) => {
         if (n === 0) { attempt(1); return; }
-        finish(reject, new Error('texture timed out: ' + url));
-      }, 8000);
-      loader.load(url, (t) => {
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        t.anisotropy = aniso;
-        finish(resolve, t);
-      }, undefined, (err) => {
-        if (n === 0) { attempt(1); return; }
-        finish(reject, err || new Error('texture failed: ' + url));
+        finish(reject, new Error('texture timed out: ' + url + ' (' + (err && err.message) + ')'));
       });
     };
     attempt(0);
+  });
+
+  // A ground texture that fails is a cosmetic loss, not a reason to hand the player an error
+  // screen: the boot used to reject on the first texture timeout and land on 'failed' before
+  // the truck had even started loading. Fail soft with a flat colour and record which one.
+  const softLoad = (url, srgb) => load(url, srgb).catch((err) => {
+    if (typeof window !== 'undefined') {
+      window.__BOOT = window.__BOOT || {};
+      window.__BOOT.texFailed = (window.__BOOT.texFailed || []).concat(url);
+    }
+    console.warn(err && err.message);
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 8;
+    const cx = cv.getContext('2d');
+    cx.fillStyle = srgb ? '#b9a37e' : '#808080';
+    cx.fillRect(0, 0, 8, 8);
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = aniso;
+    return t;
   });
 
   const retone = (tex, sat, bright, tint) => {
@@ -424,8 +485,8 @@ export async function buildWorld(scene, renderer, onProgress) {
   };
 
   const [aspD, aspN, aspA, sandD0, sandN, sandR] = await Promise.all([
-    load('./assets/asp_d.webp', true), load('./assets/asp_n.webp', false), load('./assets/asp_a.webp', false),
-    load('./assets/sand_d.webp', true), load('./assets/sand_n.webp', false), load('./assets/sand_r.webp', false),
+    softLoad('./assets/asp_d.webp', true), softLoad('./assets/asp_n.webp', false), softLoad('./assets/asp_a.webp', false),
+    softLoad('./assets/sand_d.webp', true), softLoad('./assets/sand_n.webp', false), softLoad('./assets/sand_r.webp', false),
   ]);
   const sandD = retone(sandD0, 1, 1, '#efe4cd');
   // break the asphalt repeat: lay rotated, scaled copies of the photo into one larger sheet
