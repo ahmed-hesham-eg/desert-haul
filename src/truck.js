@@ -195,6 +195,7 @@ export class Truck {
     this.accel = 0;
     this.offroad = false;
     this.wheels = [];
+    this._models = new Map();   // one decode per URL: the body and the cab are the same file
     this.time = 0;
     this.mass = MASS_LOADED;
     this.dl = new Drivetrain({ mass: this.mass });
@@ -203,6 +204,22 @@ export class Truck {
   // A GLB that never fires load or error hangs the boot on a promise that cannot settle:
   // measured on the live build, the loading screen sat on "model" for over a minute with
   // nothing behind it. Every model fetch gets a deadline and one retry, like the textures.
+  // TRUCK_MODEL.body and TRUCK_MODEL.cab are the same file, so the boot used to fetch and
+  // decode scania-v8.glb twice: 3.2 MB of an 11.4 MB cold load, on mobile data, for nothing.
+  // Both consumers mutate what they are handed - the body path re-parents parts into the cab
+  // pivot and sets rotation.order on the wheels, the cab path recolours materials - so sharing
+  // one scene would have one consumer eating the other's edits. Each gets a CLONE of the
+  // pristine scene instead; clone(true) shares geometry and materials, so the cost is the
+  // scene graph, not the meshes.
+  async loadModel(loader, url, label) {
+    let pristine = this._models.get(url);
+    if (!pristine) {
+      pristine = await this.loadGLB(loader, url, undefined, label);
+      this._models.set(url, pristine);
+    }
+    return { scene: pristine.scene.clone(true), animations: pristine.animations };
+  }
+
   loadGLB(loader, url, onProgress, label) {
     // ONE 30 s budget for the whole load, shared by both attempts. It used to be 30 s per
     // attempt, so a stalled model reached the failed state at 61.5 s: measured on a blocked
@@ -326,7 +343,7 @@ export class Truck {
     // +Z. Placement = scale(0.07746) then move the rear axle onto the rig's origin.
     const bodyUrl = (typeof window !== 'undefined' && window.__BODY_URL) || TRUCK_MODEL.body;
     if (bodyUrl && /scania/.test(bodyUrl)) {
-      const bg = await this.loadGLB(loader, bodyUrl, undefined, 'body');
+      const bg = await this.loadModel(loader, bodyUrl, 'body');
       const bm = bg.scene;
       stripTransmission(bm, 'scania body');
       const sc = 0.07746;
@@ -406,7 +423,7 @@ export class Truck {
     const cabUrl = (typeof window !== 'undefined' && window.__CAB_URL) || TRUCK_MODEL.cab;
     if (cabUrl) {
       try {
-      const g = await this.loadGLB(loader, cabUrl, undefined, 'cab');
+      const g = await this.loadModel(loader, cabUrl, 'cab');
       const root = g.scene;
       root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
       // recolour: the source model is stylised coral; a truck dash should read dark

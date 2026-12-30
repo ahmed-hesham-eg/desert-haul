@@ -83,6 +83,7 @@ window.addEventListener('orientationchange', () => setTimeout(() => { applySize(
 function checkOrientation() {
   const portrait = window.innerHeight > window.innerWidth * 1.05;
   $('rotate').classList.toggle('on', portrait && started);
+  portraitPaused = portrait && started;
   if (portrait) { input.reset(); }
 }
 
@@ -104,6 +105,7 @@ function bump(n = 1) {
 try { if (/[?&]track=1/.test(location.search)) window.__TRACK = true; } catch (_) {}
 const input = createInput(document);
 const audio = createAudio();
+window.__audio = audio;   // debug hook: a harness can drive update() at a fixed rate
 let started = false;
 let world = null;
 let truck = null;
@@ -112,6 +114,11 @@ let truck = null;
 // behind it, so the player saw a HUD and a frozen world. Count every tap, hold the ones
 // that arrive early, and replay them the moment the world is ready.
 let tapsReceived = 0;
+// route completion: the bar used to clamp at the end of the road and nothing happened
+let routeDone = false, routeT0 = 0, topKmh = 0;
+// portrait: the rotate hint is up, so the world must stop. It used to keep running
+// underneath - the rig went on at 112 km/h behind the overlay and arrived while nobody drove.
+let portraitPaused = false;
 let pendingStart = false;
 // texFailed is always present and null so a tester can tell 'no texture failed' from
 // 'the field does not exist on this build' - the two are indistinguishable otherwise.
@@ -306,7 +313,9 @@ function framePercentiles(buf) {
            long: Math.round(100 * long / a.length), n };
 }
 
+window.__LOOP = { frames: 0, playing: 0 };
 function frame(now) {
+  window.__LOOP.frames++;
   const raw = now - last;
   last = now;
   const dtRaw = Math.max(0.0005, raw / 1000);
@@ -317,7 +326,8 @@ function frame(now) {
   ftBuf[ftIdx++ % ftBuf.length] = raw;
   if (ftIdx % 30 === 0) ftStats = framePercentiles(ftBuf);
 
-  if (started && truck) {
+  if (started && truck && !routeDone && !portraitPaused) {
+    window.__LOOP.playing++;
     input.update(dtRaw, truck.speed);
     if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
     // fixed timestep: a slow frame slows the picture, never the simulation
@@ -332,7 +342,7 @@ function frame(now) {
     }
     audio.update(truck.rpm, input.throttle * truck.shiftLoad, truck.speed, undefined, input.brake);
     world.update(truck.pos, camera.position);
-  } else if (truck) {
+  } else if (truck && !routeDone && !portraitPaused) {
     truck.update(dt, { throttle: 0, brake: 0, steer: 0 });
   }
   shadowT += dtRaw;
@@ -373,6 +383,8 @@ function frame(now) {
     const d = Math.min(ROAD_LEN, Math.round(truck.distance));
     hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
     hud.lbl.textContent = d + ' / ' + ROAD_LEN + ' M';
+    if (kmh > topKmh) topKmh = kmh;
+    if (!routeDone && truck.distance >= ROAD_LEN - 1) finishRoute();
     const fe = $('fps'), se = $('scale'), te = $('ftime');
     if (fe && fe.querySelector('b')) fe.querySelector('b').textContent = Math.round(fpsEMA);
     if (se) se.textContent = renderScale.toFixed(2) + 'x';
@@ -480,6 +492,7 @@ window.__setCam = (px, py, pz, lx, ly, lz) => {
 window.__release = () => { window.__FREEZE = false; };
 
 // ---------------- start ----------------
+$('doneAgain')?.addEventListener('click', () => { driveAgain(); });
 $('go').addEventListener('click', () => {
   if (!window.__READY || !truck) {
     // the tap is real and the player is waiting: hold it and say so
@@ -491,6 +504,40 @@ $('go').addEventListener('click', () => {
   }
   startGame();
 });
+// The end of the road used to be a dead end: the bar reached the last metre and nothing
+// happened, so the only way on was to reload the page. Now it stops the rig, shows what the
+// run was, and offers the only thing that makes sense - drive it again.
+function finishRoute() {
+  routeDone = true;
+  window.__ROUTE_DONE = true;
+  const secs = Math.max(1, (performance.now() - routeT0) / 1000);
+  const km = (truck.odometer || 0) / 1000;
+  const avg = (truck.odometer || 0) / secs * 3.6;
+  const mm = Math.floor(secs / 60), ss = Math.round(secs % 60);
+  const fmt = (v) => (Math.round(v * 10) / 10).toFixed(1);
+  const el = $('doneStats');
+  if (el) {
+    el.innerHTML = '<b>' + fmt(km) + ' km</b> driven &middot; <b>' + mm + ':' + (ss < 10 ? '0' + ss : ss) + '</b> on the road<br>' +
+      'average <b>' + fmt(avg) + ' km/h</b> &middot; top <b>' + Math.round(topKmh) + ' km/h</b>';
+  }
+  const dn = $('done');
+  if (dn) dn.classList.add('on');
+}
+
+function driveAgain() {
+  routeDone = false;
+  window.__ROUTE_DONE = false;
+  if (truck) {
+    truck.reset();
+    camPos.set(-Math.sin(truck.yaw) * 26 + truck.pos.x, 13.5, -Math.cos(truck.yaw) * 26 + truck.pos.z);
+    camLook.set(Math.sin(truck.yaw) * 14 + truck.pos.x, 5.6, Math.cos(truck.yaw) * 14 + truck.pos.z);
+  }
+  routeT0 = performance.now(); topKmh = 0;
+  const dn = $('done');
+  if (dn) dn.classList.remove('on');
+}
+window.__driveAgain = driveAgain;
+
 function startGame() {
   if (started) return;                       // the page-level tap and the button both land
   started = true;
@@ -502,6 +549,8 @@ function startGame() {
     camLook.set(Math.sin(truck.yaw) * 14 + truck.pos.x, 5.6, Math.cos(truck.yaw) * 14 + truck.pos.z);
   }
   $('start').classList.remove('on');
+  routeDone = false; routeT0 = performance.now(); topKmh = 0;
+  const dn = $('done'); if (dn) dn.classList.remove('on');
   $('hud').classList.add('on');
   $('ctl').classList.add('on');
   $('mute').classList.add('on');
