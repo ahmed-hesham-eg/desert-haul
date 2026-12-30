@@ -24,8 +24,18 @@ const PUSH_GAIN = 0;                 // rad/s of yaw the trailer can pull back a
 // sideways as the hinge opens: the further round the trailer is, the more it resists going
 // further. That is a damping on the trailer's own yaw rate, and it is what keeps a real rig
 // from folding on its own. Window-overridable so a control test can sweep it without a build.
-const TRAILER_SCRUB = (typeof window !== 'undefined' && typeof window.__TRAILER_SCRUB === 'number')
-  ? window.__TRAILER_SCRUB : 1.6;    // per radian of hinge, capped at 90 percent of the rate
+// Read once at init, from ?scrub= first and then the window hook, because a control test has to
+// set it BEFORE the module loads: setting a window variable afterwards is how an earlier sweep
+// came back identical at every setting and made the hinge look stable when it was not.
+const TRAILER_SCRUB = (() => {
+  try {
+    const q = typeof location !== 'undefined' && location.search
+      ? new URLSearchParams(location.search).get('scrub') : null;
+    if (q !== null && q !== '' && isFinite(+q)) return +q;
+  } catch (_) {}
+  return (typeof window !== 'undefined' && typeof window.__TRAILER_SCRUB === 'number')
+    ? window.__TRAILER_SCRUB : 1.6;    // per radian of hinge, capped at 90 percent of the rate
+})();
 // seven evenly spaced gears, final drive 4.30. Top is a tall overdrive so 120 km/h
 // lands at 1,469 rpm instead of the 1,600 redline; first gear is unchanged, so
 // launch and 0-60 are unchanged. Steps are all 1.52-1.53, so an upshift at 1,750
