@@ -16,6 +16,12 @@ const WHEELBASE = 5.45;
 const TRAILER_LEN = 7.4;
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
 const PUSH_GAIN = 0;                 // rad/s of yaw the trailer can pull back at full hinge
+// The push above was a made-up force. The real thing is the trailer's tyres scrubbing
+// sideways as the hinge opens: the further round the trailer is, the more it resists going
+// further. That is a damping on the trailer's own yaw rate, and it is what keeps a real rig
+// from folding on its own. Window-overridable so a control test can sweep it without a build.
+const TRAILER_SCRUB = (typeof window !== 'undefined' && typeof window.__TRAILER_SCRUB === 'number')
+  ? window.__TRAILER_SCRUB : 1.6;    // per radian of hinge, capped at 90 percent of the rate
 // seven evenly spaced gears, final drive 4.30. Top is a tall overdrive so 120 km/h
 // lands at 1,469 rpm instead of the 1,600 redline; first gear is unchanged, so
 // launch and 0-60 are unchanged. Steps are all 1.52-1.53, so an upshift at 1,750
@@ -180,14 +186,37 @@ export class Truck {
     this.dl = new Drivetrain({ mass: this.mass });
   }
 
+  // A GLB that never fires load or error hangs the boot on a promise that cannot settle:
+  // measured on the live build, the loading screen sat on "model" for over a minute with
+  // nothing behind it. Every model fetch gets a deadline and one retry, like the textures.
+  loadGLB(loader, url, onProgress, label) {
+    const DEADLINE_MS = 30000;          // 3.2 MB on a slow phone connection is not instant
+    return new Promise((resolve, reject) => {
+      let settled = false, timer = null;
+      const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };
+      const attempt = (n) => {
+        if (typeof window !== 'undefined' && window.__BOOT) window.__BOOT.tex = label + (n ? ' (retry)' : '');
+        timer = setTimeout(() => {
+          if (settled) return;
+          if (n === 0) { attempt(1); return; }
+          finish(reject, new Error('model timed out: ' + url));
+        }, DEADLINE_MS);
+        loader.load(url, (g) => finish(resolve, g), onProgress, (err) => {
+          if (n === 0) { attempt(1); return; }
+          finish(reject, err || new Error('model failed: ' + url));
+        });
+      };
+      attempt(0);
+    });
+  }
+
   async load(renderer, onProgress) {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
     const ktx2 = new KTX2Loader().setTranscoderPath('./assets/basis/');
     ktx2.detectSupport(renderer);
     loader.setKTX2Loader(ktx2);
-    const gltf = await new Promise((res, rej) =>
-      loader.load((typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url, res, onProgress, rej));
+    const gltf = await this.loadGLB(loader, (typeof window !== 'undefined' && window.__TRUCK_URL) || TRUCK_MODEL.url, onProgress, 'scania');
     const model = gltf.scene;
     if (typeof window !== 'undefined') window.__TRUCK_ROOT = model;
     // The Scania GLB is in its own units (about 40 x 55 x 82) with the origin at the
@@ -244,7 +273,7 @@ export class Truck {
     // +Z. Placement = scale(0.07746) then move the rear axle onto the rig's origin.
     const bodyUrl = (typeof window !== 'undefined' && window.__BODY_URL) || TRUCK_MODEL.body;
     if (bodyUrl && /scania/.test(bodyUrl)) {
-      const bg = await new Promise((res, rej) => loader.load(bodyUrl, res, undefined, rej));
+      const bg = await this.loadGLB(loader, bodyUrl, undefined, 'body');
       const bm = bg.scene;
       stripTransmission(bm, 'scania body');
       const sc = 0.07746;
@@ -279,7 +308,7 @@ export class Truck {
       bodyParts.length = 0;
       console.log('SCANIA old tractor hidden: ' + killed + ' nodes/meshes; old trailer hidden too');
       try {
-        const tglb = await new Promise((res, rej) => loader.load('./assets/semi_trailer_v2.glb', res, undefined, rej));
+        const tglb = await this.loadGLB(loader, './assets/semi_trailer_v2.glb', undefined, 'trailer');
         const tm = tglb.scene;
         stripTransmission(tm, 'sourced trailer');
         // the lane's numbers are in the Scania's own units (12.91 to the metre): trailer
@@ -324,7 +353,7 @@ export class Truck {
     const cabUrl = (typeof window !== 'undefined' && window.__CAB_URL) || TRUCK_MODEL.cab;
     if (cabUrl) {
       try {
-      const g = await new Promise((res, rej) => loader.load(cabUrl, res, undefined, rej));
+      const g = await this.loadGLB(loader, cabUrl, undefined, 'cab');
       const root = g.scene;
       root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; o.frustumCulled = false; } });
       // recolour: the source model is stylised coral; a truck dash should read dark
@@ -1019,7 +1048,11 @@ export class Truck {
     const wanted = (this.speed / TRAILER_LEN) * Math.sin(hitchAngle);
     // a heavier load answers the hitch more slowly: 0.30 s empty, 0.75 s fully laden
     const tau = 0.30 + 0.45 * THREE.MathUtils.clamp(this.mass / MASS_LOADED, 0, 1);
-    this.trailerYawRate += (wanted - this.trailerYawRate) * Math.min(1, h / tau);
+    // the tyres of a trailer that is already swung round bite harder: the further the hinge
+    // is open, the faster the trailer follows the hitch, which is what stops it folding.
+    // This is the physical stand-in for the made-up push force.
+    const bite = 1 + Math.min(2.5, TRAILER_SCRUB * Math.abs(wrapPi(this.yaw - this.trailerYaw)));
+    this.trailerYawRate += (wanted * bite - this.trailerYawRate) * Math.min(1, h / tau);
     this.trailerYaw += this.trailerYawRate * h;
     if (Math.abs(this.speed) < 0.05) {
       this.trailerYaw += (this.yaw - this.trailerYaw) * Math.min(1, h * 3);
