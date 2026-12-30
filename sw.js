@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v50';   // v50: the tint and the built trim exist only in the cockpit view, and the sky's equirect seam is wrapped
+const CACHE = 'desert-haul-v51';   // v51: the two engines have different notes - firing order, filter, weight and V8 roughness, and the tacho divides by the fitted governor
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

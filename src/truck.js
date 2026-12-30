@@ -1361,7 +1361,10 @@ export class Truck {
       this.needleSpeed.rotation.z = cal.sBase - v * cal.sSpan;
     }
     if (this.needleTacho) {
-      const v = Math.min(1, this.rpm / 2500);
+      // the tacho's full scale is the FITTED engine's governor, not a constant: 2400 on the six,
+      // 2500 on the V8. A hard-coded 2500 made the same road speed read the same on both engines.
+      const gov = (this.dl && this.dl.engine && this.dl.engine.rpmGov) || 2400;
+      const v = Math.min(1, this.rpm / gov);
       this.needleTacho.rotation.z = cal.tBase - v * cal.tSpan;
     }
   }

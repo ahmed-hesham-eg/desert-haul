@@ -285,11 +285,25 @@ export function airEvent(prevPress, press, airPressure) {
   return null;
 }
 
+// Two engines, two notes. A V8 fires four times per two revolutions and a straight six fires
+// three, so at the same rpm the V8's firing frequency is 4/3 higher - and the engine sound in
+// this build is one recording pitched by rpm with no profile in it, so both engines were the
+// same note. These are the only differences the tree can produce without a second recording.
+// gainMul is not taste: 1.393 is 421.7 / 302.8, the peak power at the wheels measured on both
+// profiles, i.e. +2.9 dB.
+export const ENGINE_PROFILE = {
+  i6: { governor: 2400, order: 3, rateMul: 1.0000, lpLo: 560, lpHi: 2060, gainMul: 1.000, rough: 0.00 },
+  v8: { governor: 2500, order: 4, rateMul: 1.3333, lpLo: 420, lpHi: 1520, gainMul: 1.393, rough: 0.22 },
+};
+
 export function createAudio(opts) {
   opts = opts || {};
   let ctx = null, master = null;
   const buffers = {};
   let engine = null, engineGain = null, tyre = null, tyreGain = null, pull = null, bodyF = null;
+  // which engine is fitted: 'v8' by default, because the game ships with the 620 fitted
+  let profileId = (opts && opts.engineProfile) || 'v8';
+  let rough = null;   // the V8's firing-rate roughness layer; silent on the six
   let wind = null, road = null, turbo = null, turboGain = null, turboWhoosh = null;
   let started = false, muted = false;
   const layers = {}; const missingAudio = [];   // brake/air layer, filled by start()
@@ -429,6 +443,10 @@ export function createAudio(opts) {
       src.start();
       return { s: src, f, g };
     };
+    // the V8's roughness: the same buffer, band-passed at the firing rate and gated on load.
+    // Silent on the six - the gain is driven from the profile table every frame.
+    rough = mkNoise('bandpass', 88, 1.5);
+    rough.g.gain.value = 0;
     wind = mkNoise('highpass', 1100, 0.6);
     road = mkNoise('bandpass', 420, 0.5);
     // A turbo is a tone plus air, and both are gated by load. The tone used to be driven by rpm
@@ -453,19 +471,29 @@ export function createAudio(opts) {
   function update(rpm, load, speed, when, brake, slipRatio) {
     if (!ctx || !engine) return;
     const t = (when === undefined) ? ctx.currentTime : when;
-    const r = Math.min(1, Math.max(0, (rpm - 500) / 1900));   // governor is 2400 rpm now
-    // one real big-diesel recording (firing note ~33 Hz at its own pitch). Idle sits
-    // just above unity, the governor at 2.1x, so the note stays deep all the way up.
-    engine.playbackRate.setTargetAtTime(0.95 + r * 1.25, t, 0.10);
+    // per engine: the denominator is that engine's governor, so the same rpm is a different
+    // fraction of the range on the six and on the V8
+    const P = ENGINE_PROFILE[profileId] || ENGINE_PROFILE.v8;
+    const r = Math.min(1, Math.max(0, (rpm - 500) / (P.governor - 500)));
+    // one real big-diesel recording (firing note ~33 Hz at its own pitch). rateMul is the
+    // firing order: a V8 fires 4/3 as often as a six at the same rpm.
+    const rate = (0.95 + r * 1.25) * P.rateMul;
+    engine.playbackRate.setTargetAtTime(rate, t, 0.10);
     // the duck is a multiplier here, not a scheduled ramp: update() rewrites this gain every
     // frame, so anything scheduled on it would be cancelled on the next frame
     // linear envelope, not an exponential approach: the floor is reached exactly 350 ms after the
     // release fires, then straight back over 150 ms to the value it had before
-    const baseGain = 0.27 + r * 0.20 + load * 0.13;
+    const baseGain = (0.27 + r * 0.20 + load * 0.13) * P.gainMul;
     const duck = duckNode ? duckNode.gain.value : 1;   // read-only here: the ramp is scheduled in airBrake()
     mixN++; lastMix = { n: mixN, r: +r.toFixed(3), load: +load.toFixed(3), duck: +duck.toFixed(3), base: +baseGain.toFixed(4), target: +(baseGain * duck).toFixed(4), t: +t.toFixed(3) };
     engineGain.gain.setTargetAtTime(baseGain, t, 0.012);
-    if (bodyF) bodyF.frequency.setTargetAtTime(560 + r * 1500, t, 0.15);
+    if (bodyF) bodyF.frequency.setTargetAtTime(P.lpLo + r * (P.lpHi - P.lpLo), t, 0.15);
+    if (rough) {
+      rough.f.frequency.setTargetAtTime(66 * rate, t, 0.10);
+      rough.f.Q.value = 1.5;
+      rough.g.gain.setTargetAtTime(P.rough * load, t, 0.12);
+      rough.s.playbackRate.setTargetAtTime(rate, t, 0.10);
+    }
     if (pull) {
       pull.s.playbackRate.setTargetAtTime(0.85 + r * 1.25, t, 0.10);
       pull.g.gain.setTargetAtTime(0.02 + load * 0.32, t, 0.12);
@@ -621,6 +649,13 @@ export function createAudio(opts) {
     start,
     update,
     airBrake,
+    // 'stock' is the DC13 straight six, 'heavy' is the DC16 V8; anything else keeps what it had
+    setEngineProfile(id) {
+      profileId = (id === 'stock') ? 'i6' : 'v8';
+      if (rough) rough.g.gain.setTargetAtTime(0, ctx ? ctx.currentTime : 0, 0.05);
+      return profileId;
+    },
+    get engineProfile() { return profileId; },
     toggleMute() {
       muted = !muted;
       if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.42, ctx.currentTime, 0.08);

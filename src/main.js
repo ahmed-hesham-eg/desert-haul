@@ -789,6 +789,7 @@ try {
       b.addEventListener('click', () => {
         if (!truck) return;
         if (truck.setEngine(b.dataset.eng)) {
+          audio.setEngineProfile(b.dataset.eng);   // the note changes with the engine, not only the torque curve
           document.querySelectorAll('#engseg button').forEach((o) => o.classList.toggle('on', o === b));
         }
       });
