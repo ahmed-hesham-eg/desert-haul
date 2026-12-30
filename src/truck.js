@@ -576,6 +576,20 @@ export class Truck {
               a[i] = v; a[i + 1] = v; a[i + 2] = v;
             }
           }
+          // ---- the rebake ------------------------------------------------------------------
+          // Measured on v58 with the HUD hidden and every interior surface raycast and named
+          // (test/surfacemap.mjs, 2310 samples): cabin 21.0, rim 65.0, hub 65.5, spokes 57-59.
+          // Against his dusk frame that gives rim/cabin 3.10 where his is 3.52, hub/cabin 3.12
+          // against 3.69, and rim/hub 0.99 against his 0.955 - the rim and the hub are already one
+          // value, which is the relationship that matters most. The cabin is the one that is out,
+          // 14 percent bright relative to the wheel, so the baked interior maps come down by 0.88.
+          // The header is not in this pass and cannot be: it is our own unlit trim material, added
+          // after the GLB loads, with no map and no light response.
+          for (let i = 0; i < a.length; i += 4) {
+            a[i] = Math.min(255, Math.round(a[i] * 0.88));
+            a[i + 1] = Math.min(255, Math.round(a[i + 1] * 0.88));
+            a[i + 2] = Math.min(255, Math.round(a[i + 2] * 0.88));
+          }
           c.putImageData(d, 0, 0);
         } catch (e) { /* cross-origin or tainted canvas: leave the texture alone */ }
         const t = new THREE.CanvasTexture(cv);

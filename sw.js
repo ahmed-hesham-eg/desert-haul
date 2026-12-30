@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v58';   // v58: the side apertures are finished - a door top rail along the belt line and a sill ledge below it, both sides, cockpit-only
+const CACHE = 'desert-haul-v59';   // v59: interior texture rebake - the baked cabin maps come down 0.88 toward his rim/cabin relationship; the header is unlit and untouched
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
