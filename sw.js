@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v15';
+const CACHE = 'desert-haul-v16';
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
@@ -6,7 +6,10 @@ const CACHE = 'desert-haul-v15';
 const CORE = [
   './', './index.html', './bundle.js', './manifest.webmanifest',
   './assets/icon-192.png', './assets/icon-512.png', './assets/sky.jpg',
-  './assets/semi.glb', './assets/scania-v8.glb',
+  // the two big models are NOT precached: they are fetched on every boot anyway and the fetch
+  // handler below caches them on the way through, so precaching them only makes the worker
+  // race the boot for bandwidth on a slow connection - which is what a texture deadline
+  // firing at 11% on the preview looked like.
   './assets/engine.ogg', './assets/tyre.ogg',
   './assets/brake-air-release.ogg', './assets/brake-squeal-loop.ogg',
   './assets/wind-hiss-loop.ogg', './assets/air-leak.ogg', './assets/air-compressor.ogg',
