@@ -14,8 +14,11 @@ import { trackCentreline, trackLength, TRACK_ELEMENTS } from '../src/track.js';
 
 const dt = 1 / 60;
 const TARGET = Number(process.argv[2] || 50) / 3.6;      // m/s
-const MAXM = Number(process.argv[3] || 100000);          // stop after this many metres
-const LOOKAHEAD = 14;                                    // metres
+const MAXM = Number(process.argv[3] || 7400);            // stop after this many metres (the braking zone is not a following test)
+const LOOKAHEAD = 14;                                    // metres at cruising speed
+// A fixed 14 m lookahead cuts a 10 m radius corner by about 3 m: the target sits past the
+// apex, so the driver takes the wide line by construction. Scale it with speed instead.
+const lookAhead = (v) => Math.max(5, Math.min(18, 0.75 * Math.abs(v) + 3));
 const PTS = trackCentreline(5);
 const LEN = trackLength();
 
@@ -42,24 +45,38 @@ function pointAt(d) {
            ux: a.ux + (b.ux - a.ux) * t, uz: a.uz + (b.uz - a.uz) * t };
 }
 
-// nearest point on the polyline: progress along the track and the signed lateral offset
+// Nearest point on the polyline: progress along the track and the lateral offset.
+// The first version searched for the nearest VERTEX and projected onto the one segment after
+// it, which returns the vertex itself whenever the point sits just before that vertex - it
+// reported a 2.2 m offset for a truck exactly on the centre line. Both segments touching the
+// nearest vertex are projected now, and the better of the two wins.
 function locate(px, pz) {
+  // global vertex scan, then project onto the two segments that touch it. The local-window
+  // version was faster but wrong whenever the window was seeded at the wrong place, which is
+  // exactly what a per-curve run does.
   let best = Infinity, bi = 0;
   for (let i = 0; i < PTS.length; i++) {
     const dx = px - PTS[i].x, dz = pz - PTS[i].z;
     const d = dx * dx + dz * dz;
     if (d < best) { best = d; bi = i; }
   }
-  const p = PTS[bi], q = PTS[Math.min(PTS.length - 1, bi + 1)];
-  const ex = q.x - p.x, ez = q.z - p.z;
-  const L = ex * ex + ez * ez || 1;
-  let t = ((px - p.x) * ex + (pz - p.z) * ez) / L;
-  t = Math.max(0, Math.min(1, t));
-  const nx = p.x + ex * t, nz = p.z + ez * t;
-  // +X is the driver's left, so left of the centre line is a positive offset
-  const cross = ex * (pz - nz) - ez * (px - nx);
-  const sign = cross >= 0 ? 1 : -1;
-  return { dist: p.dist + (q.dist - p.dist) * t, off: sign * Math.hypot(px - nx, pz - nz) };
+  let out = null;
+  for (const k of [bi - 1, bi]) {
+    if (k < 0 || k + 1 > PTS.length - 1) continue;
+    const p = PTS[k], q = PTS[k + 1];
+    if (!p || !q) continue;
+    const ex = q.x - p.x, ez = q.z - p.z;
+    const L = ex * ex + ez * ez || 1;
+    let u = ((px - p.x) * ex + (pz - p.z) * ez) / L;
+    u = Math.max(0, Math.min(1, u));
+    const nx = p.x + ex * u, nz = p.z + ez * u;
+    const d = Math.hypot(px - nx, pz - nz);
+    if (out && d >= out.d) continue;
+    // +X is the driver's left, so a point left of the centre line is a positive offset
+    const left = -(ex * (pz - nz) - ez * (px - nx));
+    out = { d, dist: p.dist + (q.dist - p.dist) * u, off: (left >= 0 ? 1 : -1) * d };
+  }
+  return out ? { dist: out.dist, off: out.off, bi } : { dist: 0, off: 0, bi };
 }
 
 const t = new Truck();
@@ -78,13 +95,63 @@ t.speed = TARGET;
   t.dl.gear = g; t.dl.shiftFrom = g; t.dl.shiftTo = g;
 }
 
+// --- curve sweep: can this curve be held at this speed? -------------------
+// The track was specified with an R10; the truck's real turning circle is 7.4 m and the road
+// is 8.4 m wide, so whether each curve can be held is a fact about the track, not about the
+// driver. Start 80 m before the element, follow it, and report the worst offset INSIDE it.
+function curveRun(seg, kmh) {
+  const v = kmh / 3.6;
+  const c = new Truck();
+  const start = Math.max(0, seg.from - 80);
+  const p0 = pointAt(start);
+  c.pos.set(p0.x, 0, p0.z);
+  c.yaw = Math.atan2(p0.ux, p0.uz);
+  c.trailerYaw = c.yaw;
+  c.mass = 36000; c.dl.v = v; c.speed = v;
+  let g = 1;
+  for (let k = 1; k < GEARBOX.ratios.length; k++) {
+    const rpm = v * GEARBOX.ratios[k] * GEARBOX.finalDrive / VEHICLE.wheelR * 60 / (2 * Math.PI);
+    if (rpm < 1400) g = k;
+  }
+  c.dl.gear = g; c.dl.shiftFrom = g; c.dl.shiftTo = g;
+  let worst = 0, worstAt = null, onAsphalt = true;
+  for (let i = 0; i < 200 * 60; i++) {
+    const loc = locate(c.pos.x, c.pos.z);
+    if (loc.dist > seg.to + 40) break;
+    const tgt = pointAt(Math.min(LEN, loc.dist + lookAhead(c.speed)));
+    const dx = tgt.x - c.pos.x, dz = tgt.z - c.pos.z;
+    let err = Math.atan2(dx, dz) - c.yaw;
+    while (err > Math.PI) err -= 2 * Math.PI;
+    while (err < -Math.PI) err += 2 * Math.PI;
+    const steer = Math.max(-1, Math.min(1, -err * 3.2));
+    const throttle = c.speed < v ? Math.min(1, (v - c.speed) * 1.2 + 0.35) : 0;
+    c.update(dt, { throttle, brake: c.speed > v + 0.7 ? 0.25 : 0, steer, dir: 1 });
+    if (loc.dist >= seg.from && Math.abs(loc.off) > worst) { worst = Math.abs(loc.off); worstAt = +loc.dist.toFixed(0); }
+    if (loc.dist >= seg.from && Math.abs(loc.off) > 4.2) onAsphalt = false;
+  }
+  return { kmh, maxOff: +worst.toFixed(2), at: worstAt, onAsphalt };
+}
+
+if (process.argv[2] === '--curves') {
+  const rows = [];
+  // SEGS, not TRACK_ELEMENTS: the elements do not carry their own from/to distances
+  for (const seg of SEGS) {
+    if (seg.type !== 'arc') continue;
+    for (const kmh of [60, 55, 50, 45, 40, 35, 30]) {
+      rows.push({ curve: seg.label, r: seg.r, ...curveRun(seg, kmh) });
+    }
+  }
+  console.log(JSON.stringify(rows, null, 1));
+  process.exit(0);
+}
+
 const samples = [];
 let prevDist = 0;
-for (let i = 0; i < 600 * 60; i++) {
+for (let i = 0; i < 1200 * 60; i++) {
   const loc = locate(t.pos.x, t.pos.z);
   if (loc.dist > MAXM) break;
   // pure pursuit on the centre line
-  const tgt = pointAt(loc.dist + LOOKAHEAD);
+  const tgt = pointAt(Math.min(LEN, loc.dist + lookAhead(t.speed)));
   const dx = tgt.x - t.pos.x, dz = tgt.z - t.pos.z;
   const want = Math.atan2(dx, dz);
   let err = want - t.yaw;
