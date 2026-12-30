@@ -34,7 +34,10 @@ const TURN_R_REAR = 4.945;            // m, rear-axle radius at full lock
 const STEER_CURVE_LINEAR = 0.25;      // THE input-feel parameter: share of the input
                                       // that is linear, the rest cubic. Softening the
                                       // steering is this one number and nothing else.
-const TRAILER_LEN = 7.4;
+const TRAILER_LEN = 8.960;   // hitch to the trailer's axle-GROUP CENTRE, measured on the drawn
+                              // rig after the coupling moved (axles at -7.206, -8.516, -9.826 from
+                              // the drive axle, group centre -8.516, hitch at +0.444). At 7.4 the
+                              // trailer yawed 21.1 percent faster than its own geometry.
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
 const PUSH_GAIN = 0;                 // rad/s of yaw the trailer can pull back at full hinge
 // The push above was a made-up force. The real thing is the trailer's tyres scrubbing
