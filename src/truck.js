@@ -887,6 +887,57 @@ export class Truck {
         try { console.log('WHEEL split ' + JSON.stringify(splitWheelSpin(wheelRig.spin))); }
         catch (e) { console.warn('wheel split failed: ' + (e && e.message)); }
       }
+      // ---- the rim, as its own surface -------------------------------------------------------
+      // His wheel reads as a dark hole with a lit ring because the ring and the hole are separate
+      // surfaces: rim 34 against an interior of 10. Ours has ONE material for rim, spokes and face,
+      // so lifting the material lifted the interior with it (0.24 -> 0.62 against his 0.28) and the
+      // rim did not move at all. So the ring gets its own surface. Radius and centre are measured
+      // off the rim geometry that turns (after the split, wheelNode holds nothing but the rim),
+      // in wheelNode's own frame, whose +Z is WHEEL_AXIS - the axis the steering rotation uses at
+      // update time. Parented to wheelNode, so it turns with the wheel and cannot drift from it.
+      if (wheelRig) {
+        const wnode = wheelRig.spin;
+        let rimNode = null;
+        wnode.traverse((o) => { if (!rimNode && o.name === 'SteeringWheel') rimNode = o; });
+        if (rimNode) {
+          rimNode.updateMatrixWorld(true);
+          const inv = new THREE.Matrix4().copy(rimNode.matrixWorld).invert();
+          const pts = [];
+          const v = new THREE.Vector3();
+          rimNode.traverse((o) => {
+            if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+            const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+            const pos = o.geometry.attributes.position;
+            for (let i = 0; i < pos.count; i++) pts.push(v.fromBufferAttribute(pos, i).applyMatrix4(m).clone());
+          });
+          if (pts.length > 32) {
+            const c = new THREE.Vector3();
+            for (const q of pts) c.add(q);
+            c.multiplyScalar(1 / pts.length);
+            // the RING, not the average: the turning geometry's mean radius is 1.94 local units
+            // because it includes the spokes and hub, and a ring built there sits inside the
+            // model's own rim and is hidden by it (measured: 18 visible pixels, not 830).
+            // The ring itself is the 95th percentile: 3.074 local = 0.281 m at the wheel's scale.
+            const rr = pts.map((q) => Math.hypot(q.x - c.x, q.y - c.y)).sort((a, b) => a - b);
+            const r = rr[Math.min(rr.length - 1, Math.floor(0.95 * rr.length))];
+            // colour 0.055 is the measured one: swept in place, it puts the ring at 0.94 of the
+            // dash (0.02 -> 0.51, 0.035 -> 0.71, 0.05 -> 0.89, 0.07 -> 1.11, 0.09 -> 1.31)
+            const rimMat = new THREE.MeshStandardMaterial({ color: 0x0e0e0e, roughness: 0.50, metalness: 0.08 });
+            rimMat.color.setScalar(0.055);
+            const rim = new THREE.Mesh(new THREE.TorusGeometry(r, Math.max(r * 0.11, 0.010), 12, 48), rimMat);
+            rim.name = 'steeringRim';
+            rim.position.copy(c);
+            rimNode.add(rim);
+            const ws2 = new THREE.Vector3(); rimNode.getWorldScale(ws2);
+            console.log('STEERING RIM r=' + r.toFixed(4) + ' local (' + (r * ws2.x).toFixed(3) + ' m) tube ' + (Math.max(r * 0.11, 0.010) * ws2.x).toFixed(3) + ' m at '
+              + c.toArray().map((x) => x.toFixed(3)).join(',') + ' verts ' + pts.length);
+          } else {
+            console.log('STEERING RIM skipped: ' + pts.length + ' rim verts');
+          }
+        } else {
+          console.log('STEERING RIM skipped: no wheel node');
+        }
+      }
       cab = { group: holder, wheel: wheelNode, wheelSpin: wheelRig ? wheelRig.spin : null,
         rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
         glb: true, full: fullBody, bbox: { size: size.toArray(), centre: centre.toArray() } };
