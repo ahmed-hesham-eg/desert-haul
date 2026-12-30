@@ -214,10 +214,15 @@
     const live = hudEl && hudEl.classList.contains('on');
     if (s && s.started) {
       if (!tripStart) tripStart = performance.now();
-      // one run, one duration: the route-complete panel reads window.__routeT0, set by
-      // main.js startGame(). The card used its own first-tick timestamp, which is how the same
-      // run read 2:03 on the panel and 2:09 on the card.
-      if (timeEl) timeEl.textContent = fmtTrip(performance.now() - (window.__routeT0 || tripStart));
+      // The trip clock is the simulation's, published by the game loop, so the card and the
+      // route-complete panel cannot disagree. It used to keep its own wall clock, started on
+      // the first HUD frame and never reset, which is how the same run read 2:09 here and
+      // 2:03 on the panel. The local clock stays only as a fallback for a page that loads
+      // this file without the game.
+      const secs = (typeof window.__simSeconds === 'function')
+        ? window.__simSeconds()
+        : (performance.now() - tripStart) / 1000;
+      if (timeEl) timeEl.textContent = fmtTrip(secs * 1000);
     }
     if (statusEl) {
       const d = s && typeof s.distance === 'number' ? s.distance : 0;

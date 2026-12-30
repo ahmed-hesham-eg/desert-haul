@@ -219,7 +219,12 @@ export class Drivetrain {
 
     // ---------- clutch ----------
     let Tc = 0;
-    const lockWindow = 1.5;   // rad/s
+    const lockWindow = 1.5;   // rad/s, engage below this
+    // ...and let go only above 3.0. With one threshold the clutch flipped across it every
+    // step while the engine braked: the +/-38.5 rpm that survived the braking-torque fix
+    // is this, and hysteresis takes it to +/-17. Acceleration is unchanged to the
+    // hundredth, because a driving clutch never sits near the boundary.
+    const lockRelease = 3.0;
     if (this.shiftT > 0 && this.clutch < 1) {
       Tc = 0;
       this.slipping = true;
@@ -228,7 +233,8 @@ export class Drivetrain {
       Tc = 0;
       this.slipping = true;
       this.launching = false;
-    } else if (Math.abs(slip) > lockWindow && this.clutch > 0.02) {
+    } else if (Math.abs(slip) > (this.locked ? lockRelease : lockWindow) && this.clutch > 0.02) {
+      this.locked = false;
       this.launching = this.v < 6.0 && this.shiftT === 0 && this.launchHold;
       // slipping: the clutch carries what the engine makes, up to its capacity,
       // while a launch governor holds the engine near 950 rpm
@@ -237,10 +243,18 @@ export class Drivetrain {
       if (this.launching && slip > 0) {
         // launch governor: the clutch carries exactly what holds the engine at ~950 rpm
         mag = Math.max(0, Te + 45 * (this.we - launchTarget));
+      } else if (Te < 0) {
+        // closed clutch, engine braking: the clutch carries what the engine is actually
+        // absorbing - motoring friction plus the retarder - and not its own capacity.
+        // Using the capacity dragged the wheels through 2,700 Nm on every lift-off, which
+        // overshot the 1.5 rad/s lock window and chattered the engine speed: measured in
+        // gear 11 at zero throttle, 1340, 1197, 1273, 1347, 1205, 1281, a period-three
+        // limit cycle of about +/-85 rpm. The braking figure is the model's own, 1,039 Nm
+        // at 2,400 rpm from the sheet's 261 kW, scaled by rpm, plus friction.
+        mag = Math.abs(Te);
       } else {
-        // closed clutch: it drags the engine to the driveline speed, up to its capacity.
-        // The SIGN follows the slip, so on a closed throttle the wheels drive the engine
-        // (engine braking) instead of the clutch inventing torque.
+        // closed clutch, engine driving: it drags the engine to the driveline speed, up to
+        // its capacity.
         mag = GEARBOX.T_CAP;
       }
       Tc = Math.sign(slip) * clamp(mag, 0, GEARBOX.T_CAP) * this.clutch;
@@ -257,6 +271,7 @@ export class Drivetrain {
       this.we = Math.abs(this.v) * iNow / VEHICLE.wheelR;
       Tc = Te - ENGINE.J * a * (iNow / VEHICLE.wheelR);
       this.slipping = false;
+      this.locked = true;
       this.launching = false;
       this.postStep(h, throttle, Te, Tc, Froad);
       return;
