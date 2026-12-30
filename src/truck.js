@@ -15,7 +15,7 @@ const WHEEL_R = 0.52;
 const WHEELBASE = 5.45;
 const TRAILER_LEN = 7.4;
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
-const PUSH_GAIN = 0.55;                 // rad/s of yaw the trailer can pull back at full hinge
+const PUSH_GAIN = 0;                 // rad/s of yaw the trailer can pull back at full hinge
 // seven evenly spaced gears, final drive 4.30. Top is a tall overdrive so 120 km/h
 // lands at 1,469 rpm instead of the 1,600 redline; first gear is unchanged, so
 // launch and 0-60 are unchanged. Steps are all 1.52-1.53, so an upshift at 1,750

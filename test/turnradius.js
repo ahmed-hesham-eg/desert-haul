@@ -38,7 +38,7 @@ const out=await p.evaluate(async()=>{
   }
   samples.sort((a,b)=>a.R-b.R);
   const med=samples.length?samples[Math.floor(samples.length/2)].R:0;
-  const mk=samples.length?samples[Math.floor(samples.length/2)].kmh:0;
+  const mkmh=samples.length?samples[Math.floor(samples.length/2)].kmh:0;
   const ms=samples.length?samples[Math.floor(samples.length/2)].steer:0;
   const p1={x:t.pos.x,z:t.pos.z,yaw:t.yaw}, d1=t.distance;
   window.dispatchEvent(new KeyboardEvent('keyup',{key:'ArrowUp'}));
@@ -47,7 +47,7 @@ const out=await p.evaluate(async()=>{
   const dist=d1-d0;
   return {lockedDeg, steerDeg:+(t.steer*180/Math.PI).toFixed(2), speedKmh:+(t.speed*3.6).toFixed(1),
     dist:+dist.toFixed(2), dyawDeg:+(dyaw*180/Math.PI).toFixed(2),
-    radius_m:(isFinite(med)?+med.toFixed(2):null), atKmh:+mk.toFixed(1), atSteerDeg:+ms.toFixed(2), samples:samples.length, distSign:+(dist).toFixed(1), yawRateDeg:+(samples.length?(t.speed/med*180/Math.PI):0).toFixed(2),
+    radius_m:(isFinite(med)?+med.toFixed(2):null), atKmh:+mkmh.toFixed(1), atSteerDeg:+ms.toFixed(2), samples:samples.length, distSign:+(dist).toFixed(1), yawRateDeg:+(samples.length?(t.speed/med*180/Math.PI):0).toFixed(2),
     wheelbase: window.__TRUCK_WHEELBASE || null};
 });
 console.log(JSON.stringify(out));
