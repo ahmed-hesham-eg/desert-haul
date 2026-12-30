@@ -821,6 +821,18 @@ export class Truck {
         hdr.rotation.z = 0.0091;   // the RIGHT side is the thicker one: his edge rises 18.1 -> 19.6
         trim.add(hdr);
       }
+      // Interior mirror: a stalk off the header and a housing with a dark face. His frames show
+      // something hanging into the top of the windscreen, and the eye lane's note is that mirrors
+      // are most of what tells you that you are inside something. Cockpit-only geometry: it lives
+      // in the trim group, which the camera switch hides outside the cockpit.
+      // x is in the trim group's frame, whose centre sits 0.69 m LEFT of the driver's eye - so the
+      // mirror that reads as "straight ahead" from the driver is at +0.47, not 0.
+      // Sits just under the header's lower edge (y 2.709) so it reads at the top of the glass, the
+      // way his does, rather than hanging across the road: at 1.55 m ahead, 0.08 m below the header
+      // is 23 percent of frame height against his 10 to 20.
+      addPart(matDark, 0.035, 0.10, 0.035, 0.47, 2.700, 3.02);     // stalk down from the header
+      addPart(matDark, 0.22, 0.070, 0.035, 0.47, 2.632, 2.96);     // housing
+      addPart(new THREE.MeshBasicMaterial({ color: 0x101418 }), 0.198, 0.050, 0.006, 0.47, 2.632, 2.940);  // face
       addPart(matDark, 0.12, 0.95, 0.16, 1.10, 2.29, 2.80);       // left A-pillar
       addPart(matDark, 0.12, 0.95, 0.16, -1.10, 2.29, 2.80);      // right A-pillar
       addPart(matDark, 0.11, 1.60, 0.11, 1.16, 1.90, 0.80);       // rear corner posts, z 11.4
