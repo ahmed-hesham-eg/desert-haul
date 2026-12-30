@@ -251,6 +251,7 @@ function updateCamera(dt) {
       camera.fov = fovC;
       camera.updateProjectionMatrix();
     }
+    sideGlassTint();
     return;
   }
   camera.up.set(0, 1, 0);
@@ -798,6 +799,39 @@ try {
     sl.addEventListener('input', () => { input.setCtrl({ sens: Number(sl.value) / 100 }); showSens(); });
   }
 }
+// ---- the side glass tint ------------------------------------------------------------------
+// The cab has no glass mesh (the interior keeps Object_17, Object_18, Object_6, the wheel, the
+// column, two needles and the gauge faces), so the driver's side window is an open hole: the
+// frame's top-left corner reads 181-186, the same as the sky at 183. His corner is 82 against a
+// sky of 101 - a multiplier of 0.81. So the plane takes 19 percent off whatever is behind it,
+// which is exposure-independent; the absolute difference is the daylight-versus-dusk gap and
+// not something to correct in the glass.
+// It is a quad on the camera at 3 m, so it always lands in the same place in frame, and the
+// cab's own A-pillar and door sill sit in front of it at 0.8 m and clip its edges. That is what
+// stops the tint ending as a straight line across open sky.
+function sideGlassTint() {
+  let q = camera.userData.glassTint;
+  if (!q) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.19, depthWrite: false });
+    q = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+    q.name = 'sideGlassTint';
+    q.renderOrder = 2;
+    camera.add(q);
+    if (!camera.parent) scene.add(camera);   // a camera's children only render inside the graph
+    camera.userData.glassTint = q;
+  }
+  // the aperture on screen: left edge of frame to the A-pillar at x 228 of 844, top edge down
+  // to the door sill at row 296 of 390
+  const d = 3;
+  const h = d * Math.tan((camera.fov * Math.PI / 180) / 2);
+  const w = h * camera.aspect;
+  const nx = (228 / 844) * 2 - 1;          // -0.460
+  const ny = 1 - 2 * (296 / 390);          // -0.518
+  const x1 = nx * w, y1 = ny * h;
+  q.position.set((-w + x1) / 2, (h + y1) / 2, -d);
+  q.scale.set(w + x1, h - y1, 1);
+}
+
 function setCam(mode) {
   camMode = mode;
   document.body.classList.toggle('cam-cockpit', mode === 'cockpit');
