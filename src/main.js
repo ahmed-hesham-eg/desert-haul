@@ -113,7 +113,9 @@ let truck = null;
 // that arrive early, and replay them the moment the world is ready.
 let tapsReceived = 0;
 let pendingStart = false;
-window.__BOOT = { stage: 'idle', t0: 0, err: null };
+// texFailed is always present and null so a tester can tell 'no texture failed' from
+// 'the field does not exist on this build' - the two are indistinguishable otherwise.
+window.__BOOT = { stage: 'idle', t0: 0, err: null, texFailed: null };
 // progress hook, defined before boot() runs: the watchdog below asks whether anything has moved
 // recently, and every bump() and every model progress event answers it.
 let lastProgressAt = performance.now();
