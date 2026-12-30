@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v48';   // v48: the side glass takes 19 percent off what is behind it - corner/sky 0.81, his own figure
+const CACHE = 'desert-haul-v49';   // v49: launch gear follows the load - the start-gear guard can no longer hold at the previous mass's gear
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
