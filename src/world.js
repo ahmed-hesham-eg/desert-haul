@@ -793,6 +793,31 @@ function terrainH(x, z) {
   return h;
 }
 
+// ---------------------------------------------------------------------------
+// Landmarks: two buttes on the horizon.
+//
+// The route is a loop through ground that looks the same every kilometre, so the only thing
+// telling a driver where they are in the trip is the number on the HUD. A landmark that grows
+// for a minute and a half and then passes gives the drive chapters without a word of
+// interface: the butte ahead, alongside, behind. Two of them bookend the middle third.
+//
+// ONE SWITCH, and the horizon is exactly as it was: set on to false and nothing is built, so
+// there is nothing to unpick if the look is wrong.
+// ---------------------------------------------------------------------------
+export const LANDMARKS = {
+  on: true,
+  at: [0.34, 0.67],          // fraction of the route's length
+  lateral: [520, -470],      // metres off the centreline; positive is the driver's left
+  height: [152, 116],
+  radius: [128, 100],
+  sides: 16,
+};
+
+// the butte's tint, driven by daylight: it darkens after sunset so the rock sits a shade
+// below the horizon band and reads as a silhouette, instead of being lifted to match it
+let landmarkMat = null;
+const landmarkTint = (d) => 0.45 + 0.55 * Math.pow(clamp(d, 0, 1), 0.35);
+
 const C_PALE = new THREE.Color(0xf2e2c2);
 const C_OCHRE = new THREE.Color(0xd8b487);
 const C_GRAVEL = new THREE.Color(0xb9a583);
@@ -1349,6 +1374,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     // noon, dawn 0.73, night 0.013. His dusk frame is 0.44 of noon, which is the number the
     // cabin lights are matched to.
     daylightNow = clamp(Math.pow(clamp(lerp(skyLuma[fromI], skyLuma[toI], t) / NOON_LUMA, 0, 1), 1.07), 0, 1);
+    if (landmarkMat) landmarkMat.color.setScalar(landmarkTint(daylightNow));
     // the two expensive swaps happen at the midpoint, where the light change covers them
     const at = t >= 0.5 ? toI : fromI;
     if (scene.environment !== envTexes[at]) scene.environment = envTexes[at];
@@ -1867,6 +1893,74 @@ export async function buildWorld(scene, renderer, onProgress) {
     });
     hectos.instanceMatrix.needsUpdate = true;
     group.add(stones, hectos);
+  }
+
+  // ---- landmarks: two buttes on the horizon -------------------------------
+  if (LANDMARKS.on) {
+    const parts = [];
+    for (let k = 0; k < LANDMARKS.at.length; k++) {
+      const d = centre[centre.length - 1].dist * LANDMARKS.at[k];
+      const pl = pathPlace(d, LANDMARKS.lateral[k]);
+      const H = LANDMARKS.height[k], R = LANDMARKS.radius[k], N = LANDMARKS.sides;
+      // a butte, not a cone: a wide talus at the bottom, near-vertical sides, a flat cap, and
+      // the radius broken up by noise so the silhouette is a rock and not a revolve
+      const tiers = [[0.00, 1.00], [0.16, 0.92], [0.42, 0.62], [0.80, 0.50], [1.00, 0.44]];
+      const pos = [], col = [], idx = [];
+      const c = new THREE.Color();
+      for (let t = 0; t < tiers.length; t++) {
+        const [hf, rf] = tiers[t];
+        for (let i = 0; i < N; i++) {
+          const a = (i / N) * Math.PI * 2;
+          const wob = 0.78 + 0.44 * hash2(k * 31.7 + i * 3.1, t * 7.3);
+          const rr = R * rf * wob;
+          const x = pl.x + Math.cos(a) * rr, z = pl.z + Math.sin(a) * rr;
+          const y = terrainH(x, z) + H * hf;
+          pos.push(x, y, z);
+          groundColor(x, z, H * hf, c);              // the terrain's own colour at this spot, so
+                                                     // the haze and the fog agree with the land
+          c.multiplyScalar(0.88 + 0.18 * hf);        // lifted a fraction with height in its own
+                                                     // hue, never toward white: a rock is the same
+                                                     // material as the desert it stands in
+          if (hf < 0.2) c.lerp(C_DARK, 0.22);        // and darker where it meets the ground
+          col.push(c.r, c.g, c.b);
+        }
+      }
+      for (let t = 0; t + 1 < tiers.length; t++) {
+        for (let i = 0; i < N; i++) {
+          const a0 = t * N + i, a1 = t * N + (i + 1) % N;
+          const b0 = (t + 1) * N + i, b1 = (t + 1) * N + (i + 1) % N;
+          idx.push(a0, b0, a1, a1, b0, b1);
+        }
+      }
+      // the cap, as a fan from the top ring's first vertex
+      const top = (tiers.length - 1) * N;
+      for (let i = 1; i + 1 < N; i++) idx.push(top, top + i, top + i + 1);
+      parts.push({ pos, col, idx, base: 0 });
+    }
+    // merged into one geometry so two landmarks cost one draw call, not two
+    let vCount = 0, iCount = 0;
+    for (const p2 of parts) { p2.base = vCount; vCount += p2.pos.length / 3; iCount += p2.idx.length; }
+    const P2 = new Float32Array(vCount * 3), C2 = new Float32Array(vCount * 3);
+    const I2 = new Uint32Array(iCount);
+    let vo = 0, io = 0;
+    for (const p2 of parts) {
+      P2.set(p2.pos, vo * 3); C2.set(p2.col, vo * 3);
+      for (const v of p2.idx) I2[io++] = v + p2.base;
+      vo += p2.pos.length / 3;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(P2, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(C2, 3));
+    g.setIndex(new THREE.BufferAttribute(I2, 1));
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.14, flatShading: true,
+    }));
+    m.frustumCulled = false;         // it is on the horizon in every direction that matters
+    landmarkMat = m.material;
+    landmarkMat.color.setScalar(landmarkTint(daylightNow));
+    group.add(m);
+    if (typeof window !== 'undefined') window.__landmarks = { on: true, count: parts.length, tris: iCount / 3 };
   }
 
   // ---- guardrail runs: W-beam on posts ------------------------------------

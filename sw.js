@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v64';   // v64: time of day (four presets, sunElevation scalar) + road furniture r2 + lamps geometry; the cabin fill rides the world's own daylight scalar, dusk-anchored
+const CACHE = 'desert-haul-v65';   // v65: two buttes on the horizon as route landmarks, 34 and 67 percent along, tinted by daylight; nothing outside world.js
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
