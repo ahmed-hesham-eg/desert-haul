@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v42';   // v42: the coupling button is written on the press instead of on the next HUD tick, so it cannot show the state from before the action
+const CACHE = 'desert-haul-v43';   // v43: cockpit camera solved against his own landmarks - pitch 2.00 deg at vFOV 31 puts the horizon at 43.5 percent, eye at 2.461 puts the dash top at 57.25, band 13.75
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
