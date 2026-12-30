@@ -139,8 +139,21 @@ export class Drivetrain {
       return clamp(err * 18, -frictionTorque(rpm), torqueFullLoad(rpm) * 0.6);
     }
     if (throttle < 0.02) {
-      if (rpm < ENGINE.RPM_IDLE + 60) return frictionTorque(rpm) * 1.10;   // idle governor
-      return -(frictionTorque(rpm) + engineBrakeTorque(rpm));               // engine brake + motoring
+      // At a standstill the engine only fights its own friction, and the governor holds it
+      // proportionally. It used to switch at one rpm - 1.10x friction below 610, full
+      // engine braking above - which is a 663 Nm step at the crossing, 1,585 rpm/s on a
+      // 4 kg m^2 crank, and it left the engine hunting between 600 and 620 rpm. 1.7 Nm per
+      // rpm gives a 0.25 s first-order settle and no overshoot.
+      if (Math.abs(this.v) < 0.6) {
+        const target = ENGINE.RPM_IDLE + 60;                      // 610 rpm, as before
+        // No friction feed-forward: in this model friction is only a torque the engine
+        // returns, not a separate loss on the crank, so adding it here would push the
+        // settle point up until the proportional term cancelled it (measured: 732 rpm
+        // instead of 610). Pure proportional holds the target with no droop.
+        return clamp((target - rpm) * 1.7, -frictionTorque(rpm), torqueFullLoad(rpm) * 0.5);
+      }
+      // rolling: the driveline is turning the engine, so motoring plus the retarder
+      return -(frictionTorque(rpm) + engineBrakeTorque(rpm));
     }
     return throttle * torqueFullLoad(rpm) - (1 - throttle) * frictionTorque(rpm) * 0;
   }

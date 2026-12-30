@@ -352,16 +352,22 @@ export function buildCab() {
   wheel.rotation.order = 'YXZ';
   wheel.rotation.y = Math.PI;
   wheel.rotation.x = 0.26;
+  // The wheel GROUP carries the column tilt (rotation.x 0.26) and a half turn (rotation.y pi),
+  // so driving its rotation.z turned the rim about the wrong axis: the inner wheel pitched
+  // forward and back instead of turning around the column. The rim and the spokes live in their
+  // own unrotated group now, and that is what the steering angle drives - a pure in-plane spin.
+  const wheelTurn = new THREE.Group();
+  wheel.add(wheelTurn);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.042, 16, 56), MATS.rubber);
   rim.castShadow = true;
-  wheel.add(rim);
+  wheelTurn.add(rim);
   // a slightly flattened grip band around the rim reads as a real truck wheel
   const gripBand = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.047, 10, 48), MATS.trim);
   gripBand.scale.set(1, 1, 0.55);
-  wheel.add(gripBand);
+  wheelTurn.add(gripBand);
   const hubPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.11, 0.055, 22), MATS.trim);
   hubPlate.rotation.x = Math.PI / 2;
-  wheel.add(hubPlate);
+  wheelTurn.add(hubPlate);
   // four tapered spokes, thick at the hub and narrowing into the rim
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
@@ -369,11 +375,11 @@ export function buildCab() {
     const spoke = new THREE.Mesh(new THREE.BoxGeometry(len, 0.072, 0.035), MATS.trim);
     spoke.position.set(Math.cos(a) * (0.10 + len / 2), Math.sin(a) * (0.10 + len / 2), -0.004);
     spoke.rotation.z = a;
-    wheel.add(spoke);
+    wheelTurn.add(spoke);
     const taper = new THREE.Mesh(new THREE.BoxGeometry(len * 0.55, 0.042, 0.030), MATS.trim);
     taper.position.set(Math.cos(a) * (0.10 + len * 0.80), Math.sin(a) * (0.10 + len * 0.80), -0.004);
     taper.rotation.z = a;
-    wheel.add(taper);
+    wheelTurn.add(taper);
   }
   // spoke button pods (left and right spokes)
   for (const sgn of [-1, 1]) {
@@ -390,15 +396,15 @@ export function buildCab() {
   }
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.010, 8, 32), MATS.chrome);
   ring.position.z = 0.020;
-  wheel.add(ring);
+  wheelTurn.add(ring);
   const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.026, 20), MATS.chrome);
   badge.rotation.x = Math.PI / 2;
   badge.position.z = 0.038;
-  wheel.add(badge);
+  wheelTurn.add(badge);
   const badgeFace = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.030, 0.012, 18), MATS.rubber);
   badgeFace.rotation.x = Math.PI / 2;
   badgeFace.position.z = 0.050;
-  wheel.add(badgeFace);
+  wheelTurn.add(badgeFace);
 
   // driver's hands gripping the rim, forearms running back out of frame
   for (const a of [-0.30, Math.PI + 0.30]) {
@@ -449,7 +455,7 @@ export function buildCab() {
   light3.position.set(-0.30, 1.55, -0.30);
   group.add(light3);
 
-  return { group, wheel, rpmNeedle, spdNeedle, light, light2, light3 };
+  return { group, wheel, wheelTurn, cluster, rpmNeedle, spdNeedle, light, light2, light3 };
 }
 
 // Extras that make the rig read as a heavy truck from outside.

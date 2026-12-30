@@ -853,7 +853,7 @@ export class Truck {
     }
     if (!cab) {
       cab = buildCab();
-      cab.wheelSpin = cab.wheel;
+      cab.wheelSpin = cab.wheelTurn || cab.wheel;   // the unrotated inner group: spin, not pitch
       cab.group.position.set(0, 1.32, 7.10);
       cab.group.scale.setScalar(0.72);
       cab.group.visible = false;
