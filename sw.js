@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v87';   // v87: r13 ROLLED BACK (it threw 'Cannot read properties of null' and the kit never dressed - v86 shipped a bare cab) and TILT -0.40 -> 1.50, which is 1.9 degrees down, to bring the horizon from 49.9 percent back to 43.8
+const CACHE = 'desert-haul-v88';   // v88: cockpit r15 - shell rule needs >=1.2 in two axes and top >=0.8, guards on boundingBox at both read sites; TILT 1.50 carried from v87
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
