@@ -263,6 +263,16 @@ function updateCamera(dt) {
     (truck.eyeRig || truck.cabPivot).getWorldQuaternion(tmpQ);   // the damped eye, not the cab
     camera.up.set(0, 1, 0).applyQuaternion(tmpQ);
     camera.lookAt(tmpB);
+    if (truck.scaniaBody) truck.scaniaBody.visible = false;
+    // 62 degrees HORIZONTAL; at this viewport's 2.16 aspect that is 31 degrees vertical
+    // Snap, do not lerp. The lerp left the cockpit lens at 48.6 deg vertical in a captured
+    // frame while the eye geometry assumed 30.85, which shrank the wheel and the dials by
+    // 1.57x and is what made the framing look wrong when the eye was in fact correct.
+    const fovC = (typeof window !== 'undefined' && window.__CAB_FOV) || 31;
+    if (Math.abs(camera.fov - fovC) > 0.01) {
+      camera.fov = fovC;
+      camera.updateProjectionMatrix();
+    }
     if (!window.__DH_WHEELDIAG && truck.cabKit && truck.cabKit.wheelNode) {
       window.__DH_WHEELDIAG = 1;
       try {
@@ -294,16 +304,6 @@ function updateCamera(dt) {
           ' = ' + (100 * (maxx - minx) / window.innerWidth).toFixed(1) + ' percent of width over ' + n + ' verts' +
           ' | x ' + minx.toFixed(0) + '..' + maxx.toFixed(0) + ' y ' + miny.toFixed(0) + '..' + maxy.toFixed(0));
       } catch (e) { console.warn('WHEELDIAG failed: ' + e.message); }
-    }
-    if (truck.scaniaBody) truck.scaniaBody.visible = false;
-    // 62 degrees HORIZONTAL; at this viewport's 2.16 aspect that is 31 degrees vertical
-    // Snap, do not lerp. The lerp left the cockpit lens at 48.6 deg vertical in a captured
-    // frame while the eye geometry assumed 30.85, which shrank the wheel and the dials by
-    // 1.57x and is what made the framing look wrong when the eye was in fact correct.
-    const fovC = (typeof window !== 'undefined' && window.__CAB_FOV) || 31;
-    if (Math.abs(camera.fov - fovC) > 0.01) {
-      camera.fov = fovC;
-      camera.updateProjectionMatrix();
     }
     sideGlassTint();
     return;

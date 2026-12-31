@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v91';   // v91: cockpit r17 (chrome hardware seated, spokes metalness, nav screen moved from x -0.30 to 0.55, binnacle emissive 0.35) on r16 minus the roof cut, plus a one-shot WHEELDIAG line: eye world, wheel centre and box, renderer fov and aspect, vertex-projected pixel span
+const CACHE = 'desert-haul-v92';   // v92: WHEELDIAG moved after the lens snap so it reads fov 31 and needs no rescaling; first-line BUILD stamp in the bundle; otherwise v91
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
