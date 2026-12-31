@@ -1350,6 +1350,49 @@ export class Truck {
         else console.log('CABFACE missing ' + nmOn);
       }
 
+      // ---- THE CLUSTER MOVES AND SCALES: dial centre to 0.744, box height to 0.153 -----------
+      // Measured on v116 at 1598x719 with the truck at pos.x 0.0000: the model's three gauge
+      // meshes project to a box y 0.5929..0.7247, centre 0.6588, height 0.1299. His reference is
+      // centre 0.744 and height 0.153. The rim's top inside the dials' own horizontal band is
+      // 0.672 ours against 0.654 his - eighteen pixels, close enough that the wheel does not move;
+      // the cluster is what is out, 62 px high and 17 px short. So the gauges move DOWN and scale
+      // UP about their own box centre, which is a world-space transform applied to each mesh in
+      // its parent's own space: local = parentWorld^-1 * W * parentWorld.
+      {
+        const names = ['Gauge_Faces', 'Needle_Speedo', 'Needle_Tacho'];
+        const gs = names.map((n) => root.getObjectByName(n)).filter(Boolean);
+        const cd = root.getObjectByName('centreDisplay');
+        if (gs.length === 3) {
+          root.updateWorldMatrix(true, true);
+          const bb = new THREE.Box3();
+          for (const g of gs) bb.expandByObject(g);
+          const c = bb.getCenter(new THREE.Vector3());
+          const sz = bb.getSize(new THREE.Vector3());
+          const K = 1.178;          // 0.153 / 0.1299, the two measured box heights
+          const DY = -0.071;        // 0.0852 of frame height at 1.50 m depth and fov 31, downward
+          const W = new THREE.Matrix4().makeTranslation(c.x, c.y + DY, c.z)
+            .multiply(new THREE.Matrix4().makeScale(K, K, K))
+            .multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+          const moved = [];
+          for (const m of (cd ? gs.concat([cd]) : gs)) {
+            // skip a mesh whose ancestor is already in the list, or it would be transformed twice
+            let anc = m.parent, nested = false;
+            while (anc) { if (gs.includes(anc) || anc === cd) { nested = true; break; } anc = anc.parent; }
+            if (nested) { moved.push(m.name + '(nested, skipped)'); continue; }
+            const pw = new THREE.Matrix4().copy(m.parent.matrixWorld);
+            const L = new THREE.Matrix4().copy(pw).invert().multiply(W).multiply(pw);
+            m.applyMatrix4(L);
+            moved.push(m.name);
+          }
+          root.updateWorldMatrix(true, true);
+          console.log('CLUSTER transform: k ' + K + ' dy ' + DY + ' m | box was '
+            + sz.toArray().map((v) => v.toFixed(3)).join(' x ') + ' centre '
+            + c.toArray().map((v) => v.toFixed(3)).join(',') + ' | moved ' + moved.join(', '));
+        } else {
+          console.log('CLUSTER transform NOT APPLIED: found ' + gs.length + ' of 3 gauge meshes');
+        }
+      }
+
       // --- cluster face and the live centre display ------------------------------
       // The GLB's own face sheet is near black, but its material carries a full white
       // emissive map at intensity 1, which is what washed the dials to pale grey at
