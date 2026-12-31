@@ -2084,6 +2084,13 @@ export class Truck {
     return true;
   }
 
+  _dv(tag) {
+    if (typeof window === 'undefined' || !window.__DVON) return;
+    const log = window.__DVLOG || (window.__DVLOG = []);
+    if (log.length > 4000) log.shift();
+    log.push([this._frameNo || 0, tag, +(this.speed || 0).toFixed(4), +(this.dl ? this.dl.v : 0).toFixed(4), +(this.dl ? (this.dl.accel || 0) : 0).toFixed(3)]);
+  }
+
   reset() {
     this.pos.set(0, 0, 6);
     this.yaw = 0; this.speed = 0; this.steer = 0; this.gear = 1;
@@ -2136,6 +2143,7 @@ export class Truck {
         c.frames = (c.frames || 0) + 1;
       }
       this.dl.v = this.speed;
+      this._dv('crashRamp');
     }
     // OFF-ROAD IS NOT FREE. QA drove 1.3 km across open desert at 18-24 m/s - road speed - with
     // `offroad` true on every sample and no penalty of any kind: leaving the road cost nothing.
@@ -2153,6 +2161,7 @@ export class Truck {
       if (mag > OFFROAD_CAP) this.speed = sgn * Math.max(OFFROAD_CAP, mag - OFFROAD_OVER * dt);
       this.speed -= sgn * Math.min(Math.abs(this.speed), OFFROAD_DRAG * dt);
       this.dl.v = this.speed;
+      this._dv('offroad');
     }
     // one token per rendered frame, so the contact resolver below can be idempotent across the
     // sub-steps this update is about to run
@@ -2565,6 +2574,7 @@ export class Truck {
     // the driveline reads this.speed straight back out at the top of every step, so the loss
     // has to go back into it or it is overwritten on the next frame
     this.dl.v = this.speed;
+    this._dv('collideTraffic');
   }
 
   // ONE LINE PER COLLISION, WHATEVER CAUSED IT. The ramp line only printed when a traffic ramp
@@ -2603,6 +2613,7 @@ export class Truck {
     this.trafficImpact = +drop.toFixed(3);   // the drop actually applied, not the one intended
     this.speed = Math.max(target, from - this._crash.rate / 60);
     this.dl.v = this.speed;
+    this._dv('applyCrash');
   }
 
   collideBarriers(h) {
@@ -2681,6 +2692,7 @@ export class Truck {
     // here was overwritten on the next step. That is why the old scrape cost nothing at all -
     // measured, one second of continuous contact changed the speed by 0.0 km/h.
     this.dl.v = this.speed;
+    this._dv('barriers inc=' + inc.toFixed(2));
     const align = Math.min(Math.abs(rel), (0.35 + 1.2 * inc) * h);
     this.yaw -= Math.sign(rel) * align;
     this.trailerYaw -= (this.trailerYaw - this.yaw) * Math.min(1, h * 4);
@@ -2704,6 +2716,10 @@ export class Truck {
     // solved inside the driveline. Without it a bobtail launched as if grip were infinite.
     this.dl.step(h, { throttle, brake, dir, tractionMax: this.tractionMax });
     this.speed = THREE.MathUtils.clamp(this.dl.v, -REV_TOP, DRIVE_TOP);
+    // WHY IS THE TRUCK NOT MOVING. A fixed point with the engine driving and dl.accel non-zero
+    // means something writes dl.v back from this.speed after the integration, so the ledger
+    // records who wrote and what they wrote. Off unless a probe sets window.__DVON.
+    this._dv('afterStep');
     this.rpm = this.dl.rpm;
     this.gear = this.dl.gear;                       // 0..13, an index into GEARBOX.labels
     this.gearName = gearLabel(this.gear, this.dl.dir);   // the ENGAGED direction, readable outside
