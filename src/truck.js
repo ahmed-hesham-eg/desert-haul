@@ -1407,6 +1407,8 @@ export class Truck {
     // old eye; the horizon is set by the pitch alone at any FOV. With vFOV 31 held, a 2.00 deg
     // down pitch puts the horizon at 43.7 percent, and lowering the eye to 2.437 puts that dash
     // top at 56.8 percent, a 13.1 percent band. Both are his figures, not estimates.
+    // EZ is 6.045. The cockpit lane's eye-back 0.31 m (5.735) is held for the same build as the
+    // 0.360 m wheel: alone it shrinks the on-screen wheel by a quarter (rim 105.6 px -> ~79 px).
     const EY = 2.461, EZ = 6.045, TILT = 2.00;
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.568, y: EY, z: EZ, tx: 0.568, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
