@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v75';   // v75: cockpit r4 (centre stack, cluster cowl, door card) and the eye 0.31 m back
+const CACHE = 'desert-haul-v76';   // v76: cockpit port (cabkit dressCab, 0.360 m wheel, mirror card gone, inline wheel gone, wheel light moved), eye 0.31 m back
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
