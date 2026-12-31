@@ -316,6 +316,20 @@ function updateCamera(dt) {
       } catch (e) { console.warn('WHEELDIAG failed: ' + e.message); }
     }
     sideGlassTint();
+    // The pitch on the record, against the angle the spec implies rather than a pixel row: the
+    // horizon at 43.8 percent of frame height with vertical fov 31 is 1.97 degrees down.
+    if (!window.__PITCHLOGGED) {
+      window.__PITCHLOGGED = 1;
+      // camera.rotation is expressed in the camera's own frame (this rig looks along +z, so the
+      // Euler reads about -178 degrees with roll -pi); the pitch that matters is the world
+      // direction's y component, which is what QA measured on v112 and called -1.500.
+      const dir = camera.getWorldDirection(new THREE.Vector3());
+      const px = Math.asin(Math.max(-1, Math.min(1, dir.y))) * 180 / Math.PI;
+      const want = -Math.atan((0.5 - 0.438) * 2 * Math.tan((camera.fov / 2) * Math.PI / 180)) * 180 / Math.PI;
+      console.log('PITCH world dir y ' + dir.y.toFixed(4) + ' -> ' + px.toFixed(3) + ' deg | spec for horizon 43.8 percent at fov '
+        + camera.fov.toFixed(2) + ' is ' + want.toFixed(3) + ' deg | delta ' + (px - want).toFixed(3) + ' deg'
+        + ' | aspect ' + camera.aspect.toFixed(4) + ' viewport ' + window.innerWidth + 'x' + window.innerHeight);
+    }
     return;
   }
   camera.up.set(0, 1, 0);

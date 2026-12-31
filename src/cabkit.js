@@ -1104,43 +1104,6 @@ function dressCabInner(holder, wheelRig, setStage) {
       wheelRig.mount.position.addScaledVector(down, WHEEL_DROP);
       console.log('WHEEL lowered ' + WHEEL_DROP.toFixed(3) + ' m world; mount local delta ' + down.toArray().map((v) => v.toFixed(3)).join(','));
     }
-
-    // ---- CENTRE THE WHEEL ON THE COLUMN, IN x ONLY -------------------------------------------
-    // The cluster sits at the constant P.hub.x = 0.49. The wheel sits wherever the MODEL put it,
-    // because the three mount offsets above were neutralised for the port (`-= 0`). The two could
-    // only ever agree by luck, and they do not: QA projects the kit rim's hub to 0.5796 of frame
-    // width, which at hfov 57.2 and 1.20 m is a hub at truck-local x 0.672, against a cluster
-    // constant of 0.49. His reference puts his hub at 0.432 of width with the cluster centred on it.
-    // SO THE WHEEL MOVES AND THE CLUSTER DOES NOT: 0.49 is the correct column position and the
-    // cluster has been sitting on it all along. 0.078 m to the -x side of the eye at 0.568 lands
-    // the hub at 0.440 of frame width against his measured 0.432.
-    // THIS BLOCK NEEDS NO FOV AND NO TRIG: it measures the hub's world position, converts it into
-    // kit space, and moves the mount by the difference. The target is the constant, so the result
-    // is the constant whatever the lens, the eye or the model's transform happen to be.
-    // y AND z ARE MEASURED AND PRINTED, NOT MOVED. There is no target for either, and a guessed
-    // offset on the wheel's height is the class of change that has cost this lane three builds.
-    const WHEEL_COLUMN_X = P.hub.x;   // metres, cabin space. The one number if this needs a second pass.
-    {
-      g.updateWorldMatrix(true, false);
-      wheelRig.mount.updateWorldMatrix(true, false);
-      const hubW = new THREE.Vector3(); wheelRig.spin.getWorldPosition(hubW);
-      const hubL = g.worldToLocal(hubW.clone());
-      const wantW = g.localToWorld(new THREE.Vector3(WHEEL_COLUMN_X, hubL.y, hubL.z));
-      const dW = wantW.sub(hubW);
-      const pqc = new THREE.Quaternion(); wheelRig.mount.parent.getWorldQuaternion(pqc);
-      const psc = new THREE.Vector3(); wheelRig.mount.parent.getWorldScale(psc);
-      const dLocal = dW.clone().applyQuaternion(pqc.clone().invert()).divide(psc);
-      wheelRig.mount.position.add(dLocal);
-      wheelRig.mount.updateWorldMatrix(true, true);
-      const afterW = new THREE.Vector3(); wheelRig.spin.getWorldPosition(afterW);
-      const afterL = g.worldToLocal(afterW.clone());
-      console.log('WHEEL column: hub kit-local ' + hubL.toArray().map((v) => v.toFixed(3)).join(',') +
-        ' -> ' + afterL.toArray().map((v) => v.toFixed(3)).join(',') +
-        ' | x target ' + WHEEL_COLUMN_X.toFixed(3) + ', moved ' + (afterL.x - hubL.x).toFixed(3) + ' m' +
-        ' | y,z NOT moved, hub y ' + afterL.y.toFixed(3) + ' z ' + afterL.z.toFixed(3) +
-        ' | cluster stays at x ' + P.hub.x.toFixed(3) +
-        ' | mount local delta ' + dLocal.toArray().map((v) => v.toFixed(3)).join(','));
-    }
   }
 
   // ---- warm cab light so the dash reads ----
@@ -1174,6 +1137,23 @@ function dressCabInner(holder, wheelRig, setStage) {
   g.add(amb);
   l2.position.set(-0.45, 1.15, 0.55);
   g.add(l2);
+  // ---- THE KIT CLUSTER IS HIDDEN: THE MODEL'S OWN CLUSTER WINS -----------------------------
+  // Ruled after measuring both: the kit's cluster constant P.hub.x = 0.49 projects to about 0.553
+  // of frame width and the model's Gauge_Faces project to 0.5634 - 0.010 of width, sixteen pixels
+  // at 1600. They are not two candidates for a position, they are the same instrument drawn twice,
+  // and with the kit's near-black cowl a millimetre in front of the model's face the eye gets two
+  // dials fighting at one spot, which is the "faint arcs and tick marks" the frames have shown for
+  // four builds. The model's dials are already on the column (0.5634 against the wheel's 0.5796)
+  // and are addressable by name, so they win and the kit's cluster goes dark. Nothing is deleted:
+  // the group stays in the graph so `cluster.position` and the cowl still exist to be measured,
+  // and one line turns it back on if this is ever the wrong call.
+  cluster.visible = false;
+  // A hidden parent does not switch a light off, and the glow was placed to warm the surround of
+  // exactly the thing that is now invisible. Off too, or it keeps lighting the model's dash from
+  // behind the (hidden) cowl and nobody can tell why the binnacle looks warm.
+  glow.visible = false;
+  console.log('KIT cluster hidden: model Gauge_Faces wins | cluster.visible ' + cluster.visible
+    + ' | clusterGlow.visible ' + glow.visible + ' | cluster x ' + P.hub.x.toFixed(3));
 
   // The driver's eye lands inside the model's own seat shell. Take the seat
   // geometry out of a ball around the eye, so the camera is never embedded in

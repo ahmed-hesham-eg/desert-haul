@@ -672,7 +672,13 @@ export class Truck {
       // point light at the driver's head, tested in-page, turns it into a dash, a door card, an
       // A-pillar and a window frame. The light is CABFILL below. Hiding the shell instead leaves
       // the kit alone in a sparse box, which is worse.
-      const KEEP = ['Object_17', 'Object_18', 'Object_6', 'SteeringWheel', 'SteeringColumn'];
+      // Gauge_Faces and the two needles are KEPT again: the kit's own cluster is now hidden (see
+      // cabkit's KIT cluster hidden line) because the two were drawing the same instrument at the
+      // same place - the kit's constant projects to about 0.553 of frame width and the model's face
+      // to 0.5634. The model's cluster is the one that stays, so its meshes have to be in the keep
+      // list or the shell's siblings are hidden with everything else.
+      const KEEP = ['Object_17', 'Object_18', 'Object_6', 'SteeringWheel', 'SteeringColumn',
+        'Gauge_Faces', 'Needle_Speedo', 'Needle_Tacho'];
       let kept = 0, hidden = 0;
       root.traverse((o2) => {
         if (!o2.isMesh) return;
@@ -1296,8 +1302,14 @@ export class Truck {
             arch.add(m);
           };
           bar(w2 * 2.56, h2 * 0.26, 0, h2 * 1.20);        // hood over the top
-          bar(w2 * 0.26, h2 * 2.52, -(w2 * 1.14), 0);     // left cheek
-          bar(w2 * 0.26, h2 * 2.52, (w2 * 1.14), 0);      // right cheek
+          // THE TWO CHEEKS ARE GONE. They were this arch's own 0.039 x 0.134 x 0.016 matDark boxes
+          // standing either side of the model's dial face, and in the frame they read as two pale
+          // grey slabs twice the dash's value - measured at world x 0.603-0.642 and 0.259-0.298,
+          // y 2.211-2.345, z 13.190-13.206, projecting to 0.459-0.481 and 0.648-0.672 of frame
+          // width. With the model's own cluster now the one on screen (the kit's is hidden) a
+          // dark box in front of it is a slab, not a cowl. The hood stays: it covers the gap above
+          // the dials, which is what it was for.
+          if (window.__COWL_CHEEKS) { bar(w2 * 0.26, h2 * 2.52, -(w2 * 1.14), 0); bar(w2 * 0.26, h2 * 2.52, (w2 * 1.14), 0); }
           trim.add(arch);
           console.log('COWL half ' + w2.toFixed(3) + ' x ' + h2.toFixed(3) + ' at ' +
             c2.toArray().map((v) => v.toFixed(3)).join(','));
@@ -1328,9 +1340,14 @@ export class Truck {
       // visible at 0.882 m from the eye and Needle_Tacho/Speedo at 0.879/0.915 m - a 0.9 m sheet
       // in front of the driver, which is the brown wall that filled the frame. The kit draws the
       // whole cluster now, so hide by identity here, after every other block has had its turn.
-      for (const nmHide of ['Gauge_Faces', 'Needle_Speedo', 'Needle_Tacho']) {
-        const oHide = root.getObjectByName(nmHide);
-        if (oHide) { oHide.visible = false; console.log('CABFACE off ' + nmHide); }
+      // THEY STAY ON NOW. This loop used to hide all three here, after every other block had had
+      // its turn, because the kit drew the whole cluster. The kit's cluster is hidden instead, so
+      // hiding the model's would leave the cockpit with no instrument at all. Kept as a line that
+      // says which way round it is, so the next reader does not have to infer it from silence.
+      for (const nmOn of ['Gauge_Faces', 'Needle_Speedo', 'Needle_Tacho']) {
+        const oOn = root.getObjectByName(nmOn);
+        if (oOn) { oOn.visible = true; console.log('CABFACE on ' + nmOn + ' visible ' + oOn.visible); }
+        else console.log('CABFACE missing ' + nmOn);
       }
 
       // --- cluster face and the live centre display ------------------------------
@@ -1521,7 +1538,12 @@ export class Truck {
     // to 1.356 m ahead of it. In cabPivot space, so the cab's absolute position does not matter.
     // window.__CAB_EYE (set from URL params in main.js) overrides this whole object - a build that
     // "did not move" may simply have been overridden.
-    const EY = 2.461, EZ = 5.735, TILT = 1.50;  // was 2.00: the horizon sat at ~36 percent of frame height, his centre column reads 43.8 (7.8 percent, about 2.4 deg up). Negative TILT aims the target ABOVE the eye, pushing the horizon DOWN the frame.
+    // TILT 1.97, not 1.50: the horizon spec is 43.8 percent of frame height at vertical fov 31,
+    // which is atan((0.5 - 0.438) x 2 x tan(15.5 deg)) = 1.97 degrees of downward pitch. QA read
+    // camera.rotation.x at -1.500 on v112, so the deficit was 0.470 degrees = 1.52 percent of
+    // frame height. This is set from the angle, not tuned against a pixel row: the row detector
+    // finds the terrain silhouette (a bank on the left, open ground on the right), not the horizon.
+    const EY = 2.461, EZ = 5.735, TILT = 1.97;  // was 1.50, and 2.00 before that
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.568, y: EY, z: EZ, tx: 0.568, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
     // A rigid eye means the whole dash swings up the frame on every throttle input - 12 percent

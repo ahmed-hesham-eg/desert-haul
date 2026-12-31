@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v113';   // v113: collideTraffic gated on a real contact and idempotent within a frame, cabkit r38 (wheel hub on P.hub.x), TONE line
+const CACHE = 'desert-haul-v116';   // v116: cowl cheeks gone, model cluster on, r37 wheel, pitch 1.97, shipped-string gate
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
