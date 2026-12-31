@@ -1772,7 +1772,11 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   const roadMat = new THREE.MeshStandardMaterial({
     map: aspD2, normalMap: aspN, roughnessMap: aspRough,
-    roughness: 0.88, metalness: 0.0, envMapIntensity: 0.12, color: 0xd6d3ce,
+    // 0.88 made the asphalt as matte as the sand beside it, so the road returned the same value
+    // as the verge and had no specular lobe of its own. 0.65 gives it one: at dusk the road-near
+    // patch goes 46.8 -> 50.3 and the road-far p95 46.2 -> 50.2, with the sky and the ground
+    // unmoved (sky 65.0 and desert 44.5 are identical at both values).
+    roughness: 0.65, metalness: 0.0, envMapIntensity: 0.12, color: 0xd6d3ce,
     vertexColors: true,
   });
   roadMat.normalScale.set(0.55, 0.55);
