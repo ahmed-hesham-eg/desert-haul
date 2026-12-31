@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v73';   // v73: HUD port (garage entry + route map + quality persistence), ridge ring dimmed at night, headlight decay 2.0
+const CACHE = 'desert-haul-v74';   // v74: pause across settings, portrait and garage (settings rolled 4.85 m in 0.5 s with the panel open)
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
