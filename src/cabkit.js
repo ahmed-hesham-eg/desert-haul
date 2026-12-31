@@ -351,7 +351,11 @@ export function dressCab(holder, wheelRig) {
       if (/cluster_glow/.test(nm)) { o.visible = false; return; }
       if (skip.test(nm)) return;
       o.geometry.computeBoundingBox();
+      // computeBoundingBox leaves it NULL when the geometry has no position attribute, and the
+      // read below then throws - which on v86 aborted the whole cab from a console WARNING, with
+      // no CABKIT dressed and no kit at all. A mesh that cannot be measured is skipped, not fatal.
       const bb = o.geometry.boundingBox;
+      if (!bb) return;
       const tris = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
       cands.push({ o, nm, tris, top: bb.max.y, size: bb.getSize(new THREE.Vector3()) });
     });
@@ -375,7 +379,13 @@ export function dressCab(holder, wheelRig) {
       (shell.length ? '' : ' - NO shell-shaped mesh, fell back to largest overall'));
   }
   if (bodyMesh) {
+    // The whole cut in a try/catch. A single bad mesh must never be able to abort the cab again:
+    // on v86 this block threw on the first mesh it touched and took the entire interior with it,
+    // reported as `cab glb failed` at WARNING level, which is why nothing looked like an error.
+    // Assume every block in this kit that has never executed has the same property.
+    try {
     bodyMesh.geometry.computeBoundingBox();
+    if (!bodyMesh.geometry.boundingBox) throw new Error('no boundingBox on ' + (bodyMesh.name || '?'));
     // 0.165 METRES, expressed in bodyMesh's own units. The bare 0.165 was metres against
     // model-unit geometry - about 13 mm - so this cut removed almost nothing in any build.
     // NEXT SUSPECT IF THE HEADLINING STILL SITS WRONG: P.roofY = 1.72, the kit's assumed interior
@@ -391,6 +401,9 @@ export function dressCab(holder, wheelRig) {
     console.log('ROOFCUT body mesh "' + (bodyMesh.name || '(unnamed)') + '" maxY ' +
       bodyMesh.geometry.boundingBox.max.y.toFixed(2) + ' cut at ' + cut.toFixed(2) + ' units (UNIT ' +
       UNIT.toFixed(3) + ') removed ' + roofCut + ' tris');
+    } catch (e) {
+      console.warn('ROOFCUT failed, cab continues: ' + (e && e.message));
+    }
   }
 
   // ---- roof lining, header, visors, interior mirror ----

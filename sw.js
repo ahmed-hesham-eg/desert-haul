@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v88';   // v88: cockpit r15 - shell rule needs >=1.2 in two axes and top >=0.8, guards on boundingBox at both read sites; TILT 1.50 carried from v87
+const CACHE = 'desert-haul-v89';   // v89: cockpit r15 (67b0d659) - shell rule with try/catch and the boundingBox guard after the call; supersedes the 07beb51b cut, TILT 1.50
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
