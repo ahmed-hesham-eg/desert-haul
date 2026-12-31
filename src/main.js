@@ -543,6 +543,41 @@ function frame(now) {
     if (se) se.textContent = renderScale.toFixed(2) + 'x' + (renderScale <= 0.5 && qCap > 1 ? ' (floor)' : '');
     if (te) te.textContent = ftStats.n ? ('p95 ' + ftStats.p95 + ' ms  p99 ' + ftStats.p99 + '  >33ms ' + ftStats.long + '%') : 'p95 --';
   }
+  // QA hook. pos() reads the PHYSICS state, not the scene graph: truck.pos / distance / yaw are
+  // what the integrator advances and what the barrier and traffic resolvers act on, so a
+  // displacement measured through it cannot be a rendering lag. speed is km/h; speedMs is the
+  // raw value. spawnAt() places the truck on the route by arc length using the same pathPlace
+  // the world builds the road from, and zeroes speed, steer and trailer angle so a spawned
+  // frame is not a jackknifed one. complete() runs the real finish path, not a flag.
+  window.__DH_QA = {
+    pos() {
+      if (!truck) return null;
+      return {
+        x: +truck.pos.x.toFixed(4),
+        z: +truck.pos.z.toFixed(4),
+        along: +(truck.distance || 0).toFixed(3),
+        speed: +((truck.speed || 0) * 3.6).toFixed(3),
+        speedMs: +(truck.speed || 0).toFixed(4),
+        yaw: +truck.yaw.toFixed(6),
+      };
+    },
+    spawnAt(metres) {
+      if (!truck || !window.__path || typeof window.__path.pathPlace !== 'function') return false;
+      const m = Math.max(0, Math.min(ROAD_LEN, Number(metres) || 0));
+      const p = window.__path.pathPlace(m, 0);
+      truck.pos.x = p.x; truck.pos.z = p.z;
+      truck.yaw = p.yaw; truck.trailerYaw = p.yaw; truck.trailerYawRate = 0;
+      truck.speed = 0; truck.steer = 0; truck.roll = 0; truck.pitch = 0;
+      truck.distance = m; truck.roadZ = m;
+      simAcc = 0;
+      return true;
+    },
+    complete() {
+      if (!truck || routeDone) return false;
+      finishRoute();
+      return true;
+    },
+  };
   window.__STATS = {
     fps: Math.round(fpsEMA), renderScale, qCap, speed: truck ? truck.speed : 0,
     distance: truck ? truck.distance : 0, roadZ: truck ? +(truck.roadZ || 0).toFixed(1) : 0, odometer: truck ? +(truck.odometer || 0).toFixed(1) : 0, gear: truck ? truck.gear : 0,

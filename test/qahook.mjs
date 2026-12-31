@@ -1,0 +1,21 @@
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import puppeteer from 'puppeteer-core';
+const ROOT='/workspace/tp-fresh';
+const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.glb':'model/gltf-binary','.ogg':'audio/ogg','.webp':'image/webp','.jpg':'image/jpeg','.png':'image/png','.wasm':'application/wasm','.json':'application/json','.webmanifest':'application/manifest+json'};
+const srv=http.createServer((q,s)=>{const u=decodeURIComponent(q.url.split('?')[0]);const f=path.join(ROOT,u==='/'?'/index.html':u);if(!fs.existsSync(f)||fs.statSync(f).isDirectory()){s.writeHead(404);s.end('nf');return;}s.writeHead(200,{'content-type':MIME[path.extname(f)]||'application/octet-stream','cache-control':'no-store'});fs.createReadStream(f).pipe(s);});
+await new Promise(r=>srv.listen(0,'127.0.0.1',r)); const port=srv.address().port;
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+const p=await b.newPage(); await p.setViewport({width:844,height:390,deviceScaleFactor:1});
+const errs=[]; p.on('pageerror',e=>errs.push(String(e).slice(0,140)));
+await p.goto('http://127.0.0.1:'+port+'/',{waitUntil:'networkidle2',timeout:60000});
+await new Promise(r=>setTimeout(r,8000));
+const out=await p.evaluate(()=>{
+  const q=window.__DH_QA; if(!q) return {missing:true};
+  const before=q.pos();
+  const spawned=q.spawnAt(1200);
+  const after=q.pos();
+  const s1=q.spawnAt(1600), s2=q.pos();
+  return {before, spawned, after, s1, s2, hasAll:['pos','spawnAt','complete'].every(k=>typeof q[k]==='function'), completeType:typeof q.complete};
+});
+console.log(JSON.stringify({...out, errs:errs.slice(0,3)},null,1));
+await b.close(); srv.close();

@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v78';   // v78: ridge ring tinted per preset (dusk 0.85, night 0.07), tail flare on, clearAround runs once at the real world eye
+const CACHE = 'desert-haul-v79';   // v79: __DH_QA hook (pos/spawnAt/complete off the physics state) and build gates on the pathPlace contract
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
