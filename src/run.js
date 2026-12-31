@@ -276,8 +276,11 @@ export class Run {
     // the closing speed is context for the log, not the charge: it is how fast the two
     // bodies met, and it is 27x the rig's loss when the other body is a car
     const closing = num(sample.trafficClosing, null);
-    const detail = 'rig lost ' + dv.toFixed(2) + ' m/s' +
-      (closing !== null && closing > 0 ? ' (closed at ' + (closing * 3.6).toFixed(0) + ' km/h)' : '');
+    // THREE NUMBERS, SEPARATE, FIXED ORDER: speed at contact is the row's cause, then what the
+    // contact cost the rig in m/s, then the closing speed. It read "Hit traffic at 17 km/h (rig
+    // lost 1.23 m/s (closed at 110 km/h))" - a number inside a parenthetical inside another.
+    const detail = 'cost ' + dv.toFixed(2) + ' m/s' +
+      (closing !== null && closing > 0 ? ', closing ' + (closing * 3.6).toFixed(0) + ' km/h' : '');
     return this._damage(this.o.trafficDamagePerDv * (dv - this.o.trafficMinDv) * this.fragility,
       'Hit traffic at ' + Math.round(ep.vAt) + ' km/h', detail, 'traffic');
   }
@@ -468,7 +471,17 @@ export class Run {
     const condPts = this.o.scoreCondition * (this.condition / 100);
     const timePts = this.o.scoreTime * (1 - Math.min(1, lateness / 0.5));
     const distPts = this.o.scoreDistance * Math.min(1, this.distanceM / this.routeM);
-    const score = Math.round(condPts + timePts + distPts);
+    // A REFUSED LOAD DOES NOT SCORE. Time and distance are only worth points on a load that
+    // was taken: 300 for being quick and 200 for going far, printed beside a payout of 0 and a
+    // loss of 19.62, reads as a win next to a loss and teaches that the cargo does not matter.
+    // The breakdown keeps its shape so a delivered run still reads condition / time / distance,
+    // and a refusal reads 0 / 0 / 0 with the reason attached rather than three unearned numbers.
+    const scoreParts = accepted
+      ? { condition: Math.round(condPts), time: Math.round(timePts), distance: Math.round(distPts) }
+      : { condition: 0, time: 0, distance: 0 };
+    const score = scoreParts.condition + scoreParts.time + scoreParts.distance;
+    const scoreNote = accepted ? null
+      : (delivered ? 'refused: no points for a load that was not taken' : 'not delivered: no points');
 
     const fuelUsedL = this.fuelUsedL;
     const fuelCost = Math.round(fuelUsedL * this.o.fuelPricePerL * 100) / 100;
@@ -515,7 +528,8 @@ export class Run {
       damagePerImpact: (this.impacts.barrier + this.impacts.traffic) > 0
         ? Math.round((this.damageTotal / (this.impacts.barrier + this.impacts.traffic)) * 10) / 10 : 0,
       score,
-      breakdown: { condition: Math.round(condPts), time: Math.round(timePts), distance: Math.round(distPts) },
+      breakdown: scoreParts,
+      scoreNote,
       payBase,
       timeFactor,
       conditionFactor: condFactor,
@@ -572,7 +586,9 @@ export class Run {
     if (!r) return [];
     return [
       r.refused ? 'REFUSED' : (r.delivered ? 'DELIVERED' : 'NOT DELIVERED'),
-      'score ' + r.score + '  (condition ' + r.breakdown.condition + ', time ' + r.breakdown.time + ', distance ' + r.breakdown.distance + ')',
+      r.scoreNote
+        ? 'score ' + r.score + '  (' + r.scoreNote + ')'
+        : 'score ' + r.score + '  (condition ' + r.breakdown.condition + ', time ' + r.breakdown.time + ', distance ' + r.breakdown.distance + ')',
       'cargo ' + r.condition + '%  ' + (r.impacts.barrier + r.impacts.traffic) +
         ((r.impacts.barrier + r.impacts.traffic) === 1 ? ' impact (' : ' impacts (') +
         r.impacts.traffic + ' traffic, ' + r.impacts.barrier + ' rail)  ' + r.damagePerImpact + ' pts each',

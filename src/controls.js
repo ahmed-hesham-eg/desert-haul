@@ -47,6 +47,13 @@ export function createInput(root) {
   // way. This is the input's own travel; the ratio to the road wheel is set in truck.js
   // by the Ackermann geometry, not here.
   const WHEEL_LOCK = 882 * Math.PI / 180;
+  // TOUCH RATIO. A finger can sweep about 180 degrees around the wheel before it leaves the
+  // glass, and at 1:1 that reached 0.2024 of lock - a truck you cannot turn past a fifth of its
+  // lock is not drivable. The ratio makes a full 180 degree drag reach full lock; the rim then
+  // turns further than the finger does, which is what every touch driving game does. The
+  // deadzone and the linearity are untouched: this multiplies travel after the deadzone, it
+  // does not add a step, and the button path does not go through here at all.
+  const TOUCH_RATIO = WHEEL_LOCK / Math.PI;
   const CTRL = { mode: 'wheel', sens: 1 };
   try {
     const saved = JSON.parse(localStorage.getItem('dh.ctrl') || '{}');
@@ -121,7 +128,7 @@ export function createInput(root) {
       const rel = drag.raw - drag.applied;
       if (Math.abs(rel) > drag.dz) {
         drag.applied += rel - Math.sign(rel) * drag.dz;
-        steerTarget = clampW(drag.start + drag.applied);
+        steerTarget = clampW(drag.start + drag.applied * TOUCH_RATIO);
       }
       if (typeof window !== 'undefined' && window.__steerLog && window.__steerLog.length < 400) {
         window.__steerLog.push({ touch: +(a2 * 180 / Math.PI).toFixed(1), delta: +(d * 180 / Math.PI).toFixed(1),

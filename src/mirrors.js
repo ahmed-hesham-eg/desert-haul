@@ -211,7 +211,13 @@ export function installMirrors(model, cabNode, opts) {
       // measured with the glass actually drawing: gain 4.4 put the glass rect at mean 150 with
       // the lower half clipped at 250, so the target's own level was fine and the multiplier was
       // three times too much. 1.5 is the first estimate that lands 45-55 on screen.
-      night: new THREE.Color(0.19, 0.20, 0.21), day: new THREE.Color(0.52, 0.54, 0.56) };
+      // MEASURED ON THE SERVED BUILD, not on this harness (cockpit method rule 5): the glass
+      // rect read mean 15.1 / p95 59.1 at dusk and mean 9.4 / p95 36.0 at night, against a
+      // target of p95 >= 70 with sd > 20. The gain is multiplicative before tone mapping, so
+      // the lift is 1.6x on both presets: day 0.52 -> 0.85, night 0.19 -> 0.31. This is an
+      // estimate until the world lane measures the served build; if p95 lands under 70 the
+      // next step is arithmetic on that number, not another guess.
+      night: new THREE.Color(0.31, 0.33, 0.35), day: new THREE.Color(0.85, 0.88, 0.91) };
   }
   // the windscreen pane rides the same light: almost invisible by day, a cool
   // dark film at dusk and night, so it reads as glass without going grey in sun
@@ -474,8 +480,72 @@ export function installMirrors(model, cabNode, opts) {
     }
     return out;
   };
+  // The glass rect is 186x48 on screen and can never show what the 256x64 target holds. This
+  // hands back the target itself, 4x nearest-neighbour, so "what is in the mirror" is answered
+  // by looking at the reflection rather than at the few pixels the frame happens to show.
+  const readRtImage = (scale = 4) => {
+    if (!renderer || !interior || !interior.rt) return null;
+    const w = interior.rt.width, h = interior.rt.height, buf = new Uint8Array(w * h * 4);
+    renderer.readRenderTargetPixels(interior.rt, 0, 0, w, h, buf);
+    const small = document.createElement('canvas'); small.width = w; small.height = h;
+    const sctx = small.getContext('2d');
+    const img = sctx.createImageData(w, h);
+    const cols = new Array(w).fill(0), rows = new Array(h).fill(0);
+    const brightPts = [];
+    let bright = 0;
+    for (let y = 0; y < h; y++) {
+      const sy = h - 1 - y;                     // GL origin is bottom-left, canvas is top-left
+      for (let x = 0; x < w; x++) {
+        const s = (sy * w + x) * 4, d = (y * w + x) * 4;
+        img.data[d] = buf[s]; img.data[d + 1] = buf[s + 1]; img.data[d + 2] = buf[s + 2]; img.data[d + 3] = 255;
+        if (0.3 * buf[s] + 0.6 * buf[s + 1] + 0.1 * buf[s + 2] > 160) { bright++; cols[x]++; rows[y]++; if (brightPts.length < 40) brightPts.push([x, y]); }
+      }
+    }
+    sctx.putImageData(img, 0, 0);
+    const big = document.createElement('canvas'); big.width = w * scale; big.height = h * scale;
+    const bctx = big.getContext('2d'); bctx.imageSmoothingEnabled = false;
+    bctx.drawImage(small, 0, 0, big.width, big.height);
+    return { w, h, scale, bright, cols, rows, brightPts, url: big.toDataURL('image/png') };
+  };
+  // What is actually in the mirror, named from the scene rather than guessed from the picture.
+  const pickRt = (px, py) => {
+    if (!interior || !interior.rt || !interior.cam) return null;
+    const w = interior.rt.width, h = interior.rt.height;
+    const ndc = new THREE.Vector2((px + 0.5) / w * 2 - 1, ((h - py - 0.5) / h) * 2 - 1);
+    const rc = new THREE.Raycaster();
+    rc.setFromCamera(ndc, interior.cam);
+    const shell = model.getObjectByName('cabInterior');
+    const was = shell ? shell.visible : null;
+    if (shell) shell.visible = false;
+    const hits = rc.intersectObjects(scene.children, true).slice(0, 3).map((x) => ({
+      name: x.object.name || '(unnamed)', dist: +x.distance.toFixed(1),
+      visible: x.object.visible, type: x.object.type,
+      material: x.object.material ? (x.object.material.color ? x.object.material.color.getHexString() : null) : null,
+      emissive: x.object.material && x.object.material.emissive ? x.object.material.emissive.getHexString() : null,
+    }));
+    if (shell) shell.visible = was;
+    return { px, py, hits };
+  };
+  // WHO SHARES A MATERIAL. Changing "that panel's material" is only safe once we know how many
+  // other meshes hang off the same material instance: mutating a shared one to fix one surface is
+  // how a fix in one place becomes a defect in four. Reports per material colour how many meshes
+  // carry it, how many are visible, and the first few names.
+  const sceneAudit = (hex) => {
+    const byColour = {};
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+      const m = o.material;
+      const key = m.color ? m.color.getHexString() : 'none';
+      if (!byColour[key]) byColour[key] = { n: 0, visible: 0, names: [], emissive: m.emissive ? m.emissive.getHexString() : null,
+        roughness: m.roughness, metalness: m.metalness, uuid: m.uuid.slice(0, 8) };
+      byColour[key].n++;
+      if (o.visible) byColour[key].visible++;
+      if (byColour[key].names.length < 6) byColour[key].names.push(o.name || '(unnamed)');
+    });
+    return hex ? (byColour[String(hex).replace('#', '')] || null) : byColour;
+  };
   if (typeof window !== 'undefined') {
-    window.__MIRRORS = { probe: probeMirror, get interior() { return interior; }, get glass() { return interiorMesh; } };
+    window.__MIRRORS = { probe: probeMirror, readRt: readRtImage, pickRt, sceneAudit, get interior() { return interior; }, get glass() { return interiorMesh; } };
   }
 
   model.add(group);
