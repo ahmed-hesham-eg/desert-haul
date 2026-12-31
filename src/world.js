@@ -3074,6 +3074,54 @@ export async function buildWorld(scene, renderer, onProgress) {
   }
 
 
+  // ---- skid marks ---------------------------------------------------------
+  // The mark system above is complete - ring-buffered quads, two surfaces, a taper at each end
+  // of a run - and nothing ever called it, so no mark has ever been drawn. It reads the truck
+  // itself, which means the integrator needs no new call and truck.js is untouched: the marks
+  // follow whatever the physics already says, at the wheels that are actually there.
+  const _mp = new THREE.Vector3();
+  function marksFromTruck(truckPos, q) {
+    const tk = (typeof window !== 'undefined') ? window.__truck : null;
+    if (!tk || !tk.wheels || !tk.wheels.length || !tk.pos) return;
+    const spd = Math.abs(tk.speed || 0);
+    const acc = tk.accel || 0;
+    const lat = q && typeof q.d === 'number' && isFinite(q.d) ? q.d : 99;
+    const onRoad = lat <= roadWidth / 2 + 0.5;
+    const surface = onRoad ? 'asphalt' : 'sand';
+    // what makes a mark: the tyre sliding sideways, a locked wheel under a hard stop, or a drive
+    // wheel spinning up - and on sand a spinning wheel digs at a quarter of the acceleration a
+    // locked one needs on asphalt
+    const slide = Math.max(0, Math.min(1, tk.slide || 0));
+    // a loaded 40 t truck at 0.24 g is stopping hard; below that the tyres are rolling
+    const brakeLock = Math.max(0, Math.min(1, (-acc - 2.4) / 3.2));
+    // The driveline does not simulate wheelspin (no wheel inertia), so a spinning wheel cannot
+    // be read from the physics. On sand it is read from the truck working hard at low speed
+    // instead, which is what actually digs a furrow: a loaded rig pulling away on a loose
+    // surface leaves a mark whether or not the tyre is actually slipping.
+    const spinUp = onRoad
+      ? Math.max(0, Math.min(1, (acc - 1.0) / 1.6)) * 0.35
+      : Math.max(0, Math.min(1, (acc - 0.25) / 0.9)) * (spd < 9 ? 1 : 0.25);
+    let slip = Math.max(slide, brakeLock, spinUp);
+    if (spd < 0.6) slip *= 0.3;              // a stationary truck does not draw
+    if (slip < 0.06) return;
+    const strength = Math.min(1, 0.35 + 0.65 * slip);
+    const fx = Math.sin(tk.yaw || 0), fz = Math.cos(tk.yaw || 0);
+    let drew = false;
+    for (let i = 0; i < tk.wheels.length; i++) {
+      const w = tk.wheels[i];
+      if (!w || !w.node) continue;
+      w.node.getWorldPosition(_mp);
+      // the steered axle scrubs, it does not lay rubber; everything behind the front axle marks
+      if ((_mp.x - tk.pos.x) * fx + (_mp.z - tk.pos.z) * fz > 0.4) continue;
+      wheelMarks.emit({ id: 'w' + i, x: _mp.x, z: _mp.z, yaw: tk.yaw || 0,
+        halfWidth: 0.16, slip, strength, surface });
+      drew = true;
+    }
+    if (drew) wheelMarks.flush();
+    marksDebug = { slip: +slip.toFixed(3), acc: +acc.toFixed(2), surface, marked: drew };
+  }
+  let marksDebug = null;
+
   const api = {
     sun, sunDir, horizon: HAZE,
     pathPlace,          // (along, lateral) -> { x, z, yaw }; the HUD map reads the route through this
@@ -3082,6 +3130,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     barriers,
     centreQuery,
     marks: wheelMarks,
+    get marksDebug() { return marksDebug; },
     traffic,
     update(truckPos, camPos) {
       // progress along the route, derived here so the integrator keeps calling the update it
@@ -3103,6 +3152,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       if (traffic) traffic.step((typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000,
         q && isFinite(q.dist) ? q.dist : null, !!(q && typeof q.d === 'number' && q.d < 3.6),
         camPos || null);
+      marksFromTruck(truckPos, q);
     },
     timeOfDay,
     // 0 is night, 1 is midday, and dusk falls where the picture says it does. Not the

@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v79';   // v79: __DH_QA hook (pos/spawnAt/complete off the physics state) and build gates on the pathPlace contract
+const CACHE = 'desert-haul-v80';   // v80: cockpit r5 (wheel node + scale, dark mirror multiplier, cowl off the dials, lit roof, interior lights cut), wheel marks wired
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
