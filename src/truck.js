@@ -1163,8 +1163,11 @@ export class Truck {
       // instead and re-measure both.
       if (kit) {
         holder.traverse((o5) => {
-          if (o5.isMesh && o5.name === 'Object_9' && o5.material && o5.material.color
-              && o5.material.color.getHexString() === '242426') o5.visible = false;
+          // BOTH of them: the near-black #242426 shell and the tinted #225565 panel. Neither is
+          // doing a job - a 2.34 m wide block one metre from the driver's face is not a mirror,
+          // and dressing a mystery object until it looks intentional is how the invented
+          // trailers happened. A real wing mirror is a separate job under the door-card item.
+          if (o5.isMesh && o5.name === 'Object_9') o5.visible = false;
         });
       }
       // (The Object_6 re-hide that used to sit here is gone: the kit's own pass already hides the
