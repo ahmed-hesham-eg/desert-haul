@@ -815,7 +815,13 @@ function frame(now) {
     hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
     hud.lbl.textContent = d + ' / ' + ROAD_LEN + ' M';
     if (kmh > topKmh) topKmh = kmh;
-    if (!routeDone && truck.distance >= ROAD_LEN - 1) finishRoute();
+    // THE FINISH MUST NOT DEPEND ON STILL BEING ON THE CENTRELINE. Measured: QA reached the
+    // last metre of road at 1,924 m of a 2,003 m route with the minimap reading 2003/2003, and
+    // the finish never fired because `distance` is the along-path projection and it saturates
+    // the moment the truck leaves the centreline. The road module is 2,000 m and the route runs
+    // out before the job does, so the rig ends in sand one metre short of a finish line it has
+    // already passed. A player who has driven the route has finished it.
+    if (!routeDone && (truck.distance >= ROAD_LEN - 1 || (truck.odometer || 0) >= ROAD_LEN)) finishRoute();
     const fe = $('fps'), se = $('scale'), te = $('ftime');
     if (fe && fe.querySelector('b')) fe.querySelector('b').textContent = Math.round(fpsEMA);
     if (se) se.textContent = renderScale.toFixed(2) + 'x' + (renderScale <= 0.5 && qCap > 1 ? ' (floor)' : '');
