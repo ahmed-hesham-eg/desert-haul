@@ -1210,6 +1210,11 @@ export class Truck {
           const host = (gaugeFace && gaugeFace.parent) || holder;
           host.updateMatrixWorld(true);
           const inv = host.matrixWorld.clone().invert();
+          // THE CAB MODEL IS SCALED. Anything sized in metres and parented into it draws at the
+          // model's own scale (measured: the six elements projected to one pixel each). Every
+          // element built here is scaled back by the host's world scale, and every later cockpit
+          // item added to this hierarchy must use the same factor.
+          const HS = Math.abs(host.getWorldScale(new THREE.Vector3()).x) || 1;
           const P = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(inv);
           // measured world corners of the stack rect (larger world x = further LEFT on screen)
           const xL = 0.279, xR = -0.204, yT = 2.310, yB = 2.110;
@@ -1224,6 +1229,7 @@ export class Truck {
           const add = (geo, mat, cx, cy, dz) => {
             const m = new THREE.Mesh(geo, mat);
             m.position.copy(at(cx, cy, dz));
+            m.scale.setScalar(1 / HS);
             m.renderOrder = 3;
             host.add(m);
             return m;
@@ -1282,7 +1288,7 @@ export class Truck {
           seam.rotation.z = -0.21;
           tags.push('E6');
 
-          console.log('DASHSTACK built: ' + tags.join(',') + ' on ' + (host.name || 'host'));
+          console.log('DASHSTACK built: ' + tags.join(',') + ' on ' + (host.name || 'host') + ' hostScale ' + HS);
           // THE RIM'S PEAK LANDS ON THE CLUSTER'S CENTRE, NOT ITS RIGHT EDGE.
           // Measured through the cockpit camera at 1598x719: rim peak x 0.6721, dials centre 0.5633.
           // Screen scale at the wheel's depth is 2*tan(fov/2)*aspect = 1.2324 and the wheel sits
