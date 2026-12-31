@@ -145,9 +145,9 @@ console.log('  score ' + B.score + '  condition ' + B.condition + '%  payout ' +
   '  (time ' + B.timeFactor + 'x, cargo ' + B.conditionFactor + 'x)  net ' + B.net);
 console.log('  faults (' + B.faults.length + '):\n' + crash.faultLogText().split('\n').map((l) => '    ' + l).join('\n'));
 eq('two impacts scored, one each', B.impacts.barrier + '/' + B.impacts.traffic, '1/1');
-eq('rail 17 (hit + the metre slid) + car 9 with the decay', 100 - B.condition, 26);
-eq('crash condition', B.condition, 74);
-eq('crash score', B.score, 764);
+eq('rail 17 (hit + the metre slid) + car 6, with the decay', 100 - B.condition, 23);
+eq('crash condition', B.condition, 77);
+eq('crash score', B.score, 779);
 eq('late 39 s of 221 = 18 percent -> 0.6x pay', B.timeFactor, 0.6);
 eq('cargo at 75 percent -> 0.85x pay', B.conditionFactor, 0.85);
 eq('crash payout', B.payout, 97);
@@ -256,21 +256,27 @@ function trafficRun(opts) {
 const never = trafficRun({ never: true, dv: 6 });
 eq('a contact that never clears is still charged', never.impacts.traffic, 1);
 ok('and it costs the cargo', never.condition < 100, 'condition ' + never.condition);
-// (b) the rig loss alone, with no closing speed supplied
+// (b) the charge is the rig's own change of speed, with the mass ratio already in it
 const byDv = trafficRun({ dv: 6 });
-eq('the rig own loss is charged when no closing speed arrives', byDv.impacts.traffic, 1);
-eq('6 m/s of rig loss costs 12 x 6 x 0.8', 100 - byDv.condition, 58);
-// (c) the closing speed, which is what the cargo actually feels
-const rearEnd = trafficRun({ dv: 0.07, closing: 5.56 });   // 67 into 60: a 20 km/h closing
-eq('a rear-end into moving traffic is charged on its CLOSING speed', rearEnd.impacts.traffic, 1);
-eq('20 km/h closing = 5.56 m/s, less the 2 m/s nudge floor, x 12 x 0.8', 100 - rearEnd.condition, 34);
-const nudge = trafficRun({ dv: 0.02, closing: 1.4 });      // a 5 km/h touch
+eq('the rig own loss is charged', byDv.impacts.traffic, 1);
+eq('6 m/s of rig loss, less the 0.3 nudge floor, x 12 x 0.8', 100 - byDv.condition, 55);
+// (c) a light vehicle is charged what it actually does to the rig, not what it was doing
+const carHit = trafficRun({ dv: 0.93, closing: 26.88 });    // a car at 97 km/h into a rig at 4 km/h
+eq('a car that closes at 97 km/h but moves the rig 0.93 m/s is charged on the 0.93', carHit.impacts.traffic, 1);
+eq('and costs 12 x 0.63 x 0.8', 100 - carHit.condition, 6);
+ok('the closing speed is in the log as context, not in the charge',
+  /closed at 97 km\/h/.test(carHit.faults.find((f) => f.kind === 'impact').detail));
+const truckHit = trafficRun({ dv: 8.3, closing: 16.7 });    // stopped 40 t, rig at 60 km/h
+eq('a heavy body that takes 8.3 m/s off the rig costs three quarters of the load', 100 - truckHit.condition, 77);
+const headOn = trafficRun({ dv: 13.4, closing: 26.8 });      // 40 t on 40 t, head-on
+eq('and a head-on refuses it', headOn.condition, 0);
+const nudge = trafficRun({ dv: 0.02, closing: 1.4 });       // a 5 km/h touch
 eq('a touch under the nudge floor costs nothing', nudge.impacts.traffic, 0);
 eq('and the cargo is untouched', nudge.condition, 100);
-ok('a car hit with no closing speed is nearly free, which is the bug in one line', (() => {
-  const carNoClosing = trafficRun({ dv: 0.07 });            // the rig's loss against a 1.5 t car
-  return carNoClosing.condition >= 99;
-})(), 'condition ' + trafficRun({ dv: 0.07 }).condition);
+ok('a gentle rear-end into moving traffic is free, which is the physics', (() => {
+  const gentle = trafficRun({ dv: 0.07, closing: 1.94 });    // 67 into 60
+  return gentle.condition === 100 && gentle.impacts.traffic === 0;
+})());
 
 // THE GRIND. QA's best run came back with 36 impacts and cargo at 0 percent, and the
 // cause was a cap on episode length chopping one long rail scrape into 33 events. A grind
@@ -427,6 +433,91 @@ ok('the report is plain JSON and survives a round trip', (() => {
   return back.condition === C.condition && back.faults.length === C.faults.length && back.faults[1].cause.includes('rail');
 })());
 ok('the fault log is readable as text after the run', C.faults.length > 0 && qa.faultLogText().startsWith('[0:00] START'));
+
+/* ---- K: the refusal flag, and what a void run scores ------------------ */
+console.log('\n=== K. REFUSED VS DELIVERED (the screen needs one flag, not a guess) ===');
+function grindRun(seconds, depth, from, to) {
+  const r = new Run(fresh('cement')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (let i = 0; i <= 60 * seconds; i++) {
+    const t = i / 60;
+    const g = t >= from && t < to;
+    r.tick({ t, odometer: ROUTE * (t / seconds), speedKmh: 39.5, litresUsed: 4.97 * (t / seconds),
+      barrierContact: g, barrierHits: g ? 1 : 0, barrierPenetration: g ? depth : 0,
+      trafficContact: false, offroad: false });
+  }
+  return r.finish({ t: seconds, odometer: ROUTE, litresUsed: 4.97 });
+}
+const ruined = grindRun(182, 0.35, 30, 95);
+console.log('  ruined load: ' + JSON.stringify({ delivered: ruined.delivered, refused: ruined.refused,
+  accepted: ruined.accepted, score: ruined.score, payout: ruined.payout, net: ruined.net }));
+eq('a ruined load is refused', ruined.refused, true);
+eq('and not accepted', ruined.accepted, false);
+eq('it pays nothing', ruined.payout, 0);
+eq('but the SCORE still tells the truth about the drive', ruined.score, 500);
+eq('on time and full distance, with the cargo at zero', ruined.breakdown.condition + '/' + ruined.breakdown.time + '/' + ruined.breakdown.distance, '0/300/200');
+ok('the report says REFUSED, not a zero', grindRun(182, 0.35, 30, 95) && (() => {
+  const r = new Run(fresh('cement')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (let i = 0; i <= 60 * 182; i++) {
+    const t = i / 60; const g = t >= 30 && t < 95;
+    r.tick({ t, odometer: ROUTE * (t / 182), speedKmh: 39.5, litresUsed: 4.97 * (t / 182),
+      barrierContact: g, barrierHits: g ? 1 : 0, barrierPenetration: g ? 0.35 : 0, trafficContact: false, offroad: false });
+  }
+  r.finish({ t: 182, odometer: ROUTE, litresUsed: 4.97 });
+  return r.reportLines()[0] === 'REFUSED';
+})());
+ok('a delivered and accepted run is not flagged refused', C.refused === false && C.accepted === true);
+
+/* ---- L: one scrape that keeps re-arming, and the counts the header prints -- */
+console.log('\n=== L. A SCRAPE THAT DROPS A FRAME IS STILL ONE SCRAPE ===');
+{
+  const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (let i = 0; i <= 60 * 60; i++) {
+    const t = i / 60;
+    const inScrape = (t >= 7 && t < 9.3) || (t >= 16 && t < 17.4);
+    const dropped = (t >= 8.2 && t < 8.45) || (t >= 16.6 && t < 16.85);   // one frame with no contact
+    const c = inScrape && !dropped;
+    r.tick({ t, odometer: ROUTE * (t / 60), speedKmh: 32, litresUsed: 2, barrierContact: c,
+      barrierHits: c ? 1 : 0, barrierPenetration: c ? 0.26 : 0, trafficContact: false, offroad: false });
+  }
+  const rep = r.finish({ t: 60, odometer: ROUTE, litresUsed: 2 });
+  const rows = rep.faults.filter((f) => f.kind === 'impact');
+  console.log('  two scrapes, each dropping a frame: ' + rows.length + ' rows, durations ' +
+    rows.map((f) => f.detail.match(/([0-9.]+) s in contact/)[1]).join(' s, ') + ' s');
+  eq('two scrapes are two rows, not four', rows.length, 2);
+  ok('and each row carries the whole duration', +rows[0].detail.match(/([0-9.]+) s in contact/)[1] > 2,
+    rows[0].detail);
+  ok('the counts the header prints come from one place', (() => {
+    const c = rep.faultCounts;
+    return c.total === rep.faults.length && c.barrier === rep.impacts.barrier &&
+      c.traffic === rep.impacts.traffic && c.impacts === rows.length && c.withDamage === rows.length;
+  })(), JSON.stringify(rep.faultCounts));
+  ok('an impact after the cargo is gone still records what it was worth', (() => {
+    const r2 = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+    for (let i = 0; i <= 60 * 60; i++) {
+      const t = i / 60;
+      const first = t >= 10 && t < 10.3;      // a head-on: takes the whole load
+      const second = t >= 30 && t < 30.3;     // then a real hit with nothing left to take
+      r2.tick({ t, odometer: ROUTE * (t / 60), speedKmh: 60, litresUsed: 2, barrierContact: false,
+        trafficContact: first || second,
+        trafficImpact: first && t - 10 < 1 / 60 ? 14 : (second && t - 30 < 1 / 60 ? 6 : 0) });
+    }
+    const rep2 = r2.finish({ t: 60, odometer: ROUTE, litresUsed: 2 });
+    const im = rep2.faults.filter((f) => f.kind === 'impact');
+    return rep2.condition === 0 && im.length === 2 && im[0].cost === 100 && im[1].cost === 0 &&
+      im[1].raw > 0 && rep2.faultCounts.withDamage === 2;
+  })(), (() => {
+    const r2 = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+    for (let i = 0; i <= 60 * 60; i++) {
+      const t = i / 60;
+      const first = t >= 10 && t < 10.3, second = t >= 30 && t < 30.3;
+      r2.tick({ t, odometer: ROUTE * (t / 60), speedKmh: 60, litresUsed: 2, barrierContact: false,
+        trafficContact: first || second,
+        trafficImpact: first && t - 10 < 1 / 60 ? 14 : (second && t - 30 < 1 / 60 ? 6 : 0) });
+    }
+    const rep2 = r2.finish({ t: 60, odometer: ROUTE, litresUsed: 2 });
+    return rep2.faults.filter((f) => f.kind === 'impact').map((f) => 'cost ' + f.cost + ' raw ' + f.raw).join(', ');
+  })());
+}
 
 /* ---- J: OFF THE ROAD ---------------------------------------------------
    QA measured 1.3 km across open desert at 18-24 m/s with the cargo untouched. */
