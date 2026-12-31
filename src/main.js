@@ -55,6 +55,16 @@ try {
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.98;
+// On the record, because every emissive and brightness figure derived off this build depends on
+// it: an ACES curve is not three's default and a table derived under NoToneMapping lands about a
+// stop low here. Printed as names as well as numbers so a reader does not have to look up 4.
+{
+  const tmName = (v) => ({ 0: 'NoToneMapping', 1: 'LinearToneMapping', 2: 'ReinhardToneMapping', 3: 'CineonToneMapping', 4: 'ACESFilmicToneMapping', 5: 'CustomToneMapping' }[v] || ('unknown(' + v + ')'));
+  console.log('TONE mapping ' + tmName(renderer.toneMapping) + ' (' + renderer.toneMapping + ')'
+    + ' | exposure ' + renderer.toneMappingExposure
+    + ' | outputColorSpace ' + renderer.outputColorSpace
+    + ' | toneMappingIsThreeDefault ' + (renderer.toneMapping === 0));
+}
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 // the shadow map does not need rebuilding every frame: 15 Hz is invisible at speed

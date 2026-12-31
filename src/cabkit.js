@@ -50,6 +50,9 @@ const M = {
   wheelRim: mat({ color: 0x1d2026, map: GRAIN, bumpMap: GRAIN, bumpScale: 0.004, roughness: 0.55, metalness: 0.06 }),
   insert: mat({ color: 0x2a2320, roughness: 0.55, metalness: 0.08 }),
   head: mat({ color: 0x0e0b05, map: GRAIN, bumpMap: GRAIN, bumpScale: 0.003, roughness: 0.99 }),
+  // the binnacle's own material, one shade under the dash and with no sheen: the cowl's job is to
+  // be a hole in the dash that the gauges light up, not a frame that outshines them
+  cowl: mat({ color: 0x060708, roughness: 1.0, metalness: 0.0 }),
   trim: mat({ color: 0x22252d, map: GRAIN, bumpMap: GRAIN, bumpScale: 0.003, roughness: 0.86 }),
   // metalness 1.0 with no environment map means the surface takes its colour ENTIRELY from the
   // lights - and the cab's HemisphereLight sky is 0xdfe9f5, which is why the wheel's spokes read
@@ -784,7 +787,10 @@ function dressCabInner(holder, wheelRig, setStage) {
   const piece = (name, geo, pos, rot) => {
     if (rot) geo.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rot[0], rot[1], rot[2])));
     geo.translate(pos[0], pos[1], pos[2]);
-    const m = new THREE.Mesh(geo, M.dashTop);
+    // A COWL IS DARKER THAN THE DASH IT SITS IN, not brighter. `dashTop` is 0x0b0c10 already, but
+    // this is the one surface the eye is asked to look INTO, and a frame that competes with its own
+    // gauges is the wrong way round. One shade under, and non-reflective.
+    const m = new THREE.Mesh(geo, M.cowl);
     m.name = name;
     cluster.add(m);
     return m;
@@ -807,13 +813,34 @@ function dressCabInner(holder, wheelRig, setStage) {
   piece('binnacle_sill', new THREE.CylinderGeometry(0.020, 0.020, 0.520, 10), [0, -0.118, 0.086], [0, 0, Math.PI / 2]);
   const face = new THREE.Mesh(
     new THREE.PlaneGeometry(0.48, 0.20),
-    // emissiveIntensity 1.0 made this a flat grey slab: a self-lit plane ignores the cowl's own
-    // shading, so the face read as a placeholder box rather than a dial face set into a binnacle.
-    // Dimmed so the texture carries the brightness and the cowl's geometry does the shading.
-    new THREE.MeshStandardMaterial({ map: clusterTexture(), roughness: 0.45, metalness: 0.12, emissive: 0x0a0d12, emissiveIntensity: 0.35, side: THREE.DoubleSide })
+    // THE DIALS WERE NEVER LIT, AND THE EMISSIVE COLOUR IS WHY. `emissive: 0x0a0d12` is very
+    // nearly black, so however high the intensity went, the face emitted nothing - the texture was
+    // only ever a diffuse map, and in a cab with no light on it a diffuse map renders at about a
+    // tenth of its own values. That is the measured (24.5, 20.4, 16.2) with a brightest pixel of
+    // (55, 46, 38): the drawing was right and nothing was lighting it.
+    // Now the texture IS the emission - emissive white with the same texture as emissiveMap, which
+    // is exactly how the centre screen is built and why the screen reads bright while the dials did
+    // not. The white markings render near their own value and the near-black face stays dark, so
+    // the gauges carry their own light and the cowl no longer has to.
+    (() => {
+      const t = clusterTexture();
+      return new THREE.MeshStandardMaterial({
+        map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.92,
+        roughness: 0.45, metalness: 0.12, side: THREE.DoubleSide
+      });
+    })()
   );
   face.name = 'binnacleFace';
-  face.position.set(0, 0, 0);               // on the cowl's back wall                 // set back inside the mouth, clear of the back panel
+  // THE FACE AND THE COWL'S WALL ARE THE SAME PLANE, and that is the fault. `piece()` translates the
+  // GEOMETRY, not the mesh, so every cowl piece's object sits at the group origin - which is why all
+  // seven printed the same world position - and `binnacle_cowl` is a BoxGeometry 0.10 deep translated
+  // to z 0.050, so it spans z 0.00 to 0.10 with its -z face, the one the driver sees, at exactly z 0.
+  // The dial plane was also at z 0. Coplanar geometry z-fights, the near-black cowl wins most of the
+  // pixels, and the dials come out as the ghost we have been looking at - at any emissive value.
+  // 8 mm toward the driver clears it: local -z is the driver's side, because the wheel is at cabin z
+  // 0.132 and this cluster is at 0.430.
+  const FACE_Z = -0.008;
+  face.position.set(0, 0, FACE_Z);
   cluster.add(face);
   const needle = (x, c) => {
     const pivot = new THREE.Group();
@@ -846,6 +873,26 @@ function dressCabInner(holder, wheelRig, setStage) {
   screen.rotation.y = Math.PI;
   scr.add(screen);
   g.add(scr);
+
+  // THE FACE AND THE SCREEN ARE THE SAME IDEA AND ONLY ONE OF THEM READS. Both are a PlaneGeometry
+  // with the same canvas texture in `map` and in `emissiveMap`, emissive white, a high intensity.
+  // The screen is bright in every frame and the dials are not, so whatever differs between these two
+  // materials IS the answer. Printed together, on one line each, rather than guessed at.
+  {
+    const cmp = (label, mesh) => {
+      const m = mesh.material;
+      console.log('FACECMP ' + label +
+        ' | side ' + (m.side === THREE.DoubleSide ? 'Double' : m.side === THREE.BackSide ? 'Back' : 'Front') +
+        ' | toneMapped ' + m.toneMapped + ' | depthWrite ' + m.depthWrite + ' | depthTest ' + m.depthTest +
+        ' | transparent ' + m.transparent + ' | renderOrder ' + mesh.renderOrder +
+        ' | emissive #' + m.emissive.getHexString() + ' x' + m.emissiveIntensity +
+        ' | mapSpace ' + (m.map && m.map.colorSpace ? m.map.colorSpace : '-') +
+        ' | emisSpace ' + (m.emissiveMap && m.emissiveMap.colorSpace ? m.emissiveMap.colorSpace : '-') +
+        ' | visible ' + mesh.visible);
+    };
+    cmp('binnacleFace', face);
+    cmp('centreScreen', screen);
+  }
 
   // ---- the button panel beside the screen ----
   // His dash carries two rotary knobs and a row of switches to the right of the screen, and without
@@ -885,6 +932,44 @@ function dressCabInner(holder, wheelRig, setStage) {
       ' | g world scale after ' + gs.toArray().map((v) => v.toFixed(4)).join(',') +
       ' | z offset +' + ZOFF + ' | kit box ' + gsz.toArray().map((v) => v.toFixed(3)).join(' x ') +
       ' (a cabin is about 2.3 x 1.7 x 2.4 m; anything near 0.2 means the normalisation is wrong)');
+  }
+
+  // ---- WHICH MATERIAL IS ACTUALLY ON SCREEN ----
+  // r33 changed the cluster face's emissive from a near-black 0x0a0d12 to a white emissiveMap and
+  // the cowl from dashTop to its own 0x060708, and the frame came back statistically identical -
+  // mean RGB to one decimal, brightest pixel unchanged. Two independent material edits cannot both
+  // reach the renderer and move no pixel, so this build says out loud what is on each mesh rather
+  // than leaving it to be inferred from pixels afterwards.
+  // It also settles a specific theory: the binnacle face is NOT in a collector. `face` is a
+  // standalone Mesh with its own material added straight to the `cluster` group, and the `cc`
+  // collector created beside it is never built - so mergeGeometries cannot be replacing its
+  // material. If the log shows emissiveMap Y and emissive #ffffff on binnacleFace, the material is
+  // live and the fault is somewhere else; if it shows a merged material, the theory was right.
+  {
+    let n = 0;
+    g.traverse((o) => {
+      if (!o.isMesh || !o.material || !o.visible) return;
+      const m = o.material;
+      n++;
+      // GEOMETRY, not object position. `piece()` translates the geometry and leaves the mesh at the
+      // group origin, so `getWorldPosition` printed the same 0.369,0.965,6.855 for all seven cowl
+      // parts - correct, and useless for the coplanar test it was added for. The box the geometry
+      // occupies in its own frame is what answers it.
+      o.geometry.computeBoundingBox();
+      const gb = o.geometry.boundingBox;
+      const gbTxt = gb ? (gb.min.toArray().map((v) => v.toFixed(3)).join(',') + '..' +
+        gb.max.toArray().map((v) => v.toFixed(3)).join(',')) : 'no-box';
+      console.log('KITMAT ' + (o.name || '(unnamed)') + ' | ' + m.type + ' ' + m.uuid.slice(0, 8) +
+        ' | map ' + (m.map ? 'Y' : '-') +
+        ' | emissiveMap ' + (m.emissiveMap ? 'Y' : '-') +
+        ' | emissive #' + (m.emissive ? m.emissive.getHexString() : '----') +
+        ' x' + (m.emissiveIntensity == null ? '?' : m.emissiveIntensity) +
+        ' | side ' + (m.side === THREE.DoubleSide ? 'Double' : m.side === THREE.BackSide ? 'Back' : 'Front') +
+        ' | depthWrite ' + m.depthWrite + ' | toneMapped ' + m.toneMapped +
+        ' | mapSpace ' + (m.map && m.map.colorSpace ? m.map.colorSpace : '-') +
+        ' | geoZ ' + gbTxt);
+    });
+    console.log('KITMAT total ' + n + ' visible meshes in the kit');
   }
 
   // ---- the wheel: hide the cabin model's own, use ours on the same pivot ----
@@ -981,6 +1066,26 @@ function dressCabInner(holder, wheelRig, setStage) {
         fix.length().toFixed(3) + ' m by the rotation, corrected by ' +
         localFix.toArray().map((v) => v.toFixed(3)).join(',') + ' in mount-local');
     }
+    // ---- DID THE RAKE ACTUALLY HAPPEN, IN THE WORLD? ----
+    // The silhouette QA measures is over 9,312 vertices, and our kit wheel is about 1,600. The
+    // model's own wheel is HIDDEN, not removed, and a vertex span over `wheelRig.spin` counts it -
+    // so a measured ratio of 1.13 (TALLER than wide, which no disc can be at any rake) is most
+    // likely the union of our raked wheel and the model's unraked one. This line settles it without
+    // a camera and without a silhouette: the world box of the KIT wheel alone. A disc of OD 0.577
+    // raked by t has a world box of about 0.577 x 0.577*cos(t) x 0.577*sin(t) plus the tube, so if
+    // this reads 0.577 x 0.18 x 0.55 the rake is already correct and the silhouette is contaminated.
+    // Do not change RAKE or WHEEL_DROP on a number this line contradicts.
+    {
+      const wb = new THREE.Box3().setFromObject(kitWheel);
+      const wsz = wb.getSize(new THREE.Vector3());
+      const c = Math.cos(RAKE), sn = Math.sin(RAKE);
+      console.log('WHEEL raked box world: ' + wsz.toArray().map((v) => v.toFixed(3)).join(' x ') +
+        ' | ratio y/x ' + (wsz.y / wsz.x).toFixed(3) +
+        ' | a disc of OD 0.577 at ' + (RAKE * 180 / Math.PI).toFixed(0) + ' deg expects about ' +
+        (0.577).toFixed(3) + ' x ' + (0.577 * c + 0.03).toFixed(3) + ' x ' + (0.577 * sn + 0.03).toFixed(3) +
+        ' | kit wheel verts ' + (() => { let n = 0; kitWheel.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.attributes.position) n += o.geometry.attributes.position.count; }); return n; })());
+    }
+
     // 0.28 m LOWER, and in WORLD space: the mount's parent carries about 180 + 15 + 97.5 + 97.5
     // degrees of rotation, so local +Y is not world down - the same trap the frame-scale block in
     // truck.js documents. The eye is NOT the problem - the dash and the aperture already match his
@@ -999,6 +1104,43 @@ function dressCabInner(holder, wheelRig, setStage) {
       wheelRig.mount.position.addScaledVector(down, WHEEL_DROP);
       console.log('WHEEL lowered ' + WHEEL_DROP.toFixed(3) + ' m world; mount local delta ' + down.toArray().map((v) => v.toFixed(3)).join(','));
     }
+
+    // ---- CENTRE THE WHEEL ON THE COLUMN, IN x ONLY -------------------------------------------
+    // The cluster sits at the constant P.hub.x = 0.49. The wheel sits wherever the MODEL put it,
+    // because the three mount offsets above were neutralised for the port (`-= 0`). The two could
+    // only ever agree by luck, and they do not: QA projects the kit rim's hub to 0.5796 of frame
+    // width, which at hfov 57.2 and 1.20 m is a hub at truck-local x 0.672, against a cluster
+    // constant of 0.49. His reference puts his hub at 0.432 of width with the cluster centred on it.
+    // SO THE WHEEL MOVES AND THE CLUSTER DOES NOT: 0.49 is the correct column position and the
+    // cluster has been sitting on it all along. 0.078 m to the -x side of the eye at 0.568 lands
+    // the hub at 0.440 of frame width against his measured 0.432.
+    // THIS BLOCK NEEDS NO FOV AND NO TRIG: it measures the hub's world position, converts it into
+    // kit space, and moves the mount by the difference. The target is the constant, so the result
+    // is the constant whatever the lens, the eye or the model's transform happen to be.
+    // y AND z ARE MEASURED AND PRINTED, NOT MOVED. There is no target for either, and a guessed
+    // offset on the wheel's height is the class of change that has cost this lane three builds.
+    const WHEEL_COLUMN_X = P.hub.x;   // metres, cabin space. The one number if this needs a second pass.
+    {
+      g.updateWorldMatrix(true, false);
+      wheelRig.mount.updateWorldMatrix(true, false);
+      const hubW = new THREE.Vector3(); wheelRig.spin.getWorldPosition(hubW);
+      const hubL = g.worldToLocal(hubW.clone());
+      const wantW = g.localToWorld(new THREE.Vector3(WHEEL_COLUMN_X, hubL.y, hubL.z));
+      const dW = wantW.sub(hubW);
+      const pqc = new THREE.Quaternion(); wheelRig.mount.parent.getWorldQuaternion(pqc);
+      const psc = new THREE.Vector3(); wheelRig.mount.parent.getWorldScale(psc);
+      const dLocal = dW.clone().applyQuaternion(pqc.clone().invert()).divide(psc);
+      wheelRig.mount.position.add(dLocal);
+      wheelRig.mount.updateWorldMatrix(true, true);
+      const afterW = new THREE.Vector3(); wheelRig.spin.getWorldPosition(afterW);
+      const afterL = g.worldToLocal(afterW.clone());
+      console.log('WHEEL column: hub kit-local ' + hubL.toArray().map((v) => v.toFixed(3)).join(',') +
+        ' -> ' + afterL.toArray().map((v) => v.toFixed(3)).join(',') +
+        ' | x target ' + WHEEL_COLUMN_X.toFixed(3) + ', moved ' + (afterL.x - hubL.x).toFixed(3) + ' m' +
+        ' | y,z NOT moved, hub y ' + afterL.y.toFixed(3) + ' z ' + afterL.z.toFixed(3) +
+        ' | cluster stays at x ' + P.hub.x.toFixed(3) +
+        ' | mount local delta ' + dLocal.toArray().map((v) => v.toFixed(3)).join(','));
+    }
   }
 
   // ---- warm cab light so the dash reads ----
@@ -1010,9 +1152,16 @@ function dressCabInner(holder, wheelRig, setStage) {
   // puts a warm wash on the cowl and the top of the wheel. Short range so it
   // lights the cowl and the rim and nothing else. Intensity is driven from the
   // world's own sunElevation by mirrors.js tick, so it fades in as the sun goes.
-  const glow = new THREE.PointLight(0xffb877, 0.06, 0.85, 2);
+  // THE GLOW WAS LIGHTING THE COWL, NOT THE GAUGES. It sat at z 0.60, which is 0.07 m in FRONT of
+  // the cowl's mouth at 0.53, so a point light with inverse-square falloff put roughly twelve times
+  // its own intensity on the frame around the dials and made the cowl the brightest object in the
+  // cockpit - the pale slab in the v101 zoom. It now sits BEHIND the dial face (0.36 against a face
+  // at 0.43) with a 0.14 m reach, so it can light the recess and the face's edges and cannot reach
+  // the cowl's outer frame at 0.17 m. With the face emitting its own texture the glow has nothing
+  // left to do but warm the surround, which is what his frames show it doing.
+  const glow = new THREE.PointLight(0xffb877, 0.06, 0.14, 2);
   glow.name = 'clusterGlow';
-  glow.position.set(P.hub.x, 1.03, 0.60);
+  glow.position.set(P.hub.x, 1.03, 0.36);
   g.add(glow);
   // and a faint interior ambient so the dash, console and door cards read as
   // silhouettes at night instead of as void - kept well under the cluster so the

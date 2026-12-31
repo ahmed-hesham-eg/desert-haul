@@ -1703,6 +1703,11 @@ export class Truck {
     }
     if (!this.__clearedAround && typeof this.clearAroundEye === 'function' && this.clearAroundEye()) this.__clearedAround = true;
     this.time += dt;
+    // one token per rendered frame, so the contact resolver below can be idempotent across the
+    // sub-steps this update is about to run
+    this._frameNo = (this._frameNo || 0) + 1;
+    this._shoveFrame = 0;
+    this._shoveVeh = null;
     // where every vehicle is, once for the whole frame: the world rewrites its instance
     // matrices once per frame, so reading them per substep would only re-read the same numbers
     this.sampleTraffic();
@@ -2011,17 +2016,38 @@ export class Truck {
       if (!hit) continue;
       if (pairT > best) { best = pairT; bdx = pdx; bdz = pdz; bo = o; bAlong = pAlong; }
     }
-    if (!bo || !(best > 0)) { this.trafficContact = false; this.trafficPenetration = 0; this.trafficImpact = 0; this._tveh = null; return; }
-    // the shove. Bounded, so a contact can never teleport the rig past a rail in one step, and
-    // exactly the overlap - no margin - so the next frame starts from a clean boundary instead
-    // of a gap the rig has to close again before it can touch.
-    const push = Math.min(best, bAlong ? TRAFFIC_PUSH_MAX : TRAFFIC_SHOVE_RATE);
-    this.pos.x += bdx * push;
-    this.pos.z += bdz * push;
+    if (!bo || !(best > 1e-3)) { this.trafficContact = false; this.trafficPenetration = 0; this.trafficImpact = 0; this._tveh = null; return; }
+    // ---- THE GATE, and why it is here rather than before the loop above -------------------
+    // `best` is the smallest separating-axis overlap, so a contact is a real overlap of more
+    // than a millimetre or it is float noise on a boundary the rig is already sitting on. And
+    // the state is written BEFORE the rig moves: the parked slide got through because the flags
+    // were set after the positional write, so a trap that read them at the write saw
+    // `trafficContact` false on a frame that had just shoved the rig a quarter of a metre.
     this.trafficHits = 1;
     this.trafficContact = true;
     this.trafficPenetration = best;
     this.trafficAlong = bAlong;
+    // the shove. Bounded, so a contact can never teleport the rig past a rail in one step, and
+    // exactly the overlap - no margin - so the next frame starts from a clean boundary instead
+    // of a gap the rig has to close again before it can touch.
+    // IDEMPOTENT WITHIN A FRAME: update() runs up to four sub-steps, and one contact resolves
+    // once, not once per sub-step. Without this a single contact walked the parked rig 0.35 m
+    // sideways inside one frame, and every composition and horizon measurement after it was
+    // taken on a truck sitting off its own axis.
+    const again = (this._shoveFrame === this._frameNo && this._shoveVeh === bo);
+    if (!again) {
+      const push = Math.min(best, bAlong ? TRAFFIC_PUSH_MAX : TRAFFIC_SHOVE_RATE);
+      this.pos.x += bdx * push;
+      this.pos.z += bdz * push;
+      this._shoveFrame = this._frameNo;
+      this._shoveVeh = bo;
+      if ((this._tlog = (this._tlog || 0) + 1) <= 6) {
+        console.log('TRAFFIC contact #' + this._tlog + ': overlap ' + best.toFixed(4) + ' m, shove '
+          + (bdx * push).toFixed(4) + ',' + (bdz * push).toFixed(4)
+          + ' | pos ' + this.pos.x.toFixed(4) + ',' + this.pos.z.toFixed(4)
+          + ' | along ' + bAlong + ' | frame ' + this._frameNo);
+      }
+    }
     // --- and what it costs in speed ---
     // Mass-weighted and inelastic along the road: the closing speed is shared between the two
     // bodies instead of being handed back to the player. A 40 t rig meeting a 1.5 t car barely

@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v112';   // v112: Object_17 (the model's own cab) kept again and lit from the inside by CABFILL - the brown wall was an unlit cab, not a wrong mesh
+const CACHE = 'desert-haul-v113';   // v113: collideTraffic gated on a real contact and idempotent within a frame, cabkit r38 (wheel hub on P.hub.x), TONE line
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
