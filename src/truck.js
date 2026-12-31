@@ -816,6 +816,7 @@ export class Truck {
       // cabin had no roof at all in world space. They now live in an unscaled group at the
       // holder's world position, sized and placed in metres.
       trim = new THREE.Group();
+      trim.name = 'cabTrim';   // named so a harness can read its origin instead of assuming it
       trim.position.copy(holder.position);
       trim.rotation.y = holder.rotation.y;
       (fullBody ? cabPivot : model).add(trim);
@@ -903,6 +904,112 @@ export class Truck {
       addPart(matDark, 0.26, 0.05, 1.92, 0.97, 1.93, 1.80);      // sill, driver's side
       addPart(matDark, 0.26, 0.05, 1.92, -0.97, 1.93, 1.80);     // sill, passenger side
       addPart(matDark, 0.11, 1.60, 0.11, -1.16, 1.90, 0.80);
+      // ---- door cards: the inner skin below the belt line ------------------------------------
+      // The door top ends at y 1.955 and the sill at 1.905, and below that the aperture is open
+      // down to the floor - from the eye you see through it to the body, which is the one place
+      // the cab reads as a shell rather than a cabin. The card closes it and carries the things a
+      // door carries: a map pocket, a window switch on the sill's own top face, a speaker, and a
+      // pull. All placed off the sill and door-top parts above rather than off a frame: the door
+      // top's inner face is trim x 1.02, its outer 1.16, the sill's top face y 1.955, and the
+      // opening runs trim z 0.80 to 2.80. Same sign rule: smaller trim z is toward the driver.
+      for (const sd of [1, -1]) {
+        const X = sd * 1.055;
+        addPart(matDark, 0.030, 0.500, 1.850, X, 1.650, 1.820);          // the card itself
+        addPart(matDark, 0.045, 0.150, 0.520, sd * 1.030, 1.530, 1.520); // map pocket
+        addPart(matDark, 0.060, 0.012, 0.130, sd * 0.965, 1.962, 1.190); // switch plate on the sill
+        for (let i = 0; i < 2; i++) {
+          addPart(new THREE.MeshBasicMaterial({ color: 0x14181c }),
+            0.020, 0.010, 0.034, sd * 0.965, 1.972, 1.150 + i * 0.080);
+        }
+        const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.012, 18), matDark);
+        sp.rotation.z = Math.PI / 2;
+        sp.position.set(sd * 1.038, 1.520, 2.430);                       // speaker
+        trim.add(sp);
+        addPart(matDark, 0.050, 0.036, 0.210, sd * 1.010, 1.870, 1.030); // pull
+        addPart(matDark, 0.050, 0.060, 0.036, sd * 1.010, 1.845, 0.945); // pull foot, rear
+        addPart(matDark, 0.050, 0.060, 0.036, sd * 1.010, 1.845, 1.115); // pull foot, front
+      }
+      // announce the card: derived, not seen, same as the stack
+      {
+        const tp2 = trim.getWorldPosition(new THREE.Vector3());
+        console.log('DOORCARD trim origin ' + tp2.toArray().map((v) => v.toFixed(3)).join(',') +
+          ' | card x +/-1.055 (world ' + (tp2.x + 1.055).toFixed(3) + ') y 1.400 to 1.900 z 0.895 to 2.745');
+      }
+      // ---- centre stack: the wall of controls right of the cluster -------------------------
+      // In his reference the dash is a wall of controls: a vent at the top, a navigation screen
+      // showing a map just right of centre, a climate panel with rotary dials and rows of buttons,
+      // and a radio strip. On this build that whole region is one flat surface, and it is most of
+      // the interior's screen area, which is why the cabin reads as unfinished rather than as a
+      // truck.
+      // Frame: trim x = world x - 0.098, trim z = world z - 10.6, so the dash top (world 13.311)
+      // is trim z 2.711. SIGN, pinned on landmarks already in this file rather than assumed: the
+      // door top is trim z 1.80 (world 12.4, beside the driver), the dash top 2.711 (13.311) and
+      // the mirror 2.96 (13.56, at the windscreen). LARGER trim z is FARTHER from the driver.
+      // So the backing plate sits at SZ + 0.010 (into the dash) and every control sits at
+      // SZ - 0.022, which puts each one 0.007 m in front of the plate's own front face.
+      // Sized for the eye the camera change puts at z 11.955, 1.356 m from the dash top rather
+      // than 1.046: everything here reads about 23 percent smaller on screen than the same part
+      // would have from the old eye, so the screen and the dials are generous and the button rows
+      // are coarse. Fine detail at this distance reads as noise.
+      {
+        const SX = 0.850;                // panel centre, right of the wheel rim at trim 0.65
+        const SZ = 2.705;                // control plane; SMALLER trim z is toward the driver
+        addPart(matDark, 0.52, 0.40, 0.05, SX, 2.180, SZ + 0.010);          // recessed plate
+        addPart(matDark, 0.30, 0.075, 0.030, SX - 0.100, 2.345, SZ - 0.018); // top vent
+        for (let i = 0; i < 4; i++) {
+          addPart(new THREE.MeshBasicMaterial({ color: 0x05070a }),
+            0.28, 0.009, 0.034, SX - 0.100, 2.368 - i * 0.019, SZ - 0.020); // vent slats
+        }
+        // navigation screen
+        const nc = document.createElement('canvas'); nc.width = 256; nc.height = 192;
+        const ng = nc.getContext('2d');
+        ng.fillStyle = '#0b1319'; ng.fillRect(0, 0, 256, 192);
+        ng.strokeStyle = '#1d2c36'; ng.lineWidth = 14;
+        ng.beginPath(); ng.moveTo(-10, 150); ng.lineTo(140, 100); ng.lineTo(266, 58); ng.stroke();
+        ng.strokeStyle = '#2b3f4c'; ng.lineWidth = 6;
+        for (const yy of [34, 84, 130]) { ng.beginPath(); ng.moveTo(0, yy); ng.lineTo(256, yy - 12); ng.stroke(); }
+        ng.strokeStyle = '#4fc3e8'; ng.lineWidth = 5; ng.lineCap = 'round';
+        ng.beginPath(); ng.moveTo(30, 176); ng.lineTo(115, 115); ng.lineTo(184, 80); ng.stroke();
+        ng.fillStyle = '#ffd36a'; ng.beginPath(); ng.arc(115, 115, 7, 0, Math.PI * 2); ng.fill();
+        const nt = new THREE.CanvasTexture(nc); nt.colorSpace = THREE.SRGBColorSpace;
+        const nav = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.165),
+          new THREE.MeshStandardMaterial({ map: nt, emissive: 0xffffff, emissiveMap: nt,
+            emissiveIntensity: 0.45, roughness: 0.35 }));
+        nav.name = 'navScreen';
+        nav.position.set(SX - 0.100, 2.230, SZ - 0.022);
+        trim.add(nav);
+        for (let i = 0; i < 3; i++) {                                       // climate dials
+          const d = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.018, 14), matDark);
+          d.rotation.x = Math.PI / 2;
+          d.position.set(SX + 0.080 + i * 0.058, 2.230, SZ - 0.022);
+          trim.add(d);
+        }
+        for (let r2 = 0; r2 < 2; r2++) {                                    // two button rows
+          for (let i = 0; i < 5; i++) {
+            addPart(matDark, 0.040, 0.018, 0.010, SX + 0.046 + i * 0.048,
+              2.135 - r2 * 0.032, SZ - 0.022);
+          }
+        }
+        addPart(matDark, 0.30, 0.050, 0.014, SX - 0.110, 2.030, SZ - 0.022); // radio strip
+        addPart(matDark, 0.050, 0.026, 0.010, SX - 0.220, 2.030, SZ - 0.030); // its knob
+        for (let i = 0; i < 3; i++) {                                       // preset buttons
+          const k = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.012, 10), matDark);
+          k.rotation.x = Math.PI / 2;
+          k.position.set(SX - 0.090 + i * 0.032, 2.030, SZ - 0.030);
+          trim.add(k);
+        }
+        // announce the placement: this part's position is derived, not seen, so it states its own
+        // numbers and the trim origin they are relative to. If the trim origin is not within a few
+        // mm of x -0.098, y 0, z -10.6, the frame these constants assume is wrong and every part
+        // in this block is in the wrong place - that is the line to read first.
+        const tp = trim.getWorldPosition(new THREE.Vector3());
+        console.log('STACK trim origin ' + tp.toArray().map((v) => v.toFixed(3)).join(',') +
+          ' | plate centre trim ' + SX.toFixed(3) + ',2.180,' + (SZ + 0.010).toFixed(3) +
+          ' world ' + (tp.x + SX).toFixed(3) + ',' + (tp.y + 2.180).toFixed(3) + ',' +
+          (tp.z + SZ + 0.010).toFixed(3) +
+          ' | y ' + (2.180 - 0.20).toFixed(3) + ' to ' + (2.180 + 0.20).toFixed(3) +
+          ' x ' + (SX - 0.26).toFixed(3) + ' to ' + (SX + 0.26).toFixed(3));
+      }
       const cabLight = new THREE.PointLight(0xffe6c8, 0.40, 4.0, 2);
       cabLight.position.set(0.30, 1.05, 0.10);
       holder.add(cabLight);
@@ -1204,6 +1311,49 @@ export class Truck {
         });
         console.log('CLUSTER moved +0.155 m x, -0.014 m y into the wheel opening, matched ' + nMatch);
       }
+      // ---- cluster cowl: an arch around the binnacle -----------------------------------------
+      // The gauges sit in a recess and a recess with no edge reads as a hole. This derives the arch
+      // from the gauge faces' own world box instead of from constants, because the cluster is the
+      // model's own geometry (shifted above) and its size is whatever the model says it is. Every
+      // bar is placed OUTSIDE that box, so by construction the arch cannot cover a dial: the top
+      // bar's lower edge is 1.07 times the half-height above centre, the cheeks' inner edges are
+      // 1.01 times the half-width out. Same sign rule as the stack: smaller trim z is toward the
+      // driver, so the arch comes 0.010 toward him from the gauge plane.
+      {
+        let hubZ2 = 12.9;
+        { let rim2 = null; holder.traverse((o) => { if (!rim2 && o.name === 'steeringRim') rim2 = o; });
+          if (rim2) hubZ2 = rim2.getWorldPosition(new THREE.Vector3()).z; }
+        const bb = new THREE.Box3();
+        root.traverse((o) => {
+          if (!o.isMesh) return;
+          let n2 = o, nm2 = '';
+          while (n2 && !nm2) { nm2 = n2.name || ''; n2 = n2.parent; }
+          if (nm2 !== 'Gauge_Faces') return;
+          const wp2 = o.getWorldPosition(new THREE.Vector3());
+          if (Math.abs(wp2.z - hubZ2) > 1.0) return;      // the body's set, not the cab's
+          bb.expandByObject(o);
+        });
+        if (!bb.isEmpty()) {
+          const c2 = bb.getCenter(new THREE.Vector3());
+          const s2 = bb.getSize(new THREE.Vector3());
+          const w2 = Math.max(s2.x, 0.04) * 0.5, h2 = Math.max(s2.y, 0.04) * 0.5;
+          const local = trim.worldToLocal(c2.clone());
+          local.z -= 0.010;                               // toward the driver
+          const arch = new THREE.Group();
+          arch.position.copy(local);
+          const bar = (bw, bh, bx, by) => {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.016), matDark);
+            m.position.set(bx, by, 0);
+            arch.add(m);
+          };
+          bar(w2 * 2.56, h2 * 0.26, 0, h2 * 1.20);        // hood over the top
+          bar(w2 * 0.26, h2 * 2.52, -(w2 * 1.14), 0);     // left cheek
+          bar(w2 * 0.26, h2 * 2.52, (w2 * 1.14), 0);      // right cheek
+          trim.add(arch);
+          console.log('COWL half ' + w2.toFixed(3) + ' x ' + h2.toFixed(3) + ' at ' +
+            c2.toArray().map((v) => v.toFixed(3)).join(','));
+        }
+      }
       cab = { group: holder, wheel: wheelNode, wheelSpin: wheelRig ? wheelRig.spin : null, trim: trim,
         rpmNeedle: new THREE.Object3D(), spdNeedle: new THREE.Object3D(),
         glb: true, full: fullBody, bbox: { size: size.toArray(), centre: centre.toArray() } };
@@ -1407,9 +1557,10 @@ export class Truck {
     // old eye; the horizon is set by the pitch alone at any FOV. With vFOV 31 held, a 2.00 deg
     // down pitch puts the horizon at 43.7 percent, and lowering the eye to 2.437 puts that dash
     // top at 56.8 percent, a 13.1 percent band. Both are his figures, not estimates.
-    // EZ is 6.045. The cockpit lane's eye-back 0.31 m (5.735) is held for the same build as the
-    // 0.360 m wheel: alone it shrinks the on-screen wheel by a quarter (rim 105.6 px -> ~79 px).
-    const EY = 2.461, EZ = 6.045, TILT = 2.00;
+    // EZ 6.045 -> 5.735 on 31 Dec: the eye moves back 0.31 m so the dash has room to be read and
+    // the wheel lands at 29 percent of frame width with a 0.360 m rim at 1.25 m. window.__CAB_EYE
+    // (set from ?eyey= query params in main.js) overrides this whole object.
+    const EY = 2.461, EZ = 5.735, TILT = 2.00;
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.568, y: EY, z: EZ, tx: 0.568, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
     // A rigid eye means the whole dash swings up the frame on every throttle input - 12 percent
