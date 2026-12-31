@@ -326,7 +326,7 @@ export class Truck {
     return { scene: pristine.scene.clone(true), animations: pristine.animations };
   }
 
-  loadGLB(loader, url, onProgress, label) {
+  loadGLB(loader, url, onProgress, label, opts) {
     // ONE 30 s budget for the whole load, shared by both attempts. It used to be 30 s per
     // attempt, so a stalled model reached the failed state at 61.5 s: measured on a blocked
     // GLB, 20.45 s boot watchdog / 31.27 s first deadline / 61.48 s failed. A player who has
@@ -339,6 +339,12 @@ export class Truck {
     // with a hard cap so a load that truly hangs still ends in a state. The model stays fatal -
     // a flat colour where the truck should be is not a game - but only a stopped transfer is.
     const STALL_MS = 8000;   // no bytes for 8 s is a stall
+    // AN OFF-PATH FETCH IS NOT A FATAL ONE. The deferred trailer is fetched while the player is
+    // reading the start screen, so a first attempt that goes quiet is not a hang worth retrying
+    // into the log: QA saw __BOOT.tex read "(retry)" on a cold load, which means attempt one
+    // timed out at 8 s and attempt two carried it. A longer silence budget on that path costs
+    // nothing, because nothing is waiting on it.
+    const stallMs = (opts && opts.stallMs) || STALL_MS;
     const PARSE_MS = 20000;  // bytes are in; allow for decode before calling it a stall
     const CAP_MS = 60000;    // total for all three attempts, so 'failed' still lands bounded
     const t0 = Date.now();
@@ -370,11 +376,11 @@ export class Truck {
         // investigation after the wrong asset. A label that names its own file cannot drift.
         const tag = (label ? label + ' ' : '') + (String(url).split('/').pop() || '');
         if (typeof window !== 'undefined' && window.__BOOT) window.__BOOT.tex = tag + (n ? ' (retry)' : '');
-        arm(STALL_MS);
+        arm(stallMs);
         loader.load(url, (g) => finish(resolve, g), (ev) => {
           // a model that is still downloading is making progress: reset the clock, and tell the
           // boot watchdog, or a slow connection looks exactly like a hang
-          if (ev && ev.total && ev.loaded >= ev.total) arm(PARSE_MS); else arm(STALL_MS);
+          if (ev && ev.total && ev.loaded >= ev.total) arm(PARSE_MS); else arm(stallMs);
           if (typeof window !== 'undefined' && window.__noteProgress) window.__noteProgress();
           if (onProgress) onProgress({ loaded: ev && ev.loaded || 0, total: ev && ev.total || 0, url });
         }, (err) => {
@@ -507,7 +513,7 @@ export class Truck {
       // attached when it lands; nothing below the block depends on it being present, because
       // setTrailer() already reads trailerWrap || trailerPivot.
       this.trailerPending = true;
-      this.loadGLB(loader, './assets/semi_trailer_v2.glb', onProgress, 'trailer').then((tglb) => {
+      this.loadGLB(loader, './assets/semi_trailer_v2.glb', onProgress, 'trailer', { stallMs: 20000 }).then((tglb) => {
         const tm = tglb.scene;
         stripTransmission(tm, 'sourced trailer');
         // the lane's numbers are in the Scania's own units (12.91 to the metre): trailer
@@ -545,7 +551,14 @@ export class Truck {
         if (oldTrailer) oldTrailer.visible = false;   // swap only once the replacement is in
         this.trailerPending = false;
         window.__TRAILER_READY = true;
-      }).catch((e) => { console.warn('sourced trailer failed: ' + (e && e.message)); this.trailerPending = false; });
+        // A SWAP NOBODY CAN SEE IS A SWAP NOBODY CAN TRUST: if the deferred fetch never lands the
+        // player drives the old trailer for the whole session and no one can say why.
+        if (typeof window !== 'undefined' && window.__BOOT) window.__BOOT.trailer = 'ok';
+      }).catch((e) => {
+        console.warn('sourced trailer failed: ' + (e && e.message));
+        this.trailerPending = false;
+        if (typeof window !== 'undefined' && window.__BOOT) window.__BOOT.trailer = 'failed: ' + (e && e.message);
+      });
       cabPivot.add(bm);
       this.scaniaBody = bm;
       // the sourcing lane measured it: every wheel node's origin is already on that
