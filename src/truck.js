@@ -1100,6 +1100,47 @@ export class Truck {
       // model's rim - it traverses wheelRig.spin and Object_6 is under it - so the line only ever
       // reported `Object_6 x0`, a count of zero that reads as a failure and is not one.)
       if (kit) console.log('CABKIT dressed: ' + kit.calls + ' parts, roof cut ' + kit.roofCut);
+      // WHAT IS ACTUALLY RENDERED, as opposed to what was authored. The kit merges geometry by
+      // material, so a part can lose its own map/emissive to the merged group and still look
+      // present. One line per visible mesh: name, material, whether it carries a map and an
+      // emissiveMap, and the emissive hex. Compare this against the frame.
+      if (kit) {
+        const seen = [];
+        holder.traverse((o4) => {
+          if (!o4.isMesh || !o4.visible) return;
+          const m4 = o4.material || {};
+          let nm = o4.name || ''; let q4 = o4.parent;
+          while (!nm && q4) { nm = q4.name || ''; q4 = q4.parent; }
+          seen.push(nm + '|mat:' + (m4.name || m4.uuid.slice(0, 6)) + '|map:' + (m4.map ? 1 : 0)
+            + '|emap:' + (m4.emissiveMap ? 1 : 0) + '|emi:' + (m4.emissive ? m4.emissive.getHexString() : 'x')
+            + '|ei:' + (m4.emissiveIntensity === undefined ? 'x' : m4.emissiveIntensity));
+        });
+        console.log('CABVISIBLE ' + seen.length + ' :: ' + seen.join(' ; '));
+      }
+      // WHAT IS ACTUALLY IN FRONT OF THE EYE AT THE CLUSTER. A surface emitting white at 0.92
+      // through its own texture cannot render at a mean of 24 if it is on screen at all, so the
+      // question is not the material any more, it is what the eye's ray hits first. Ray origins
+      // are the eye's world position; directions are rebuilt from the same 31 degree vertical fov
+      // the camera uses, so the sample points are the pixels named on each line.
+      if (kit) {
+        const eyeW4 = new THREE.Vector3(); this.eye.getWorldPosition(eyeW4);
+        const tgtW4 = new THREE.Vector3(); this.eyeTarget.getWorldPosition(tgtW4);
+        const f4 = tgtW4.clone().sub(eyeW4).normalize();
+        const r4 = new THREE.Vector3().crossVectors(f4, new THREE.Vector3(0, 1, 0)).normalize();
+        const u4 = new THREE.Vector3().crossVectors(r4, f4).normalize();
+        const tv = Math.tan((31 / 2) * Math.PI / 180), th = tv * (1600 / 720);
+        const rc4 = new THREE.Raycaster();
+        for (const pt of [[750, 490, 'binnacle centre'], [680, 480, 'left dial'], [820, 480, 'right dial'], [770, 435, 'bracket top'], [640, 470, 'bracket left']]) {
+          const ndx = (pt[0] / 1600) * 2 - 1, ndy = -((pt[1] / 720) * 2 - 1);
+          const d4 = f4.clone().addScaledVector(r4, th * ndx).addScaledVector(u4, tv * ndy).normalize();
+          rc4.set(eyeW4, d4);
+          const hits4 = rc4.intersectObject(holder, true).filter((h5) => h5.object.visible);
+          const h0 = hits4[0];
+          console.log('CABRAY ' + pt[2] + ' px ' + pt[0] + ',' + pt[1] + ' -> ' + (h0
+            ? (h0.object.name || '(unnamed)') + ' mat ' + String((h0.object.material && h0.object.material.uuid) || '').slice(0, 8) + ' at ' + h0.distance.toFixed(3) + ' m'
+            : 'NOTHING'));
+        }
+      }
       // RE-POINT: the inline wheel this file used to build created a node named `steeringRim`, and
       // two blocks below this one look that name up - the cluster shift and the cluster cowl. The
       // inline build is gone, so the kit's own wheel takes the name. Without this the lookups match
