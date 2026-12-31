@@ -284,8 +284,12 @@
      happened and what caused it. Data in, pixels out - no scoring here and no
      arithmetic the game does not do, so the screen cannot disagree with the
      run it describes.
-     Seam: DesertHud.showEnd(report) or a 'dh:run-end' event whose detail is
-     the report. Fields read from run.finish(): title (falls back to job),
+     SEAM: DesertHud.showEnd(report) - a direct call, and the way the game opens
+     this screen. 'dh:run-end' (detail = the report) is an ANNOUNCEMENT for other
+     listeners, not the trigger the game relies on; it is heard on both document
+     and window because a CustomEvent does not bubble by default and one
+     dispatched on document never reaches a window listener.
+     Fields read from run.finish(): title (falls back to job),
      payout, net, condition, score, floored, delivered/refused/accepted, and
      faults[{ at|t, kind, cause, detail, cost }]. Nothing is derived and
      anything absent is left out rather than zero-filled, so a missing number
@@ -385,10 +389,28 @@
       }
 
       const faults = Array.isArray(rep.faults) ? rep.faults : [];
+      /* A log, not a charge sheet: the run's own start and its delivery are
+         rows in it, and calling all three "faults" told a clean driver they had
+         committed three. The header counts the rows; the count of rows that
+         actually cost something is the number that answers "did I damage it",
+         and it only appears when it is smaller than the log. Counting rows is
+         not arithmetic on the game's numbers. */
       const fl = el('div', 'dh-end__faults');
       const fh = el('div', 'dh-end__fh');
-      fh.appendChild(el('span', null, faults.length === 1 ? 'fault' : 'faults'));
+      fh.appendChild(el('span', null, 'log'));
       fh.appendChild(el('b', null, String(faults.length)));
+      const costRows = faults.filter((f) => {
+        const c = f.cost != null ? f.cost : f.delta;
+        return typeof c === 'number' && c !== 0;
+      }).length;
+      /* `cost` is condition damage, so this count says damage and nothing else.
+         A missed deadline costs pay, not condition, and the screen has no field
+         that would let it claim otherwise - so at zero the header says nothing
+         rather than "nothing cost you", which would be a claim it cannot make. */
+      if (costRows > 0) {
+        fh.appendChild(el('span', 'dh-end__fhcost',
+          costRows + (costRows === 1 ? ' with damage' : ' with damage')));
+      }
       fl.appendChild(fh);
       if (!faults.length) {
         fl.appendChild(el('p', 'dh-end__none', 'clean run - nothing logged'));
@@ -440,7 +462,9 @@
        The timeout is the belt for anything queued later still. */
     if (typeof queueMicrotask === 'function') queueMicrotask(bindEnd);
     setTimeout(bindEnd, 0);
-    window.addEventListener('dh:run-end', (e) => show(e && e.detail));
+    const onRunEnd = (e) => show(e && e.detail);
+    document.addEventListener('dh:run-end', onRunEnd);
+    window.addEventListener('dh:run-end', onRunEnd);
   })();
 
   /* ---- 6f. job board -----------------------------------------------------

@@ -77,11 +77,10 @@ function fail(msg) {
 // world textures both carry a ?cb= token that comes from the page URL, so a reload with a
 // fresh token re-downloads exactly the files that failed and nothing else.
 function bootRetry() {
-  try {
-    const u = new URL(location.href);
-    u.searchParams.set('cb', String(Date.now()));
-    location.replace(u.toString());
-  } catch (_) { location.reload(); }
+  // NO CACHE-BUSTER. A retry that re-fetches the asset that just timed out guarantees a second
+  // cold download and on a slow connection can loop: the point of a retry is to keep the bytes
+  // already received, and the service worker's copy is exactly that.
+  try { location.reload(); } catch (_) {}
 }
 if (typeof window !== 'undefined') { window.__RETRY = bootRetry; window.__BOOT_FAIL = fail; }
 
@@ -204,6 +203,9 @@ let routeDone = false, routeT0 = 0, topKmh = 0;
 // previous mode - the tester proved that by hand before the control existed.
 const MASS_BOBTAIL = 7677;   // kg, tractor unit only, from the reference vehicle's kerb weight
 const MASS_LOADED = 40000;
+// THE COUPLED TARE, and it is not 40 t. MASS_LOADED is the combination WITH a 26 t cement load,
+// so the empty combination is 14,000 kg; the garage's 38/40 t cards are not tares either.
+const TARE_COUPLED = MASS_LOADED - 26000;
 let loadMode = 'loaded';
 // The run's clock is the simulation's, not the wall's. When a frame needs more than fifteen
 // steps the loop drops the leftover accumulator, so a slow device runs the simulation below
@@ -298,6 +300,13 @@ async function boot() {
     $('start').classList.add('on');
     window.__READY = true;
     window.__BOOT.stage = 'ready';
+    // a player who recovered must not still be reading a failure message
+    window.__BOOT.err = null;
+    try {
+      const bf = document.getElementById('bootfail');
+      if (bf) bf.remove();
+      const er = $('err'); if (er) er.textContent = '';
+    } catch (_) {}
     window.__truck = truck;
     if (window.__bakeRestEnv) { try { window.__bakeRestEnv(); } catch (e) {} }   // the other three sky environment maps, in idle time
     if (pendingStart || window.__earlyTap) {   // __earlyTap is set by the inline script in
@@ -334,7 +343,10 @@ if (typeof document !== 'undefined') {
         // MASS_EMPTY (16,000 kg, tractor + empty trailer), so a 22 t job runs at 38 t, a 26 t job
         // at 42 t and a 16 t job at 32 t. Adding a payload to a loaded 40 t combination would
         // make the heavy job a 66 t truck nobody meant to build.
-        truck.mass = 16000 + d.weightT * 1000;
+        // NEVER fall back to truck.mass: a loaded mass is not a tare, and reading one applied the
+        // cargo a second time (cement measured at 92,000 kg).
+        const tare = (isFinite(truck.tareMass) && truck.tareMass > 0) ? truck.tareMass : TARE_COUPLED;
+        truck.mass = tare + d.weightT * 1000;
         if (truck.dl) truck.dl.mass = truck.mass;
         console.log('JOBS weightT ' + d.weightT + ' -> truck mass ' + truck.mass);
       }
@@ -359,7 +371,9 @@ if (typeof document !== 'undefined') {
     const d = (e && e.detail) || {};
     if (d.action !== 'drive' || !d.engineId) return;
     try {
-      if (truck && truck.setEngine) truck.setEngine(d.engineId);
+      // setEngine does NOT change the tare: the two trucks differ by engine (620 against 440),
+      // not by two tonnes of steel. The garage's own card mass is not a tare either.
+      if (truck && truck.setEngine) { truck.setEngine(d.engineId); console.log('GARAGE engine ' + d.engineId + ', tare stays ' + truck.tareMass + ' kg'); }
       if (audio && audio.setEngineProfile) audio.setEngineProfile(d.engineId);
       if (mirrors && mirrors.setEngineProfile) mirrors.setEngineProfile(d.engineId);
       if (window.DesertGarage && window.DesertGarage.close) window.DesertGarage.close();
@@ -404,7 +418,11 @@ function startRun() {
     try {
       const wT = Number(currentJob && currentJob.weightT);
       if (truck && isFinite(wT) && wT > 0) {
-        truck.mass = 16000 + wT * 1000;
+        // LOADED = THE TRUCK'S OWN EMPTY MASS + THE CARGO. The absolute 16,000 + weightT threw the
+        // truck's own mass away, so a 26 t job read 42,000 kg on both the 620 and the lighter 440
+        // and picking a truck changed nothing once loaded. tareMass is what the garage set.
+        const tare = (isFinite(truck.tareMass) && truck.tareMass > 0) ? truck.tareMass : TARE_COUPLED;
+        truck.mass = tare + wT * 1000;
         if (truck.dl) truck.dl.mass = truck.mass;
         console.log('RUN mass ' + truck.mass + ' kg for ' + wT + ' t of cargo');
       }
@@ -1301,11 +1319,23 @@ boot().catch((err) => { console.error(err); fail('Startup failed.\n' + (err && e
 // It fired mid-transfer, showed RETRY, and the player started again from zero - which is the
 // hang he reported. It now asks "has anything moved recently", and only gives up after 20 s of
 // NO progress. Every bump() and every model progress event counts as movement.
+// TWO QUESTIONS, NOT ONE. A slow download and a hung one both look like "nothing has happened",
+// so the guard now asks how long the whole boot has taken as well as how long since the last
+// movement: a cold load on a phone is 11.4 MB and 45 s of healthy transfer was being called a
+// stall at 21 s, with the failure overlay up before the player ever met the truck.
+const BOOT_IDLE_MS = 45000;
+const BOOT_TOTAL_MS = 180000;
+const bootT0 = performance.now();
 setInterval(() => {
   if (window.__READY || window.__BOOT.stage === 'failed' || window.__BOOT.stage === 'stalled') return;
   const idle = performance.now() - lastProgressAt;
-  if (idle > 20000) {
+  const total = performance.now() - bootT0;
+  if (idle > BOOT_IDLE_MS && total > BOOT_IDLE_MS) {
     fail('Startup stalled at "' + window.__BOOT.stage + '" after ' + Math.round(idle / 1000) + ' s with no progress.');
+    window.__BOOT.stage = 'stalled';
+  }
+  if (total > BOOT_TOTAL_MS && !window.__READY) {
+    fail('Startup took longer than ' + Math.round(BOOT_TOTAL_MS / 1000) + ' s at "' + window.__BOOT.stage + '".');
     window.__BOOT.stage = 'stalled';
   }
 }, 1000);
