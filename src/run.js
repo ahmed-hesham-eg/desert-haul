@@ -30,7 +30,8 @@
    WHAT IS A NAMED INPUT WITH A STATED DEFAULT, because the build has no such
    figure and inventing one would be the garage bug again:
      - fuelPricePerL: the build burns real litres (truck.litresUsed, a 400 L
-       tank) and prices nothing. Default 1.45 credits per litre, a placeholder.
+       tank) and prices nothing. Default 3.6 credits per litre, set so diesel
+       is a visible share of the pay rather than a rounding error.
      - tollsPaid: the build has no toll gates. Defaults to the job's own toll
        field (0 for two of the three jobs).
    Fuel USED is measured, never modelled here: the run takes the litres the
@@ -41,7 +42,9 @@
 
 export const RUN_DEFAULTS = {
   routeLengthM: 2003,        // pass ROAD_LEN from world.js
-  fuelPricePerL: 1.45,       // AUTHORED placeholder: the build prices no fuel
+  fuelPricePerL: 3.6,        // AUTHORED: the build prices no fuel. Set so diesel is 8-13
+                             // percent of the pay, not half a percent - a cost the player
+                             // never feels is decoration, and 3.4 exists to make it bite.
   tollsPaid: null,           // null = take the job's own toll
 
   // --- grading: condition points per unit of severity ---
@@ -332,6 +335,9 @@ export class Run {
       fuelUsedL: Math.round(fuelUsedL * 100) / 100,
       fuelPricePerL: this.o.fuelPricePerL,
       fuelCost,
+      // diesel as a percentage of the job's base pay: the figure the economy is
+      // tuned on, so it is visible on the end screen instead of being derived by hand
+      fuelSharePct: payBase > 0 ? Math.round((fuelCost / payBase) * 1000) / 10 : null,
       tolls,
       net,
       faults: this.faults.slice(),
