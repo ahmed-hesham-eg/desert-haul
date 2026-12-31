@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { buildWorld, ROAD_LEN } from './world.js';
+import './minimap.js';   // the route map: draws the road from window.__worldRoad().centre, the same
+                         // array the ribbon, barriers, furniture and traffic are placed from, so the two cannot drift
 import { GEARBOX } from './driveline.js';
 import { gearLabel } from './truck.js';
 import { Truck } from './truck.js';
