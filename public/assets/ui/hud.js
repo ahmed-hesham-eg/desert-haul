@@ -330,14 +330,27 @@
       if (rep.job) head.appendChild(el('span', 'dh-end__job', String(rep.job)));
       card.appendChild(head);
 
+      /* A refused load pays nothing, and that is not the same sentence as "paid
+         0": one is a decision the player made or met, the other is a bad run.
+         The report says which by carrying a refusal; when it does, the net stops
+         leading in green and the line above the faults says what happened. */
+      const refused = rep.refused === true || /refus/i.test(String(rep.status || ''));
       const stats = el('div', 'dh-end__stats');
       const money = (n) => (n == null ? null : n.toLocaleString('en-US'));
-      const s1 = stat('net', rep.net != null ? money(rep.net) : null, 'dh-end__stat--lead');
+      const s1 = stat('net', rep.net != null ? money(rep.net) : null,
+        refused ? 'dh-end__stat--bad' : 'dh-end__stat--lead');
       const s2 = stat('payout', rep.payout != null ? money(rep.payout) : null);
-      const s3 = stat('condition', rep.conditionPct != null ? num(rep.conditionPct, 1) + '%' : null);
+      /* The condition is the number that explains a short net, so it carries the
+         severity: red at zero, amber below half. A run that pays 118 of 235 with
+         the cargo at 0 must read as "it paid what survived", not as a screen
+         whose numbers disagree. */
+      const cond = rep.conditionPct;
+      const s3 = stat('condition', cond != null ? num(cond, 1) + '%' : null,
+        cond == null ? null : (cond <= 0 ? 'dh-end__stat--bad' : (cond < 50 ? 'dh-end__stat--warn' : null)));
       const s4 = stat('score', rep.score != null ? num(rep.score) : null);
       [s1, s2, s3, s4].forEach((s) => { if (s) stats.appendChild(s); });
       if (stats.childNodes.length) card.appendChild(stats);
+      if (refused) card.appendChild(el('p', 'dh-end__note', 'Load refused - no payout for this run.'));
 
       const faults = Array.isArray(rep.faults) ? rep.faults : [];
       const fl = el('div', 'dh-end__faults');
@@ -370,15 +383,18 @@
       root.classList.add('on');
     }
     function hide() { if (root) root.classList.remove('on'); }
-    /* hud.js assigns window.DesertHud itself further down this file, so the
-       seam is bound on the next tick to land on the object the game keeps -
-       binding it here would be overwritten a few lines later. */
-    setTimeout(() => {
+    /* Bound twice on purpose: immediately, so a caller in the same tick as this
+       script can use it, and again on the next tick, because hud.js assigns
+       window.DesertHud itself further down this file and that assignment drops
+       anything hung on the earlier object. */
+    const bindEnd = () => {
       const api = window.DesertHud = window.DesertHud || {};
       api.showEnd = show;
       api.hideEnd = hide;
       api.isEndOpen = () => !!(root && root.classList.contains('on'));
-    }, 0);
+    };
+    bindEnd();
+    setTimeout(bindEnd, 0);
     window.addEventListener('dh:run-end', (e) => show(e && e.detail));
   })();
 

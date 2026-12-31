@@ -145,9 +145,9 @@ console.log('  score ' + B.score + '  condition ' + B.condition + '%  payout ' +
   '  (time ' + B.timeFactor + 'x, cargo ' + B.conditionFactor + 'x)  net ' + B.net);
 console.log('  faults (' + B.faults.length + '):\n' + crash.faultLogText().split('\n').map((l) => '    ' + l).join('\n'));
 eq('two impacts scored, one each', B.impacts.barrier + '/' + B.impacts.traffic, '1/1');
-eq('rail 16 + car 9 with the decay', 100 - B.condition, 25);
-eq('crash condition', B.condition, 75);
-eq('crash score', B.score, 769);
+eq('rail 17 (hit + the metre slid) + car 9 with the decay', 100 - B.condition, 26);
+eq('crash condition', B.condition, 74);
+eq('crash score', B.score, 764);
 eq('late 39 s of 221 = 18 percent -> 0.6x pay', B.timeFactor, 0.6);
 eq('cargo at 75 percent -> 0.85x pay', B.conditionFactor, 0.85);
 eq('crash payout', B.payout, 97);
@@ -228,7 +228,7 @@ console.log('  hold 0 s   (what shipped): ' + oldWay.impacts.barrier + ' impacts
 console.log('  hold 0.2 s (this build):   ' + newWay.impacts.barrier + ' impacts, condition ' + newWay.condition + '%');
 eq('without the hold window, 1 s of rail is 30 impacts', oldWay.impacts.barrier, 30);
 eq('with it, 1 s of rail is one impact', newWay.impacts.barrier, 1);
-eq('and it costs one impact worth of damage, not thirty', 100 - newWay.condition, 7);
+eq('and it costs one impact worth of damage, not thirty', 100 - newWay.condition, 9);
 ok('the hold window is what fixed it, not a change of coefficients', newWay.condition > oldWay.condition);
 
 /* ---- D2: THE TRAFFIC PATH -------------------------------------------------
@@ -271,6 +271,27 @@ ok('a car hit with no closing speed is nearly free, which is the bug in one line
   const carNoClosing = trafficRun({ dv: 0.07 });            // the rig's loss against a 1.5 t car
   return carNoClosing.condition >= 99;
 })(), 'condition ' + trafficRun({ dv: 0.07 }).condition);
+
+// THE GRIND. QA's best run came back with 36 impacts and cargo at 0 percent, and the
+// cause was a cap on episode length chopping one long rail scrape into 33 events. A grind
+// is now charged once, by the metres slid, however long it lasts.
+{
+  const r = new Run(fresh('cement')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (let i = 0; i <= 60 * 182; i++) {
+    const t = i / 60;
+    const grind = t >= 30 && t < 80;
+    r.tick({ t, odometer: ROUTE * (t / 182), speedKmh: 39.5, litresUsed: 4.97 * (t / 182),
+      barrierContact: grind, barrierHits: grind ? 1 : 0, barrierPenetration: grind ? 0.10 : 0,
+      trafficContact: false, offroad: false });
+  }
+  const rep = r.finish({ t: 182, odometer: ROUTE, litresUsed: 4.97 });
+  console.log('  50 s on a rail at 40 km/h: ' + rep.impacts.barrier + ' impact, ' + Math.round(rep.offroadM) +
+    ' m off-road, cargo ' + rep.condition + '%, pays ' + rep.payout + ' of ' + rep.payBase);
+  eq('a 50 s grind is ONE impact, not thirty-three', rep.impacts.barrier, 1);
+  band('and it costs a real share of the load, not all of it', 100 - rep.condition, 20, 50);
+  eq('the log says how far it slid', /m slid/.test(rep.faults[1].detail), true);
+  ok('and a grind does not zero the cargo', rep.condition > 0, rep.condition + '%');
+}
 
 /* ---- E: the curve, at 0, 3 and 14 impacts ------------------------------ */
 console.log('\n=== E. THE CURVE (gravel, on time, same 0.22 m contact each time) ===');
@@ -406,6 +427,56 @@ ok('the report is plain JSON and survives a round trip', (() => {
   return back.condition === C.condition && back.faults.length === C.faults.length && back.faults[1].cause.includes('rail');
 })());
 ok('the fault log is readable as text after the run', C.faults.length > 0 && qa.faultLogText().startsWith('[0:00] START'));
+
+/* ---- J: OFF THE ROAD ---------------------------------------------------
+   QA measured 1.3 km across open desert at 18-24 m/s with the cargo untouched. */
+console.log('\n=== J. OFF THE ROAD (1.3 km across the desert used to be free) ===');
+function offroadRun(from, to, seconds) {
+  const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  const n = Math.round(seconds * 60);
+  for (let i = 0; i <= n; i++) {
+    const t = i / 60;
+    r.tick({ t, odometer: ROUTE * (t / seconds), speedKmh: 70, litresUsed: 2 * (t / seconds),
+      barrierContact: false, trafficContact: false, offroad: t >= from && t < to });
+  }
+  return r.finish({ t: seconds, odometer: ROUTE, litresUsed: 2 });
+}
+const excursion = offroadRun(40, 105, 120);      // 65 s of a 120 s run off-road, ~1,083 m
+console.log('  ' + excursion.offroadM + ' m off-road  ->  condition ' + excursion.condition + '%, ' +
+  'pays ' + excursion.payout + ' of ' + excursion.payBase);
+ok('a kilometre in the desert costs the cargo', excursion.condition < 100, excursion.condition + '%');
+near('at 1 point per 100 m', 100 - excursion.condition, Math.round(excursion.offroadM / 100), 1);
+eq('one log line for the excursion, not one per frame',
+  excursion.faults.filter((f) => f.kind === 'offroad').length, 1);
+const brush = offroadRun(40, 40.2, 120);          // a wheel on the shoulder
+eq('a wheel on the shoulder costs nothing', brush.condition, 100);
+eq('and is not logged', brush.faults.filter((f) => f.kind === 'offroad').length, 0);
+ok('the excursion does not consume the impact decay', (() => {
+  const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  const n = Math.round(120 * 60);
+  for (let i = 0; i <= n; i++) {
+    const t = i / 60;
+    const off = t >= 10 && t < 60;
+    const hit = t >= 70 && t < 70.5;
+    r.tick({ t, odometer: ROUTE * (t / 120), speedKmh: 60, litresUsed: 2 * (t / 120),
+      barrierContact: hit, barrierHits: hit ? 1 : 0, barrierPenetration: hit ? 0.22 : 0,
+      trafficContact: false, offroad: off });
+  }
+  const rep = r.finish({ t: 120, odometer: ROUTE, litresUsed: 2 });
+  const impact = rep.faults.find((f) => f.kind === 'impact');
+  return impact && impact.cost === 8;            // the full first-impact charge, not decayed
+})(), (() => {
+  const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (let i = 0; i <= 120 * 60; i++) {
+    const t = i / 60;
+    const hit = t >= 70 && t < 70.5;
+    r.tick({ t, odometer: ROUTE * (t / 120), speedKmh: 60, litresUsed: 2 * (t / 120),
+      barrierContact: hit, barrierHits: hit ? 1 : 0, barrierPenetration: hit ? 0.22 : 0,
+      trafficContact: false, offroad: t >= 10 && t < 60 });
+  }
+  const rep = r.finish({ t: 120, odometer: ROUTE, litresUsed: 2 });
+  return rep.faults.map((f) => f.kind + ':' + f.cost).join(' ');
+})());
 
 /* ---- I: the first honest cement run, on the re-anchored numbers -------- */
 // Measured on the pre-ramp build: 2.1 km, 3:25 (205 s), 8 impacts, cargo 63%, 5.76 L.
