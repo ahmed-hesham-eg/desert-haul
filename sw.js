@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v104';   // v104: cabkit r36 whole (md5 541af8e4) - FACE_Z -0.008 clears the coplanar cowl wall; FACECMP face vs centre screen
+const CACHE = 'desert-haul-v106';   // v106 = ROLLBACK of v104 to the v101 tree (cabkit r32, md5 1d5f00c3); r36's FACE_Z move put a brown wall across the cockpit
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
