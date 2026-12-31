@@ -75,12 +75,26 @@ export const RUN_DEFAULTS = {
   // and the rig's own loss is used, which under-charges every light vehicle.
   trafficCloseMin: 2.0,      // m/s of closing (7 km/h) that costs nothing: a nudge
   trafficDamagePerClose: 12, // per m/s of closing above that floor
-  // A CONTACT THAT NEVER CLEARS STILL HAS TO BE CHARGED. A rig that ends the run resting
-  // against a vehicle never closes its episode, and an episode that never closes never
-  // scores - measured: 362 m, 25.94 m/s lost to traffic, cargo at 100 percent. So a
-  // traffic loss is scored on the frame it is reported, and a barrier episode that stays
-  // open longer than this is scored and restarted.
-  episodeMaxSec: 1.5,
+  // A RAIL GRIND IS ONE EVENT, WHATEVER ITS LENGTH, and it is charged by WORK rather than
+  // by count: the hit term for the depth entered, and a grind term for the metres slid
+  // while in contact. Two reasons. A cap on episode length - which this had for one build -
+  // chopped a 50 s grind into 33 impacts, and with the damage following the count the
+  // cargo was destroyed by arithmetic: measured, 36 impacts to 0 percent on a run where
+  // the truck never stopped dead. And a grind that is charged by distance is independent
+  // of how often tick() is called, which is the property that matters now that it runs per
+  // physics sub-step.
+  barrierGrindPerM2: 0.5,    // points per (metre of penetration x metre slid)
+  // LEAVING THE ROAD. Measured by QA: 1.3 km across open desert at 18-24 m/s with
+  // `offroad` true on every sample, and the cargo arrived untouched. A route you can
+  // leave for free is not a route. The surface itself is the integrator's fix (drag);
+  // this is the cargo's share of it - a loaded rig on washboard desert shakes its load,
+  // and the cost is per metre because a long excursion is not one bump.
+  // AUTHORED, not measured: 1 point per 100 m, so a 1.3 km excursion costs 13 percent of
+  // the load - a real trade, not a death sentence. The first run with a real excursion
+  // sets it.
+  offroadDamagePer100m: 1.0,
+  offroadMinExcursionM: 25,  // a wheel on the shoulder is not an excursion
+
   // A DELIVERED LOAD PAYS AT LEAST THIS MUCH OF ITS BASE. 78 of 235 is 33 percent, and a
   // delivery that pays a third reads as a failure even when the net is positive.
   deliveryFloor: 0.5,
@@ -181,6 +195,9 @@ export class Run {
     this.fuelUsedL = 0;            // litres burnt on THIS run, accumulated from the truck
     this._litreLast = null;
     this._deadlineLogged = false;
+    this.offroadM = 0;             // metres driven off the tarmac on this run
+    this._offroad = null;          // open excursion: { t0, m }
+    this._lastOdo = null;
     this._lastT = null;
     this.report = null;
   }
@@ -222,12 +239,14 @@ export class Run {
     if (!ep || !(ep.maxPen > 0)) return 0;
     const speedFrac = clamp(ep.vEntry / this.o.barrierRefSpeedKmh,
       this.o.barrierSpeedFloor, this.o.barrierSpeedCeil);
-    const dmg = this.o.barrierDamagePerM * ep.maxPen * speedFrac * this.fragility;
+    const hit = this.o.barrierDamagePerM * ep.maxPen * speedFrac;
+    const grind = this.o.barrierGrindPerM2 * ep.maxPen * ep.dist;
+    const dmg = (hit + grind) * this.fragility;
     if (dmg < this.o.minScoredDamage) return 0;
     this.impacts.barrier++;
     return this._damage(dmg, 'Hit the rail at ' + Math.round(ep.vEntry) + ' km/h',
-      Math.round(ep.maxPen * 100) + ' cm past the rail, ' +
-      (ep.lastT - ep.t0).toFixed(2) + ' s in contact');
+      Math.round(ep.maxPen * 100) + ' cm past the rail, ' + (ep.lastT - ep.t0).toFixed(2) + ' s in contact, ' +
+      Math.round(ep.dist) + ' m slid');
   }
 
   // Charge a traffic contact the frame it is reported. Severity is the CLOSING speed when
@@ -254,6 +273,22 @@ export class Run {
     this.impacts.traffic++;
     return this._damage((hasClosing ? this.o.trafficDamagePerClose : this.o.trafficDamagePerDv) * severity * this.fragility,
       'Hit traffic at ' + Math.round(ep.vAt) + ' km/h', detail);
+  }
+
+  // Charge an excursion when it ends: one log line per excursion, not one per frame, and
+  // a rate rather than a bump, so it does not consume the impact decay.
+  _closeOffroad() {
+    const ex = this._offroad;
+    this._offroad = null;
+    if (!ex || ex.m < this.o.offroadMinExcursionM) return 0;
+    const pts = Math.round(ex.m / 100 * this.o.offroadDamagePer100m);
+    if (pts < this.o.minScoredDamage) return 0;
+    const before = this.condition;
+    this.condition = Math.max(0, this.condition - pts);
+    this.damageTotal += before - this.condition;
+    this._log('offroad', 'Off the road for ' + Math.round(ex.m) + ' m',
+      'left at ' + formatClock(ex.t0) + ', ' + pts + ' points of load shaken loose', before - this.condition);
+    return before - this.condition;
   }
 
   // A traffic episode that is still open at the end of the run is already scored; nothing
@@ -301,6 +336,17 @@ export class Run {
     this.speedKmh = kmh;
     if (kmh > this.maxSpeedKmh) this.maxSpeedKmh = kmh;
 
+    // --- off road: an excursion, and the cargo's share of it ---
+    const odoDelta = (odo !== null && this._lastOdo !== null) ? Math.max(0, odo - this._lastOdo) : 0;
+    if (odo !== null) this._lastOdo = odo;
+    if (s.offroad) {
+      if (!this._offroad) this._offroad = { t0: this.t, m: 0 };
+      this._offroad.m += odoDelta;
+      this.offroadM += odoDelta;
+    } else if (this._offroad) {
+      this._closeOffroad();
+    }
+
     // --- fuel: the truck's own litres, differenced between frames ---
     // `litresUsed` is cumulative on the truck and a reset can move it either way
     // (back to 0, or back to a full 400 L tank). A frame's burn is a fraction of
@@ -318,17 +364,13 @@ export class Run {
     // --- barrier contact: one episode, and it has to survive the resolver's re-arm ---
     const bc = !!s.barrierContact;
     if (bc) {
-      if (!this._barrier) this._barrier = { t0: this.t, lastT: this.t, vEntry: kmh, maxPen: 0 };
+      if (!this._barrier) this._barrier = { t0: this.t, lastT: this.t, vEntry: kmh, maxPen: 0, dist: 0 };
       this._barrier.lastT = this.t;
+      this._barrier.dist += odoDelta;          // the grind term: metres slid along the rail
       const pen = num(s.barrierPenetration, 0);
       if (pen > this._barrier.maxPen) this._barrier.maxPen = pen;
     } else if (this._barrier && this.t - this._barrier.lastT >= this.o.contactHoldSec) {
       this._closeBarrier();
-    }
-    // a rail contact that never clears is scored and restarted rather than held forever
-    if (this._barrier && this.t - this._barrier.t0 >= this.o.episodeMaxSec) {
-      this._closeBarrier();
-      this._barrier = { t0: this.t, lastT: this.t, vEntry: kmh, maxPen: 0 };
     }
 
     // --- traffic contact: severity is the speed the rig lost, already reported ---
@@ -372,9 +414,10 @@ export class Run {
       if (tail.trafficContact === undefined) tail.trafficContact = false;
       this.tick(tail);
     }
-    // a contact still open when the run ends is scored, not thrown away
+    // a contact or an excursion still open when the run ends is scored, not thrown away
     this._closeBarrier();
     this._closeTraffic();
+    this._closeOffroad();
     this.state = 'done';
 
     const delivered = this.distanceM >= this.routeM - 1;
@@ -395,7 +438,10 @@ export class Run {
     // that is late past the last tier pays nothing - the tiers say the load is not wanted
     // any more - but a load that arrives late or damaged, and is taken, always pays at
     // least half. 78 of 235 read as a failure; 0 of 235 on a refused load is a decision.
-    const accepted = delivered && timeFactor > 0;
+    // A DESTROYED LOAD IS NOT A DELIVERY. The floor protects a load that arrives intact
+    // but late or marked, not one the player ruined: cargo under the last tier is refused
+    // outright, and paying half for it teaches that the cargo does not matter.
+    const accepted = delivered && timeFactor > 0 && condFactor > 0;
     const earned = payBase * timeFactor * condFactor;
     const payout = accepted ? Math.round(Math.max(payBase * this.o.deliveryFloor, earned)) : 0;
     const fuelUsedL = this.fuelUsedL;
@@ -430,6 +476,13 @@ export class Run {
       condition: Math.round(this.condition),
       damage: Math.round(this.damageTotal),
       impacts: { barrier: this.impacts.barrier, traffic: this.impacts.traffic },
+      offroadM: Math.round(this.offroadM),
+      // The mean damage one contact cost. 13 impacts at 74 percent is 26 points over 13
+      // contacts, 2.0 each - a set of light touches, not a broken counter. Without this
+      // number a reader cannot tell a lenient curve from a miscount, and both have been
+      // reported as the same thing.
+      damagePerImpact: (this.impacts.barrier + this.impacts.traffic) > 0
+        ? Math.round((this.damageTotal / (this.impacts.barrier + this.impacts.traffic)) * 10) / 10 : 0,
       score,
       breakdown: { condition: Math.round(condPts), time: Math.round(timePts), distance: Math.round(distPts) },
       payBase,
@@ -476,9 +529,12 @@ export class Run {
     return [
       r.delivered ? 'DELIVERED' : 'NOT DELIVERED',
       'score ' + r.score + '  (condition ' + r.breakdown.condition + ', time ' + r.breakdown.time + ', distance ' + r.breakdown.distance + ')',
-      'cargo ' + r.condition + '%  ' + (r.impacts.barrier + r.impacts.traffic) + ' impacts',
+      'cargo ' + r.condition + '%  ' + (r.impacts.barrier + r.impacts.traffic) +
+        ((r.impacts.barrier + r.impacts.traffic) === 1 ? ' impact (' : ' impacts (') +
+        r.impacts.traffic + ' traffic, ' + r.impacts.barrier + ' rail)  ' + r.damagePerImpact + ' pts each',
       'pay ' + r.payout + ' of ' + r.payBase + '  (time ' + r.timeFactor + 'x, cargo ' + r.conditionFactor + 'x)',
-      'fuel ' + r.fuelUsedL + ' L  =  ' + r.fuelCost + '   tolls ' + r.tolls,
+      'fuel ' + r.fuelUsedL + ' L  =  ' + r.fuelCost + '   tolls ' + r.tolls +
+        (r.offroadM ? '   off-road ' + r.offroadM + ' m' : ''),
       'NET ' + r.net,
     ];
   }

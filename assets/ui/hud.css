@@ -722,6 +722,8 @@ body.ctrl-buttons .dh-steer { opacity: 1; }
   letter-spacing: -.01em; white-space: nowrap;
 }
 .dh-end__stat--lead b { color: var(--dh-green); }
+.dh-end__stat--warn b { color: #ffd7a8; }
+.dh-end__stat--bad b { color: var(--dh-red); }
 .dh-end__stat em {
   font-size: 9px; font-style: normal; font-weight: 700; letter-spacing: .14em;
   text-transform: uppercase; color: var(--dh-dim);
@@ -754,7 +756,13 @@ body.ctrl-buttons .dh-steer { opacity: 1; }
 .dh-end__kind--impact { color: #fff; background: rgba(230, 59, 52, .55); }
 .dh-end__kind--deadline { color: #fff; background: rgba(230, 59, 52, .35); }
 .dh-end__kind--delivery { color: var(--dh-ink); background: rgba(51, 209, 122, .28); }
-.dh-end__desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a grind is one line with a distance attached, and it is long: the description
+   wraps to two lines rather than truncating, and the cost stays on the right
+   where it can always be read. */
+.dh-end__desc { flex: 1; min-width: 0; white-space: normal; overflow: hidden;
+                display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.dh-end__note { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: .06em;
+                text-transform: uppercase; color: var(--dh-red); }
 .dh-end__delta { flex: none; font-family: var(--dh-num-font); font-size: 11px; color: var(--dh-red); }
 .dh-end__none { margin: 2px 0; font-size: 12px; color: var(--dh-dim); }
 .dh-end__go {

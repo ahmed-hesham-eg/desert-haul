@@ -2486,6 +2486,19 @@ export class Truck {
     this.dl.v = this.speed;
   }
 
+  // ONE LINE PER COLLISION, WHATEVER CAUSED IT. The ramp line only printed when a traffic ramp
+  // finished, so a run that hit only barriers - or only glanced traffic - produced nothing to
+  // measure. Every collision now lands here, in the page, for any harness to read.
+  _logCrash(kind, o) {
+    try {
+      const rec = Object.assign({ kind, t: (typeof performance !== 'undefined' ? performance.now() : 0) }, o || {});
+      const arr = (typeof window !== 'undefined') ? (window.__CRASHES = window.__CRASHES || []) : [];
+      if (arr.length > 40) arr.shift();
+      arr.push(rec);
+      console.log('CRASH ' + kind + ' ' + JSON.stringify(o || {}));
+    } catch (_) {}
+  }
+
   // Spend a collision's speed loss over ~0.3 s instead of assigning it. The first frame takes a
   // 60 Hz bite so the contact is felt immediately, and update() carries the rest.
   _applyCrash(target, from) {
@@ -2494,6 +2507,7 @@ export class Truck {
     this._crash = { target, rate: drop / 0.30, drop, t0: (typeof performance !== 'undefined' ? performance.now() : 0), simMs: 0, frames: 0 };
     this.trafficCrashTotal = +((this.trafficCrashTotal || 0) + drop).toFixed(3);
     this.trafficCrashes = (this.trafficCrashes || 0) + 1;
+    this._logCrash('traffic', { from: +from.toFixed(2), target: +target.toFixed(2), drop: +drop.toFixed(2), closing: +(this.trafficClosing || 0).toFixed(2) });
     this.trafficImpact = +drop.toFixed(3);   // the drop actually applied, not the one intended
     this.speed = Math.max(target, from - this._crash.rate / 60);
     this.dl.v = this.speed;
@@ -2579,6 +2593,7 @@ export class Truck {
     this.yaw -= Math.sign(rel) * align;
     this.trailerYaw -= (this.trailerYaw - this.yaw) * Math.min(1, h * 4);
     this.barrierContact = true;
+    this._logCrash('barrier', { pen: +(this.barrierPenetration || 0).toFixed(3), kmh: +((this.speed || 0) * 3.6).toFixed(1) });;
   }
 
   step(h, input) {

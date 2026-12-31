@@ -351,6 +351,22 @@ if (typeof document !== 'undefined') {
     console.log('JOBS closed to ' + to);
   });
 }
+// THE GARAGE'S ONE REAL BUTTON. `Drive this truck` emitted garage:action and nothing listened,
+// so the truck never changed and the screen closed nothing: a dead button on a screen that
+// otherwise looks finished. These are the same two calls the settings buttons already make.
+if (typeof document !== 'undefined') {
+  document.addEventListener('garage:action', (e) => {
+    const d = (e && e.detail) || {};
+    if (d.action !== 'drive' || !d.engineId) return;
+    try {
+      if (truck && truck.setEngine) truck.setEngine(d.engineId);
+      if (audio && audio.setEngineProfile) audio.setEngineProfile(d.engineId);
+      if (mirrors && mirrors.setEngineProfile) mirrors.setEngineProfile(d.engineId);
+      if (window.DesertGarage && window.DesertGarage.close) window.DesertGarage.close();
+      console.log('GARAGE drive ' + d.engineId);
+    } catch (err) { console.warn('garage drive failed: ' + (err && err.message)); }
+  });
+}
 if (typeof document !== 'undefined') {
   const bind = () => {
     const jb = document.getElementById('jobsBtn');
@@ -413,7 +429,8 @@ function tickRun(dt) {
       litresUsed: truck.litresUsed || 0, barrierContact: !!truck.barrierContact,
       barrierPenetration: truck.barrierPenetration || 0, trafficContact: !!truck.trafficContact,
       trafficImpact: truck.trafficImpact || 0, trafficPenetration: truck.trafficPenetration || 0,
-      trafficClosing: truck.trafficClosing || 0
+      trafficClosing: truck.trafficClosing || 0,
+      offroad: !!truck.offroad
     });
     if (window.DesertHud && window.DesertHud.setMission) window.DesertHud.setMission(currentRun.mission());
   } catch (e) { console.warn('run tick failed: ' + (e && e.message)); currentRun = null; }
@@ -1000,6 +1017,14 @@ function finishRoute() {
       try {
         currentRun.finish({ t: simSeconds, odometer: truck ? (truck.odometer || 0) : 0, litresUsed: truck ? (truck.litresUsed || 0) : 0 });
         el.innerHTML += '<br>' + currentRun.reportLines().join('<br>');
+        // THE GOOD END SCREEN, with the fault log he was promised. #done stays as the fallback
+        // until this has rendered correctly in a real run: two end screens is a defect, but a
+        // missing one is worse. The HUD also binds showEnd itself; the event is the seam.
+        try {
+          if (currentRun && currentRun.report) {
+            document.dispatchEvent(new CustomEvent('dh:run-end', { detail: currentRun.report }));
+          }
+        } catch (e) { console.warn('end screen failed: ' + (e && e.message)); }
       } catch (e) { console.warn('run finish failed: ' + (e && e.message)); }
     }
   }
