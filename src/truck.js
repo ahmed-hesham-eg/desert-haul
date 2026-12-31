@@ -1149,6 +1149,24 @@ export class Truck {
       // that later.
       const kit = dressCab(holder, wheelRig);
       this.cabKit = kit;
+      // THE BLACK SLAB IN THE LEFT WINDOW. Measured on a cockpit frame at 1598x719: a raycast
+      // through the slab hits a mesh named Object_9 at 0.96-1.07 m from the eye, in front of
+      // mirrors_arm at 1.23-1.30 m. Two meshes carry that name, both 2.34 x 0.87 x 1.19 m and
+      // 88 vertices: one teal (#225565) further forward, one near-black (#242426) with its
+      // centre 1 m ahead of the eye at head height. The near-black one is what reads as a hard
+      // slab of night sitting over open desert at eye level - geometry 1 m from the eye crosses
+      // the frustum edge on a couple of degrees of yaw, which is why it appeared in some frames
+      // and not others and looked like a bake artefact for an hour.
+      // Hidden rather than moved: on a frame with it hidden the left window is clean desert and
+      // the roof band above the windscreen is unchanged (rows 140-165 still measure 17-23 mean),
+      // so nothing is left open. If the roof band ever needs this mesh, move it up and back
+      // instead and re-measure both.
+      if (kit) {
+        holder.traverse((o5) => {
+          if (o5.isMesh && o5.name === 'Object_9' && o5.material && o5.material.color
+              && o5.material.color.getHexString() === '242426') o5.visible = false;
+        });
+      }
       // (The Object_6 re-hide that used to sit here is gone: the kit's own pass already hides the
       // model's rim - it traverses wheelRig.spin and Object_6 is under it - so the line only ever
       // reported `Object_6 x0`, a count of zero that reads as a failure and is not one.)
