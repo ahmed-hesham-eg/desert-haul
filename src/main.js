@@ -890,9 +890,16 @@ function startGameBody() {
   $('settingsBtn').classList.add('on');
   audio.start();
   checkOrientation();
-  try { document.documentElement.requestFullscreen?.(); } catch (_) {}
+  // a refused fullscreen request rejects the promise; a try/catch only catches a synchronous
+  // throw, so the rejection escaped to the unhandled-rejection handler and landed in
+  // __STATS.errors as "TypeError: Permissions check failed" on every platform that says no.
+  try { const fp = document.documentElement.requestFullscreen?.(); if (fp && fp.catch) fp.catch(() => {}); } catch (_) {}
   try { screen.orientation?.lock?.('landscape').catch(() => {}); } catch (_) {}
 }
+
+// The fullscreen button is wired in assets/ui/hud.js, which owns the HUD controls and already
+// catches the promise. Nothing here may bind it again: two handlers toggle it on and off.
+
 
 const panel = $('panel');
 const settingsBtn = $('settingsBtn');

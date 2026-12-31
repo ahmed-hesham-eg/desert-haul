@@ -1201,6 +1201,107 @@ export class Truck {
           band.push(-pos7.count);
         });
         if (band.length) console.log('ROOFBAND darkened: ' + band.length + ' mesh(es), ' + band.join(',') + ' verts');
+      // RIGHT-HAND DASH STACK (E1-E6): the six elements on the right of the dash face, built in the
+      // dash's own local space from world corners measured through the cockpit camera at 1598x719.
+      if (kit) {
+        try {
+          holder.updateMatrixWorld(true);
+          const gaugeFace = holder.getObjectByName('Gauge_Faces');
+          const host = (gaugeFace && gaugeFace.parent) || holder;
+          host.updateMatrixWorld(true);
+          const inv = host.matrixWorld.clone().invert();
+          const P = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(inv);
+          // measured world corners of the stack rect (larger world x = further LEFT on screen)
+          const xL = 0.279, xR = -0.204, yT = 2.310, yB = 2.110;
+          const ZF = 13.075;
+          const at = (fx, fy, dz) => P(xL + (xR - xL) * fx, yT + (yB - yT) * fy, ZF + (dz || 0));
+          const mStd = (hex, emis, rough) => new THREE.MeshStandardMaterial({
+            color: hex, emissive: emis || 0x000000, emissiveIntensity: 1,
+            roughness: rough === undefined ? 0.62 : rough, metalness: 0.18,
+            side: THREE.DoubleSide
+          });
+          const mFlat = (hex) => new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide });
+          const add = (geo, mat, cx, cy, dz) => {
+            const m = new THREE.Mesh(geo, mat);
+            m.position.copy(at(cx, cy, dz));
+            m.renderOrder = 3;
+            host.add(m);
+            return m;
+          };
+          const W = Math.abs(xR - xL), H = Math.abs(yT - yB);
+          const tags = [];
+
+          // E1 route display: 0.00-0.36 x, 0.33-0.80 y. Canvas drawn at 390x210, shown at 0.174 x 0.094 m.
+          const cv = document.createElement('canvas');
+          cv.width = 390; cv.height = 210;
+          const cx2 = cv.getContext('2d');
+          cx2.fillStyle = '#0a0e10'; cx2.fillRect(0, 0, 390, 210);
+          cx2.strokeStyle = '#2b3a3f'; cx2.lineWidth = 2;
+          for (let gx = 30; gx < 390; gx += 45) { cx2.beginPath(); cx2.moveTo(gx, 0); cx2.lineTo(gx, 210); cx2.stroke(); }
+          for (let gy = 26; gy < 210; gy += 45) { cx2.beginPath(); cx2.moveTo(0, gy); cx2.lineTo(390, gy); cx2.stroke(); }
+          cx2.strokeStyle = '#7fe3c8'; cx2.lineWidth = 9; cx2.lineCap = 'round';
+          cx2.beginPath(); cx2.moveTo(42, 178); cx2.lineTo(150, 120); cx2.lineTo(236, 132); cx2.lineTo(340, 54); cx2.stroke();
+          cx2.fillStyle = '#e8fff8';
+          cx2.beginPath(); cx2.arc(340, 54, 11, 0, 6.284); cx2.fill();
+          cx2.fillStyle = '#7fe3c8'; cx2.font = 'bold 26px monospace';
+          cx2.fillText('A2', 300, 34);
+          cx2.fillText('142 km', 24, 34);
+          const cvTex = new THREE.CanvasTexture(cv);
+          cvTex.colorSpace = THREE.SRGBColorSpace;
+          add(new THREE.PlaneGeometry(0.36 * W, 0.47 * H), new THREE.MeshBasicMaterial({ map: cvTex, side: THREE.DoubleSide }), 0.18, 0.565, 0.006);
+          tags.push('E1');
+
+          // E2 plate: 0.35-0.64 x, 0.22-0.49 y - a shallow raised plate with a lit top edge.
+          add(new THREE.BoxGeometry(0.29 * W, 0.27 * H, 0.010), mStd(0x74797f, 0x3c4046), 0.495, 0.355, 0.004);
+          add(new THREE.BoxGeometry(0.29 * W, 0.012 * H, 0.011), mStd(0xe6eaee, 0x8c9298), 0.495, 0.232, 0.006);
+          tags.push('E2');
+
+          // E3 round vent: 0.56-0.68 x, 0.13-0.36 y - a bright ring with a dark throat.
+          add(new THREE.TorusGeometry(0.024, 0.0045, 10, 28), mStd(0xf0f4f7, 0x9aa0a6, 0.42), 0.62, 0.245, 0.010);
+          add(new THREE.CircleGeometry(0.021, 24), mStd(0x0a0b0c, 0x000000, 0.95), 0.62, 0.245, 0.004);
+          tags.push('E3');
+
+          // E4 louvre: 0.61-0.78 x, 0.35-0.44 y - four slats.
+          for (let i = 0; i < 4; i++) {
+            add(new THREE.BoxGeometry(0.17 * W, 0.0035, 0.008), mStd(0xdfe4e8, 0x7c8288, 0.5), 0.695, 0.395 + (i - 1.5) * 0.0075, 0.008);
+          }
+          tags.push('E4');
+
+          // E5 switch bank: 0.68-0.96 x, 0.51-0.93 y - eight dark discs with bright rings.
+          for (let r5 = 0; r5 < 2; r5++) {
+            for (let c5 = 0; c5 < 4; c5++) {
+              const fx5 = 0.72 + c5 * 0.062, fy5 = 0.60 + r5 * 0.215;
+              add(new THREE.TorusGeometry(0.0085, 0.0022, 8, 20), mStd(0xf2f6f9, 0xa0a6ac, 0.40), fx5, fy5, 0.011);
+              add(new THREE.CircleGeometry(0.0072, 18), mStd(0x0d0e10, 0x000000, 0.95), fx5, fy5, 0.005);
+            }
+          }
+          tags.push('E5');
+
+          // E6 diagonal seam: 0.67-0.81 x, 0.00-0.80 y - a bright parting line, 12 degrees off vertical.
+          const seam = add(new THREE.BoxGeometry(0.0022, 0.80 * H, 0.006), mStd(0xe8ecef, 0x8a9096, 0.5), 0.74, 0.40, 0.009);
+          seam.rotation.z = -0.21;
+          tags.push('E6');
+
+          console.log('DASHSTACK built: ' + tags.join(',') + ' on ' + (host.name || 'host'));
+          // THE RIM'S PEAK LANDS ON THE CLUSTER'S CENTRE, NOT ITS RIGHT EDGE.
+          // Measured through the cockpit camera at 1598x719: rim peak x 0.6721, dials centre 0.5633.
+          // Screen scale at the wheel's depth is 2*tan(fov/2)*aspect = 1.2324 and the wheel sits
+          // 1.197 m ahead of the eye, so 0.1088 of frame width is 0.1088 * 1.2324 * 1.197 = 0.160 m.
+          // Larger world x is further LEFT on screen, so the offset is +x in world.
+          const wm = holder.getObjectByName('wheelMount');
+          if (wm && wm.parent) {
+            holder.updateMatrixWorld(true);
+            const p0 = wm.getWorldPosition(new THREE.Vector3());
+            const p1 = p0.clone().add(new THREE.Vector3(0.160, 0, 0));
+            wm.parent.worldToLocal(p1);
+            wm.position.copy(p1);
+            holder.updateMatrixWorld(true);
+            console.log('WHEELSHIFT rim moved +0.160 m world x');
+          }
+        } catch (e) {
+          console.log('DASHSTACK skipped: ' + (e && e.message));
+        }
+      }
       }
       if (kit) {
         holder.traverse((o5) => {
