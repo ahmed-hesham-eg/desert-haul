@@ -190,6 +190,12 @@ async function boot() {
   window.__BOOT.stage = 'world'; window.__BOOT.t0 = performance.now();
   bump('code'); // bundle itself
   world = await buildWorld(scene, renderer, () => bump('tex'));
+  // the world build is one unbroken task: print where its time went, so the yield work has a target
+  if (window.__BOOT.stages && window.__BOOT.stages.length) {
+    let prev = 0;
+    const parts = window.__BOOT.stages.map(([n, t]) => { const d = t - prev; prev = t; return n + ' ' + d + 'ms'; });
+    console.log('BOOT stages ' + parts.join(' | ') + ' | total ' + prev + 'ms');
+  }
   window.__BOOT.stage = 'truck';
   truck = new Truck();
   window.__truck = truck;                 // the harness reads this the moment it exists

@@ -998,6 +998,19 @@ function makeTuftTexture() {
 // ---------------------------------------------------------------------------
 
 export async function buildWorld(scene, renderer, onProgress) {
+
+  // BOOT STAGE MARKS. The 8.8-second cold boot is one unbroken synchronous task and nobody has
+  // ever known where its time goes. These marks cost a performance.now() each and turn it into a
+  // named list on the next load, published on window.__BOOT.stages for any harness to read.
+  const __t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const __stages = [];
+  const mark = (n) => {
+    const t = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    __stages.push([n, Math.round(t - __t0)]);
+    if (typeof window !== 'undefined' && window.__BOOT) window.__BOOT.stages = __stages.slice();
+    return t;
+  };
+  mark('start');
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const loader = new THREE.TextureLoader();
   const group = new THREE.Group();
@@ -1163,6 +1176,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   const aspD2 = retone(aspSheet, 1, 1, '#eae5da');
   step(); step(); step(); step(); step(); step(); step();
 
+  mark('sky');
   // ---- sky, sun, haze: four baked presets, one live ----------------------
   //
   // Every sky canvas and every environment map is built here, at load, so a switch costs a
@@ -1538,6 +1552,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   step();
   step();
 
+  mark('ground');
   // ---- ground: non-uniform grid, dense along the road ---------------------
   const ground = (() => {
     const xs = [0];
@@ -1600,6 +1615,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   })();
   step();
 
+  mark('far_ridges');
   // ---- far ridges: unlit, haze-faded silhouettes that break the horizon ----
   {
     const parts = [];
@@ -1664,6 +1680,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   }
   step();
 
+  mark('road');
   // ---- road, shoulders, markings -----------------------------------------
   // ?track=1 swaps the straight desert road for the 8 km test track: same asphalt,
   // same width, no scenery of its own. Everything below reads `centre`, so the ribbon,
@@ -1764,6 +1781,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   group.add(marks);
   step();
 
+  mark('scrub');
   // ---- scrub, tufts, rocks ------------------------------------------------
   const contactSpots = [];
   const m4 = new THREE.Matrix4();
@@ -1898,6 +1916,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   }
   step();
 
+  mark('roadside_furniture');
   // ---- roadside furniture -------------------------------------------------
   // The plan decides where everything stands; the blocks below only turn lists into
   // instances. Every item takes its height from the ground the world draws, never from
@@ -1975,6 +1994,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     group.add(stones, hectos);
   }
 
+  mark('landmarks');
   // ---- landmarks: two buttes on the horizon -------------------------------
   if (LANDMARKS.on) {
     const parts = [];
@@ -2043,6 +2063,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     if (typeof window !== 'undefined') window.__landmarks = { on: true, count: parts.length, tris: iCount / 3 };
   }
 
+  mark('rock_cuttings');
   // ---- rock cuttings: the road passes through a rise -----------------------
   if (CUTTINGS.on) {
     const routeLen = centre[centre.length - 1].dist;
@@ -2124,6 +2145,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     if (typeof window !== 'undefined') window.__cuttings = { on: true, count: parts.length, tris: iCount / 3 };
   }
 
+  mark('guardrail_runs');
   // ---- guardrail runs: W-beam on posts ------------------------------------
   // the runs are exported so the truck can collide with them: four barriers, not
   // one per post and not one per rock.
@@ -2288,6 +2310,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     for (let k = 0; k < 3; k++) bandAt(7414 + k * 14, 0.35, ROAD_W * 0.55, 0xd8c9a6, 0.55 - k * 0.1);
   }
 
+  mark('wooden_pole_line');
   // ---- wooden pole line with wires (near, gives the eye speed) ------------
   // 18.7 m from the centreline, not 13.7. The pole was never sliced by the near plane (the
   // nearest it comes to the camera is 11.1 m against a 0.4 m near plane); what he saw was a 10 m
@@ -2345,6 +2368,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     group.add(new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: 0x4a4239, transparent: true, opacity: 0.5, fog: true })));
   }
 
+  mark('lattice_transmission_pylons');
   // ---- lattice transmission pylons, further out on the far side -----------
   {
     const parts = [];
@@ -2418,6 +2442,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   }
   step();
 
+  mark('distance');
   // ---- distance: sheds, silos, a water tower, wind turbines ---------------
   {
     const parts = [];
@@ -2480,6 +2505,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     group.add(turbines);
   }
 
+  mark('kilometre_markers');
   // ---- kilometre markers --------------------------------------------------
   {
     const parts = [box(0.06, 1.0, 0.06, 0, 0.5, 0)];
@@ -2501,6 +2527,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     group.add(marks2);
   }
 
+  mark('end_of_the_road');
   // ---- end of the road ----------------------------------------------------
   {
     const cv = document.createElement('canvas');
@@ -2533,6 +2560,7 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   const sunWorld = new THREE.Vector3();
 
+  mark('traffic');
   // ---- traffic: same-direction vehicles, placed by route distance ----------
   // One InstancedMesh per class, so the whole stream costs two draw calls. A vehicle sits on
   // the route at a distance and a lateral offset, turned to the path's own heading, and the
