@@ -162,6 +162,26 @@ export function installMirrors(model, cabNode, opts) {
   // the trailer and the road behind. Dropped. Instead the mirror is an unlit
   // surface whose colour rides the scene's own light: dark at night, mid-grey by
   // day, never a bright bar in a black cab, at zero render cost.
+  // PLACEMENT FIRST, BEFORE ANY MATERIAL WORK. The glass sat 1.013 m BELOW eye level at dash
+  // height and projected to row 1066-1112 on a 719 px frame, i.e. off the bottom of the screen
+  // in the view he drives in. The spec's target is world y 2.677 with x and z unchanged, and the
+  // whole unit moves together - glass and housing are one group now, so a raise cannot leave the
+  // housing behind. World-space delta converted through the parent's own inverse, so this does
+  // not depend on the cab's scale or its holder offset.
+  (function placeMirror() {
+    const unit = model.getObjectByName('interiorMirror');
+    if (!unit || !unit.parent) { console.warn('MIRROR unit not found'); return; }
+    model.updateMatrixWorld(true);
+    const glass = unit.getObjectByName('interiorMirrorGlass') || unit;
+    const before = new THREE.Vector3(); glass.getWorldPosition(before);
+    const inv = new THREE.Matrix4().copy(unit.parent.matrixWorld).invert();
+    unit.position.copy(new THREE.Vector3(before.x, 2.677, before.z).applyMatrix4(inv));
+    model.updateMatrixWorld(true);
+    const after = new THREE.Vector3(); glass.getWorldPosition(after);
+    window.__MIRROR = { before: +before.y.toFixed(3), after: +after.y.toFixed(3),
+      world: [+after.x.toFixed(3), +after.y.toFixed(3), +after.z.toFixed(3)] };
+    console.log('MIRROR placed world y ' + before.y.toFixed(3) + ' -> ' + after.y.toFixed(3));
+  })();
   const interiorMesh = model.getObjectByName('interiorMirrorGlass');
   let interior = null;
   if (interiorMesh) {

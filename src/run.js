@@ -229,12 +229,18 @@ export class Run {
     return e;
   }
 
-  _damage(points, cause, detail) {
+  // THE COUNTER AND THE LOG MOVE TOGETHER, OR THE HEADER LIES. The type's counter used to be
+  // incremented by the caller BEFORE this ran, and this returns early when the decay has
+  // rounded the damage to nothing - so an impact that cost less than a point was counted and
+  // never logged. Measured on the live build: `23 impacts (14 traffic, 9 rail)` over a log of
+  // 18 impact rows, five counted and missing. `type` is now the only place the count moves.
+  _damage(points, cause, detail, type) {
     // the first impact costs what it costs, the tenth costs about a fifth of that
     const scaled = points * Math.pow(this.o.impactDecay, this.impactsScored);
     const pts = Math.max(0, Math.round(scaled));
     if (pts < this.o.minScoredDamage) return 0;
     this.impactsScored++;
+    if (type && this.impacts[type] !== undefined) this.impacts[type]++;
     const before = this.condition;
     this.condition = Math.max(0, this.condition - pts);
     this.damageTotal += before - this.condition;
@@ -254,10 +260,9 @@ export class Run {
     const grind = this.o.barrierGrindPerM2 * ep.maxPen * ep.dist;
     const dmg = (hit + grind) * this.fragility;
     if (dmg < this.o.minScoredDamage) return 0;
-    this.impacts.barrier++;
     return this._damage(dmg, 'Hit the rail at ' + Math.round(ep.vEntry) + ' km/h',
       Math.round(ep.maxPen * 100) + ' cm past the rail, ' + (ep.lastT - ep.t0).toFixed(2) + ' s in contact, ' +
-      Math.round(ep.dist) + ' m slid');
+      Math.round(ep.dist) + ' m slid', 'barrier');
   }
 
   // Charge a traffic contact the frame it is reported. Severity is the CLOSING speed when
@@ -268,14 +273,13 @@ export class Run {
     const dv = num(sample.trafficImpact, 0);
     if (!(dv >= this.o.trafficMinDv)) return 0;      // a nudge so far; a later frame may be a hit
     ep.scored = true;
-    this.impacts.traffic++;
     // the closing speed is context for the log, not the charge: it is how fast the two
     // bodies met, and it is 27x the rig's loss when the other body is a car
     const closing = num(sample.trafficClosing, null);
     const detail = 'rig lost ' + dv.toFixed(2) + ' m/s' +
       (closing !== null && closing > 0 ? ' (closed at ' + (closing * 3.6).toFixed(0) + ' km/h)' : '');
     return this._damage(this.o.trafficDamagePerDv * (dv - this.o.trafficMinDv) * this.fragility,
-      'Hit traffic at ' + Math.round(ep.vAt) + ' km/h', detail);
+      'Hit traffic at ' + Math.round(ep.vAt) + ' km/h', detail, 'traffic');
   }
 
   // Charge an excursion when it ends: one log line per excursion, not one per frame, and
