@@ -126,8 +126,6 @@
     <button class="dh-tab dh-tab--back" data-act="back">${I.left} Back</button>
     <nav class="dh-nav">
       <button class="on" data-act="tab" data-tab="trailers">${I.trailer}Trailers</button>
-      <button data-act="tab" data-tab="garages">${I.garage}Garages</button>
-      <button data-act="tab" data-tab="drivers">${I.drivers}Drivers</button>
       <button data-act="tab" data-tab="trucks">${I.trucks}Trucks</button>
     </nav>
     <div class="dh-head">Owned Trailers</div>

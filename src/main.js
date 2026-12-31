@@ -531,7 +531,7 @@ function frame(now) {
     if (te) te.textContent = ftStats.n ? ('p95 ' + ftStats.p95 + ' ms  p99 ' + ftStats.p99 + '  >33ms ' + ftStats.long + '%') : 'p95 --';
   }
   window.__STATS = {
-    fps: Math.round(fpsEMA), renderScale, speed: truck ? truck.speed : 0,
+    fps: Math.round(fpsEMA), renderScale, qCap, speed: truck ? truck.speed : 0,
     distance: truck ? truck.distance : 0, roadZ: truck ? +(truck.roadZ || 0).toFixed(1) : 0, odometer: truck ? +(truck.odometer || 0).toFixed(1) : 0, gear: truck ? truck.gear : 0,
     camMode, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
     x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
@@ -769,6 +769,17 @@ try {
     applySize();
   });
 } catch (_) {}
+// The HUD publishes the quality pick as `dh-quality` with the button's own value, on tap and
+// again on load. The stored value is the source of truth: read it once at startup so the cap
+// holds even if the HUD script loads late, and take the event as the notification.
+try {
+  const saved = Number(localStorage.getItem('dh.q'));
+  if (saved === 2 || saved === 1.5 || saved === 1) { qCap = saved; applySize(); }
+} catch (_) {}
+document.addEventListener('dh-quality', (e) => {
+  const q = Number(e.detail && e.detail.q);
+  if (q === 2 || q === 1.5 || q === 1) { qCap = q; applySize(); }
+});
 // ---- steering: control mode and sensitivity (persisted in localStorage) ----
 {
   const seg = $('ctrlMode');

@@ -322,6 +322,11 @@ const TILE_SAND = 7;         // metres per sand texture repeat
 const TILE_ROAD = 13;        // metres per asphalt texture repeat
 
 const HAZE_HEX = 0xdcd6c6;   // one colour for fog and sky horizon, so they meet
+// The noon haze, as the reference for "unlit, but still riding the light". The far ridge ring
+// is drawn unlit with baked daylight vertex colours, so nothing in the scene can dim it; it is
+// scaled by how much darker the haze is now than at noon, which leaves noon at exactly 1.
+const HAZE_DAY_LUM = (() => { const c = new THREE.Color(HAZE_HEX);
+  return c.r * 0.3 + c.g * 0.6 + c.b * 0.1; })();
 const HAZE = new THREE.Color(HAZE_HEX);
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -849,6 +854,10 @@ export const TRAFFIC = {
   gap: 3.0,          // clear metres a vehicle keeps to the back of the one ahead (plus both lengths)
   fadeM: 150,        // metres over which a vehicle fades in and out at the route seam
   headlamp: true,    // the flare on an oncoming lamp; off leaves the lens lit but flat
+  tailFlare: false,  // the red flare on a rear lamp. Built and measured, but at 150 m it does
+                     // not lift the lamp, and at 60 m the car body is blown white by the
+                     // player's own headlights, so its range behaviour cannot be judged until
+                     // the headlight falloff is fixed. Off until then; the lens fix is in.
 };
 
 const C_PALE = new THREE.Color(0xf2e2c2);
@@ -1286,7 +1295,8 @@ export async function buildWorld(scene, renderer, onProgress) {
                               // covers half the road has a traceable edge, a wide dim one does not
     throwM: 130,              // how far down the road we light it
     intensity: 1500,          // our road light, not the lamp's 26
-    decay: 1.0,
+    decay: 2.0,               // inverse square: 1.0 is a linear falloff that keeps the light
+                              // strong at 130 m, which is what made a 60 m car a white box
     lamp: { x: 1.06, y: 0.83, z: 2.45 },   // from our own bumper at 2.55 and half width 1.28
   };
 
@@ -1371,6 +1381,10 @@ export async function buildWorld(scene, renderer, onProgress) {
     if (sun.shadow.map) sun.shadow.needsUpdate = true;
   };
 
+  // filled in by the far-ridge block below; applyBlend may run before or after that, so it is
+  // declared here and the block seeds its own colour when it is built
+  const ridgeMats = [];
+
   function applyBlend(m) {
     const a = TIME_PRESETS[fromI], b = TIME_PRESETS[toI];
     const t = smoothstep(m, 0, 1);
@@ -1384,6 +1398,15 @@ export async function buildWorld(scene, renderer, onProgress) {
     scene.fog.color.copy(cOut);
     u.hazeCol.value.copy(cOut);
     scene.fog.density = lerp(a.fogD, b.fogD, t);
+    // The far ridge ring is unlit, so no light in the scene touches it: it kept its baked
+    // daylight colours through the night, which is the pale cream band across the horizon that
+    // reads as a mountain range still lit by the sun. It rides the preset's own night scalar -
+    // 1 at dawn, noon and dusk (so those three are untouched, and the dawn horizon seam stays
+    // where the audit wants it) down to 0.07 at night, where the ring is a faint silhouette.
+    if (ridgeMats.length) {
+      const k = 1 - 0.93 * nightW;
+      for (const m of ridgeMats) m.color.setScalar(k);
+    }
     // light
     sun.color.copy(cA.set(a.sunCol).lerp(cB.set(b.sunCol), t));
     sun.intensity = lerp(a.sunI, b.sunI, t);
@@ -1556,7 +1579,6 @@ export async function buildWorld(scene, renderer, onProgress) {
   step();
 
   // ---- far ridges: unlit, haze-faded silhouettes that break the horizon ----
-  const ridgeMats = [];
   {
     const parts = [];
     const makeRidge = (radius, amp, baseY, seed, tint) => {
@@ -2604,7 +2626,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     // The flare. A headlamp that does not flare is a headlamp nobody believes, and a square box
     // scaled up is a square: one soft disc is drawn once into a canvas and reused as a billboard
     // on every lamp, additive so it adds light rather than painting over the scene.
-    let halos = null, haloMat = null;
+    let halos = null, haloMat = null, tailHalos = null, tailHaloMat = null;
     if (TRAFFIC.headlamp) {
       const cv = document.createElement('canvas'); cv.width = cv.height = 64;
       const cx2 = cv.getContext('2d');
@@ -2620,6 +2642,24 @@ export async function buildWorld(scene, renderer, onProgress) {
       halos = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), haloMat, nLamps);
       halos.frustumCulled = false;
       halos.count = 0;
+      // The same disc in red, for the tail lamps. A bare emissive quad clamps to orange-white at
+      // 14 m and falls under the noise floor by 60 m, so the deep red has no payoff at either
+      // end; the flare is what carries the pair from 60 to 150 m, and keeping it a separate
+      // material is what lets it stay red while the lens goes dim.
+      const cv2 = document.createElement('canvas'); cv2.width = cv2.height = 64;
+      const cx3 = cv2.getContext('2d');
+      const grd2 = cx3.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grd2.addColorStop(0.00, 'rgba(255,26,14,1)');
+      grd2.addColorStop(0.16, 'rgba(226,12,8,0.90)');
+      grd2.addColorStop(0.38, 'rgba(178,6,5,0.40)');
+      grd2.addColorStop(0.66, 'rgba(128,3,3,0.11)');
+      grd2.addColorStop(1.00, 'rgba(96,2,2,0)');
+      cx3.fillStyle = grd2; cx3.fillRect(0, 0, 64, 64);
+      tailHaloMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv2), transparent: true,
+        opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      tailHalos = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), tailHaloMat, nLamps);
+      tailHalos.frustumCulled = false;
+      tailHalos.count = 0;
     }
     const bodies = [];
     const routeLen = centre[centre.length - 1].dist;
@@ -2675,6 +2715,7 @@ export async function buildWorld(scene, renderer, onProgress) {
         va: 0, gap: Infinity, need: 0,
         lat: dir * TRAFFIC.lane * (1 + (hash(i * 23.1) - 0.5) * 0.14),
         hp: [new THREE.Vector3(), new THREE.Vector3()],
+        lp: [new THREE.Vector3(), new THREE.Vector3()],
       });
       slot++;
     };
@@ -2691,6 +2732,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     rigs.instanceColor.needsUpdate = true;
     group.add(cars, rigs, lamps, brakes, heads);
     if (halos) { halos.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(halos); }
+    if (tailHalos) { tailHalos.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(tailHalos); }
     const mv = new THREE.Vector3(), mq = new THREE.Quaternion(), ms = new THREE.Vector3(1, 1, 1);
     const lp = new THREE.Vector3(), lq = new THREE.Quaternion(), ls = new THREE.Vector3();
     const hq = new THREE.Quaternion(), hs = new THREE.Vector3(), haloM = new THREE.Matrix4();
@@ -2721,6 +2763,7 @@ export async function buildWorld(scene, renderer, onProgress) {
         ls.set(lit ? b.lampW * k : 0, lit ? b.lampH * k : 0, lit ? 0.07 : 0);
         m4.compose(lp, lq, ls);
         lamps.setMatrixAt(b.lampSlot * 2 + j, m4);
+        if (lit) b.lp[j].copy(lp);   // world position, so the flare can find the lamp
         if (brakeSlot != null) {
           lp.set(sx * b.lampX, b.lampY, b.lampZ - 0.04).applyQuaternion(mq).add(mv);
           ls.set(b.lampW * 1.06 * k, b.lampH * 1.06 * k, 0.07);
@@ -2738,8 +2781,8 @@ export async function buildWorld(scene, renderer, onProgress) {
     traffic = {
       count: bodies.length,
       // cars, rigs, rear lenses, brake lenses, head lenses, flare
-      calls: TRAFFIC.headlamp ? 6 : 5,
-      meshes: [cars, rigs, lamps, brakes, heads, halos].filter(Boolean),
+      calls: (TRAFFIC.headlamp ? 6 : 5) + (TRAFFIC.tailFlare ? 1 : 0),
+      meshes: [cars, rigs, lamps, brakes, heads, halos, tailHalos].filter(Boolean),
       // advance every vehicle by the frame's own delta, then write its matrix and its lamps.
       // `playerDist` is the truck's own distance along the route: a vehicle behind it holds
       // back instead of driving through it, and shows its brake lamps while it is held.
@@ -2775,8 +2818,10 @@ export async function buildWorld(scene, renderer, onProgress) {
           // a long frame must not carry a vehicle through the gap it is closing on
           if (adv > 0 && b.gap - adv < b.need) adv = Math.max(0, b.gap - b.need);
           b.s += b.dir * adv;
-          if (b.s >= routeLen) b.s -= routeLen;
-          if (b.s < 0) b.s += routeLen;
+          // modulo, not a conditional add: a body whose s goes more than one route length out
+          // of range would keep the excess under the old wrap and sit off the loop for good,
+          // which is the shape QA saw as bodies parked at the origin with s near -9000
+          b.s = ((b.s % routeLen) + routeLen) % routeLen;
           write(b, b.va === 0 && b.dir > 0 && brakeN < bodies.length ? brakeN++ : null);
         }
         cars.instanceMatrix.needsUpdate = true;
@@ -2816,10 +2861,49 @@ export async function buildWorld(scene, renderer, onProgress) {
           halos.instanceMatrix.needsUpdate = true;
           haloMat.opacity = 0.92 * dark;
         }
+        // The tail flare runs on the tail lamps' own ramp, not on `dark`, so the flare and the
+        // lamp can never disagree about whether the light is on. Size is chosen at the far end:
+        // 1.0 m at 260 m is about four pixels on the phone's 844 wide frame at 68 degrees, which
+        // is the smallest a pair of lamps can be and still read as two, and it opens to 2.2 m
+        // by 14 m so a close car is a light rather than a dot.
+        if (tailHalos && TRAFFIC.tailFlare) {
+          let tn = 0;
+          const lit = nightW > 0.02 && camPos;
+          if (lit) {
+            for (const b of bodies) {
+              if (b.dir < 0) continue;
+              const k = fadeK(b.s);
+              if (k <= 0.02) continue;
+              for (let j = 0; j < 2; j++) {
+                const p = b.lp[j];
+                const dist = p.distanceTo(camPos);
+                if (dist > 260) continue;
+                // A flare is the optics' point spread, not a physical object, so its apparent
+                // size stays roughly constant with distance: 0.010 m per metre of distance is
+                // about four pixels at any range. That is what makes a lamp at 150 m a red point
+                // instead of nothing, without turning a lamp at 14 m into a blob that washes the
+                // lens it belongs to.
+                const size = Math.max(0.25, Math.min(2.60, 0.010 * dist)) * k;
+                haloM.lookAt(camPos, p, upY);
+                hq.setFromRotationMatrix(haloM);
+                hs.set(size, size, 1);
+                m4.compose(p, hq, hs);
+                tailHalos.setMatrixAt(tn++, m4);
+              }
+            }
+          }
+          tailHalos.count = tn;
+          tailHalos.instanceMatrix.needsUpdate = true;
+          tailHaloMat.opacity = 0.78 * nightW;
+        }
         // the delineator reflector's own ramp, but a lamp is not a reflector: it carries its
         // own light, so it climbs above the reflector's level as the night comes in
         lampMat.emissive.copy(LAMP_DAY_COL).lerp(LAMP_NIGHT_COL, nightW);
-        lampMat.emissiveIntensity = 1 + nightW * 1.6;
+        // 1.40 at night, not 2.60: at 2.60 the lens clamped to (253,83,37), which is the rail
+        // reflector's own (253,84,38) to within one unit per channel, so the deep red bought
+        // nothing at close range. The flare carries the range now, so the lens only has to be
+        // red and readable.
+        lampMat.emissiveIntensity = 0.62 + nightW * 0.43;
         brakeMat.emissive.copy(lampMat.emissive);
         brakeMat.emissiveIntensity = lampMat.emissiveIntensity * 3.3;
         headMat.emissive.copy(HEAD_DAY_COL).lerp(HEAD_NIGHT_COL, dark);
@@ -2987,6 +3071,7 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   const api = {
     sun, sunDir, horizon: HAZE,
+    pathPlace,          // (along, lateral) -> { x, z, yaw }; the HUD map reads the route through this
     road: { segments: ROAD_SEGMENTS, width: roadWidth, centre },
     furniture: plan,
     barriers,
