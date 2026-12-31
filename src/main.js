@@ -169,6 +169,9 @@ async function boot() {
   truck = new Truck();
   window.__truck = truck;                 // the harness reads this the moment it exists
   if (world && world.barriers) truck.setBarriers(world.barriers);
+  // traffic is solid: the truck is handed the live body list once, and reads each vehicle's pose
+  // back out of the instance matrices every frame, so nothing here can go stale
+  if (world && world.traffic) truck.setTraffic(world.traffic.bodies);
   if (world && world.centreQuery) truck.setCentreQuery(world.centreQuery);
   // skid marks: the world owns the geometry and the fade, the truck only says where a tyre
   // is sliding. Absent in this tree, so the call is a no-op until the world's sink lands.

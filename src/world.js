@@ -838,11 +838,17 @@ export const TRAFFIC = {
   on: true,
   cars: 16,
   trucks: 8,
+  // The other carriageway. Counted separately because a vehicle there is seen from the front,
+  // where the thing that reads is the windscreen and the headlamp, not the tail lamp.
+  onCars: 8,
+  onRigs: 4,
   lane: 2.15,        // metres to the driver's right of the centreline: the near lane, same direction
   carSpeed: [21, 29],   // m/s
   truckSpeed: [15, 20],
+  onSpeed: [19, 26],    // their own speed, which is what makes the closing speed look right
   gap: 3.0,          // clear metres a vehicle keeps to the back of the one ahead (plus both lengths)
   fadeM: 150,        // metres over which a vehicle fades in and out at the route seam
+  headlamp: true,    // the flare on an oncoming lamp; off leaves the lens lit but flat
 };
 
 const C_PALE = new THREE.Color(0xf2e2c2);
@@ -2106,8 +2112,12 @@ export async function buildWorld(scene, renderer, onProgress) {
         const a = pathPlace(d, r.side * off), b = pathPlace(d2, r.side * off);
         const ex = b.x - a.x, ez = b.z - a.z;
         const L = Math.hypot(ex, ez) || 1;
+        // OUTWARD normal: away from the road, on the side the rail is actually on. The rail sits
+        // at lateral side*off along the path's own (-uz, ux), so outward is side*(-uz, ux), and
+        // with (ux,uz) = (ex,ez)/L that is (-side*ez/L, side*ex/L). This was inverted for the
+        // whole life of the rail, which is what made the truck's resolver push the wrong way.
         segs.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z,
-                    nx: r.side * (ez / L), nz: r.side * (-ex / L),
+                    nx: -r.side * (ez / L), nz: r.side * (ex / L),
                     mx: (a.x + b.x) / 2, mz: (a.z + b.z) / 2, side: r.side, yaw: Math.atan2(ex, ez) });
       }
     }
@@ -2126,8 +2136,10 @@ export async function buildWorld(scene, renderer, onProgress) {
       rails.setMatrixAt(i, m4);
       m4.compose(v3.set(g.mx, yj, g.mz), q4, s3.set(1, 1, 1));
       gposts.setMatrixAt(i, m4);
-      // the plate sits on the road side of the post, facing the traffic
-      const ix = g.nx, iz = g.nz;   // this normal already points at the road
+      // the plate sits on the road side of the post, facing the traffic. `nx,nz` is the
+      // OUTWARD normal, so the plate takes the opposite of it - this is the consumer that was
+      // relying on the old inverted sign, and it is fixed in the same patch as the sign.
+      const ix = -g.nx, iz = -g.nz;
       q4.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(ix, iz));
       // on the face of the beam, not the post: a plate behind the W-beam is a plate the
       // driver never sees, which is what the first attempt did
@@ -2166,7 +2178,7 @@ export async function buildWorld(scene, renderer, onProgress) {
         const bx = b.x + side * b.uz * off, bz = b.z - side * b.ux * off;
         const ex = bx - ax, ez = bz - az;
         const L = Math.hypot(ex, ez) || 1;
-        segs.push({ ax, az, bx, bz, nx: side * (ez / L), nz: side * (-ex / L),
+        segs.push({ ax, az, bx, bz, nx: -side * (ez / L), nz: side * (ex / L),
                     mx: (ax + bx) / 2, mz: (az + bz) / 2, side });
       }
     }
@@ -2189,8 +2201,8 @@ export async function buildWorld(scene, renderer, onProgress) {
       rails.setMatrixAt(i, m4t);
       m4t.compose(vp, q, sc1);
       gposts.setMatrixAt(i, m4t);
-      q.setFromAxisAngle(up, Math.atan2(g.nx, g.nz));
-      vp.set(g.mx + g.nx * 0.07, 0.70, g.mz + g.nz * 0.07);
+      q.setFromAxisAngle(up, Math.atan2(-g.nx, -g.nz));   // inward: the plate faces the traffic
+      vp.set(g.mx - g.nx * 0.07, 0.70, g.mz - g.nz * 0.07);
       m4t.compose(vp, q, sc1);
       trefl.setMatrixAt(i, m4t);
     }
@@ -2500,7 +2512,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     // A tapered cabin: eight corners, a narrower and shorter top than bottom, so the windscreen
     // rakes back and the rear window rakes forward in two flat cuts instead of a slab with a
     // window painted on it. Flat normals per face, vertex colour per piece, ten triangles.
-    const mkWedge = (wB, lB, wT, lT, h, y, zB, zT, shade) => {
+    const mkWedge = (wB, lB, wT, lT, h, y, zB, zT, shade, frontShade) => {
       const g = new THREE.BufferGeometry();
       const hb = wB / 2, ht = wT / 2, y0 = y, y1 = y + h;
       const b0 = zB / 2, b1 = zB / 2 - lB, t0 = zT / 2, t1 = zT / 2 - lT;
@@ -2516,7 +2528,11 @@ export async function buildWorld(scene, renderer, onProgress) {
         [4, 5, 6], [4, 6, 7],     // roof
       ];
       const pos = [], nor = [], col = [], uv = [];
-      for (const f of faces) {
+      for (let fi = 0; fi < faces.length; fi++) {
+        const f = faces[fi];
+        // the front face is the glazing: darker than the paint, so a car coming at you shows a
+        // dark raked screen between its headlamps instead of a flat slab of body colour
+        const sh = (fi < 2 && frontShade != null) ? frontShade : shade;
         const a = V[f[0]], b = V[f[1]], c = V[f[2]];
         const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
         const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -2525,7 +2541,7 @@ export async function buildWorld(scene, renderer, onProgress) {
         for (const vi of f) {
           pos.push(V[vi][0], V[vi][1], V[vi][2]);
           nor.push(nx, ny, nz);
-          col.push(shade, shade, shade);
+          col.push(sh, sh, sh);
           uv.push(0, 0);
         }
       }
@@ -2541,23 +2557,26 @@ export async function buildWorld(scene, renderer, onProgress) {
       mkBox(0.26, 0.62, 0.62, 0.32, -1.32, 0.10, -0.86), mkBox(0.26, 0.62, 0.62, 0.32, -1.32, 0.10, 0.86),
       mkBox(1.60, 0.30, 3.90, 0.52, 0, 0.15),
       mkBox(1.80, 0.62, 4.40, 0.82, 0, 1.00),
-      mkWedge(1.68, 2.90, 1.38, 1.55, 0.52, 1.13, 1.35, 0.75, 0.20),   // cabin: raked front and back
+      mkWedge(1.68, 2.90, 1.38, 1.55, 0.52, 1.13, 1.35, 0.75, 0.20, 0.09),   // cabin: raked front and back, dark screen
       mkBox(1.40, 0.10, 1.60, 1.66, -0.35, 0.90),                     // roof, narrower than the body
     ]);
-    // a rig: six wheels, chassis, cab, screen, trailer. 120 triangles.
+    // a rig: six wheels, chassis, cab, screen, trailer. 116 triangles. The cab is a European
+    // cabover: the front face rakes back 0.42 m over its height, the roof is 0.17 m narrower
+    // than the body, and the windscreen lies on that rake instead of standing proud of it.
     const truckGeo = mergeGeos([
       mkBox(0.30, 0.70, 0.70, 0.35, 0.55, 0.10, -1.02), mkBox(0.30, 0.70, 0.70, 0.35, 0.55, 0.10, 1.02),
       mkBox(0.30, 0.70, 0.70, 0.35, -9.0, 0.10, -1.02), mkBox(0.30, 0.70, 0.70, 0.35, -9.0, 0.10, 1.02),
       mkBox(0.30, 0.70, 0.70, 0.35, -10.5, 0.10, -1.02), mkBox(0.30, 0.70, 0.70, 0.35, -10.5, 0.10, 1.02),
       mkBox(2.20, 0.40, 11.6, 0.56, -4.2, 0.14),
-      mkBox(2.45, 2.30, 2.35, 1.66, 0.0, 1.00),
-      mkBox(2.30, 0.72, 0.12, 2.38, 1.16, 0.17),
+      mkWedge(2.45, 2.35, 2.28, 1.93, 2.30, 0.51, 2.35, 1.51, 1.00),         // cabover cab, body colour throughout
+      mkWedge(2.30, 0.12, 2.26, 0.12, 0.72, 2.02, 1.838, 1.576, 0.16),       // windscreen on the rake
       mkBox(2.50, 2.72, 9.90, 1.99, -7.4, 0.94),
     ]);
     const carMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.15 });
     const truckMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0.04 });
-    const cars = new THREE.InstancedMesh(carGeo, carMat, TRAFFIC.cars);
-    const rigs = new THREE.InstancedMesh(truckGeo, truckMat, TRAFFIC.trucks);
+    const nCars = TRAFFIC.cars + TRAFFIC.onCars, nRigs = TRAFFIC.trucks + TRAFFIC.onRigs;
+    const cars = new THREE.InstancedMesh(carGeo, carMat, nCars);
+    const rigs = new THREE.InstancedMesh(truckGeo, truckMat, nRigs);
     cars.castShadow = rigs.castShadow = true;
     cars.frustumCulled = rigs.frustumCulled = false;
     // the lamps: one lens box, sized per vehicle by the instance matrix
@@ -2569,19 +2588,61 @@ export async function buildWorld(scene, renderer, onProgress) {
     const lampMat = new THREE.MeshStandardMaterial({ color: LAMP_LENS, roughness: 0.45, emissive: LAMP_DAY });
     const brakeMat = lampMat.clone();
     brakeMat.emissiveIntensity = 3.3;
-    const nLamps = (TRAFFIC.cars + TRAFFIC.trucks) * 2;
+    // A headlamp is the other half of the same idea: a white lens that carries its own light,
+    // on the far carriageway where the vehicle is seen from the front and the screen and the
+    // lamp are all there is to see. It gets its own material because emissive is per material,
+    // and its own mesh because a warm white lens cannot share a box with a deep red one.
+    const HEAD_LENS = 0xd9d3c2, HEAD_DAY = 0x241f16, HEAD_NIGHT = 0xfff0cc;
+    const HEAD_DAY_COL = new THREE.Color(HEAD_DAY), HEAD_NIGHT_COL = new THREE.Color(HEAD_NIGHT);
+    const headMat = new THREE.MeshStandardMaterial({ color: HEAD_LENS, roughness: 0.30, emissive: HEAD_DAY });
+    const nLamps = (nCars + nRigs) * 2;
     const lamps = new THREE.InstancedMesh(lampGeo, lampMat, nLamps);
     const brakes = new THREE.InstancedMesh(lampGeo, brakeMat, nLamps);
-    lamps.frustumCulled = brakes.frustumCulled = false;
-    brakes.count = 0;
+    const heads = new THREE.InstancedMesh(lampGeo, headMat, nLamps);
+    lamps.frustumCulled = brakes.frustumCulled = heads.frustumCulled = false;
+    brakes.count = 0; heads.count = 0;
+    // The flare. A headlamp that does not flare is a headlamp nobody believes, and a square box
+    // scaled up is a square: one soft disc is drawn once into a canvas and reused as a billboard
+    // on every lamp, additive so it adds light rather than painting over the scene.
+    let halos = null, haloMat = null;
+    if (TRAFFIC.headlamp) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+      const cx2 = cv.getContext('2d');
+      const grd = cx2.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grd.addColorStop(0.00, 'rgba(255,250,238,1)');
+      grd.addColorStop(0.14, 'rgba(255,242,212,0.92)');
+      grd.addColorStop(0.34, 'rgba(255,226,172,0.46)');
+      grd.addColorStop(0.62, 'rgba(255,206,134,0.13)');
+      grd.addColorStop(1.00, 'rgba(255,196,110,0)');
+      cx2.fillStyle = grd; cx2.fillRect(0, 0, 64, 64);
+      const tex = new THREE.CanvasTexture(cv);
+      haloMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+      halos = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), haloMat, nLamps);
+      halos.frustumCulled = false;
+      halos.count = 0;
+    }
     const bodies = [];
     const routeLen = centre[centre.length - 1].dist;
-    const total = TRAFFIC.cars + TRAFFIC.trucks;
     let slot = 0;
-    const mk = (mesh, i, kind, vRange) => {
+    // No fleet runs pink cars. The body colour comes from the colours a road actually carries,
+    // drawn by hash, instead of a sweep of the whole hue circle: the old sweep put a magenta at
+    // h=0.897 s=0.453 l=0.428 - rgb 158,60,121 - which under a warm sun is the dusty pink you saw
+    // at 12 m. Saturation is capped at 0.55 and no hue lands in the magenta band.
+    const FLEET = [
+      [0.00, 0.00, 0.80],   // white
+      [0.00, 0.00, 0.62],   // silver
+      [0.00, 0.00, 0.34],   // grey
+      [0.00, 0.00, 0.12],   // near black
+      [0.58, 0.42, 0.28],   // dark blue
+      [0.99, 0.55, 0.26],   // dark red
+      [0.09, 0.24, 0.54],   // sand
+      [0.30, 0.22, 0.28],   // dark green
+    ];
+    const mk = (mesh, i, kind, vRange, dir, k, n) => {
       const c = new THREE.Color();
       if (kind === 'car') {
-        c.setHSL(hash(i * 7.7 + 0.3), 0.08 + hash(i * 9.1) * 0.42, 0.18 + hash(i * 11.7) * 0.34);
+        const f = FLEET[Math.min(FLEET.length - 1, Math.floor(hash(i * 7.7 + 0.3) * FLEET.length))];
+        c.setHSL(f[0] + (hash(i * 9.1) - 0.5) * 0.02, f[1], f[2] + (hash(i * 11.7) - 0.5) * 0.07);
       } else {
         c.setHSL(0.05 + hash(i * 3.1) * 0.10, 0.04 + hash(i * 5.3) * 0.18, 0.62 + hash(i * 13.1) * 0.24);
       }
@@ -2589,6 +2650,9 @@ export async function buildWorld(scene, renderer, onProgress) {
       const rig = kind === 'truck';
       bodies.push({
         mesh, i, kind,
+        // +1 is the near lane, driving away from us; -1 is the far lane, coming at us. The two
+        // are the same vehicle seen from opposite ends, so the front gets its own lamp geometry.
+        dir,
         // one lamp slot per vehicle across both classes: the lamp mesh is shared, so a per-class
         // index would have a rig's lamps land on top of a car's
         lampSlot: bodies.length,
@@ -2601,24 +2665,35 @@ export async function buildWorld(scene, renderer, onProgress) {
         lampZ: rig ? -12.42 : -2.26,   // just proud of the rear face, never inside it
         lampW: rig ? 0.40 : 0.34,
         lampH: rig ? 0.19 : 0.16,
-        s: (slot + 0.5) / total * routeLen + (hash(i * 17.9) - 0.5) * 34,
+        headX: rig ? 0.90 : 0.66,
+        headY: rig ? 0.84 : 0.72,
+        headZ: rig ? 1.26 : 2.26,      // just proud of the front face
+        headW: rig ? 0.34 : 0.32,
+        headH: rig ? 0.16 : 0.14,
+        s: (k + 0.5) / n * routeLen + (hash(i * 17.9) - 0.5) * 34,
         v: vRange[0] + hash(i * 19.3) * (vRange[1] - vRange[0]),
         va: 0, gap: Infinity, need: 0,
-        lat: TRAFFIC.lane * (1 + (hash(i * 23.1) - 0.5) * 0.14),
+        lat: dir * TRAFFIC.lane * (1 + (hash(i * 23.1) - 0.5) * 0.14),
+        hp: [new THREE.Vector3(), new THREE.Vector3()],
       });
       slot++;
     };
-    for (let i = 0; i < TRAFFIC.cars; i++) mk(cars, i, 'car', TRAFFIC.carSpeed);
-    for (let i = 0; i < TRAFFIC.trucks; i++) mk(rigs, i, 'truck', TRAFFIC.truckSpeed);
+    for (let i = 0; i < TRAFFIC.cars; i++) mk(cars, i, 'car', TRAFFIC.carSpeed, 1, i, TRAFFIC.cars);
+    for (let i = 0; i < TRAFFIC.trucks; i++) mk(rigs, i, 'truck', TRAFFIC.truckSpeed, 1, i, TRAFFIC.trucks);
+    for (let i = 0; i < TRAFFIC.onCars; i++) mk(cars, TRAFFIC.cars + i, 'car', TRAFFIC.onSpeed, -1, i, TRAFFIC.onCars);
+    for (let i = 0; i < TRAFFIC.onRigs; i++) mk(rigs, TRAFFIC.trucks + i, 'truck', TRAFFIC.onSpeed, -1, i, TRAFFIC.onRigs);
     cars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     rigs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     lamps.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     brakes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    heads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     cars.instanceColor.needsUpdate = true;
     rigs.instanceColor.needsUpdate = true;
-    group.add(cars, rigs, lamps, brakes);
+    group.add(cars, rigs, lamps, brakes, heads);
+    if (halos) { halos.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(halos); }
     const mv = new THREE.Vector3(), mq = new THREE.Quaternion(), ms = new THREE.Vector3(1, 1, 1);
     const lp = new THREE.Vector3(), lq = new THREE.Quaternion(), ls = new THREE.Vector3();
+    const hq = new THREE.Quaternion(), hs = new THREE.Vector3(), haloM = new THREE.Matrix4();
     const upY = new THREE.Vector3(0, 1, 0);
     let lastT = 0;
     // The seam at the end of the route is the one place a vehicle can appear or vanish, and it
@@ -2630,46 +2705,62 @@ export async function buildWorld(scene, renderer, onProgress) {
     const write = (b, brakeSlot) => {
       const P = pathPlace(b.s, b.lat);
       mv.set(P.x, terrainH(P.x, P.z) + 0.02, P.z);
-      mq.setFromAxisAngle(upY, P.yaw);
+      mq.setFromAxisAngle(upY, P.yaw + (b.dir < 0 ? Math.PI : 0));
       const k = fadeK(b.s);
       ms.set(k, k, k);
       m4.compose(mv, mq, ms);
       b.mesh.setMatrixAt(b.i, m4);
-      for (let k = 0; k < 2; k++) {
-        const sx = k ? 1 : -1;
-        lp.set(sx * b.lampX, b.lampY, b.lampZ).applyQuaternion(mq).add(mv);
+      const lit = b.dir > 0, coming = b.dir < 0;
+      for (let j = 0; j < 2; j++) {
+        const sx = j ? 1 : -1;
         lq.copy(mq);
-        ls.set(b.lampW * k, b.lampH * k, 0.07);
+        // rear lamps on a vehicle going away from us. The width scale was the loop index and
+        // not the fade, which left one lamp of the pair at zero size and let both of them stand
+        // at full size while the vehicle itself shrank at the seam. Both are fixed here.
+        lp.set(sx * b.lampX, b.lampY, b.lampZ).applyQuaternion(mq).add(mv);
+        ls.set(lit ? b.lampW * k : 0, lit ? b.lampH * k : 0, lit ? 0.07 : 0);
         m4.compose(lp, lq, ls);
-        lamps.setMatrixAt(b.lampSlot * 2 + k, m4);
+        lamps.setMatrixAt(b.lampSlot * 2 + j, m4);
         if (brakeSlot != null) {
           lp.set(sx * b.lampX, b.lampY, b.lampZ - 0.04).applyQuaternion(mq).add(mv);
           ls.set(b.lampW * 1.06 * k, b.lampH * 1.06 * k, 0.07);
           m4.compose(lp, lq, ls);
-          brakes.setMatrixAt(brakeSlot * 2 + k, m4);
+          brakes.setMatrixAt(brakeSlot * 2 + j, m4);
         }
+        // headlamps on a vehicle coming at us, kept in world space so the flare can find them
+        lp.set(sx * b.headX, b.headY, b.headZ).applyQuaternion(mq).add(mv);
+        ls.set(coming ? b.headW * k : 0, coming ? b.headH * k : 0, coming ? 0.07 : 0);
+        m4.compose(lp, lq, ls);
+        heads.setMatrixAt(b.lampSlot * 2 + j, m4);
+        if (coming) b.hp[j].copy(lp);
       }
     };
     traffic = {
       count: bodies.length,
-      calls: 3,
-      meshes: [cars, rigs, lamps],
+      // cars, rigs, rear lenses, brake lenses, head lenses, flare
+      calls: TRAFFIC.headlamp ? 6 : 5,
+      meshes: [cars, rigs, lamps, brakes, heads, halos].filter(Boolean),
       // advance every vehicle by the frame's own delta, then write its matrix and its lamps.
       // `playerDist` is the truck's own distance along the route: a vehicle behind it holds
       // back instead of driving through it, and shows its brake lamps while it is held.
-      step(nowSec, playerDist, playerOnRoad) {
+      step(nowSec, playerDist, playerOnRoad, camPos) {
         const dt = lastT ? Math.min(0.25, nowSec - lastT) : 0;
         lastT = nowSec;
+        // Distance along each vehicle's own direction of travel, so one queue rule serves both
+        // carriageways: in the far lane the vehicle ahead is the one further back along s, and
+        // the player is never in the way because the player is not on that carriageway.
+        const along = (x) => (x.dir > 0 ? x.s : routeLen - x.s);
         for (const b of bodies) {
+          const ub = along(b);
           let gap = Infinity, need = 0, vAhead = Infinity;
           for (const o of bodies) {
-            if (o === b) continue;
-            let d = o.s - b.s;
+            if (o === b || o.dir !== b.dir) continue;
+            let d = along(o) - ub;
             if (d < 0) d += routeLen;
             const n = o.back + b.front + TRAFFIC.gap;
             if (d - n < gap - need) { gap = d; need = n; vAhead = o.v; }
           }
-          if (playerOnRoad && isFinite(playerDist)) {
+          if (b.dir > 0 && playerOnRoad && isFinite(playerDist)) {
             let d = playerDist - b.s;
             if (d < 0) d += routeLen;
             const n = 12.0 + b.front + TRAFFIC.gap;    // the player's rig is about as long as ours
@@ -2683,30 +2774,70 @@ export async function buildWorld(scene, renderer, onProgress) {
           let adv = b.va * dt;
           // a long frame must not carry a vehicle through the gap it is closing on
           if (adv > 0 && b.gap - adv < b.need) adv = Math.max(0, b.gap - b.need);
-          b.s += adv;
+          b.s += b.dir * adv;
           if (b.s >= routeLen) b.s -= routeLen;
-          write(b, b.va === 0 && brakeN < bodies.length ? brakeN++ : null);
+          if (b.s < 0) b.s += routeLen;
+          write(b, b.va === 0 && b.dir > 0 && brakeN < bodies.length ? brakeN++ : null);
         }
         cars.instanceMatrix.needsUpdate = true;
         rigs.instanceMatrix.needsUpdate = true;
         lamps.instanceMatrix.needsUpdate = true;
         brakes.instanceMatrix.needsUpdate = true;
+        heads.instanceMatrix.needsUpdate = true;
         brakes.count = brakeN * 2;
+        heads.count = nLamps;      // every slot, because a scale of zero is how a slot is unused
+        // The flare. A lamp does not need a texture to read at 2 px, but a lamp coming at you
+        // does: it opens up as the night comes in and grows as it closes, so a car a kilometre
+        // off is a point and a car 30 m off is a light you have to look away from.
+        const dark = 1 - clamp((daylightNow - 0.20) / 0.50, 0, 1);   // 0 noon, 0.53 dusk, 1 night
+        if (halos) {
+          let hn = 0;
+          const lit = dark > 0.02 && camPos;
+          if (lit) {
+            for (const b of bodies) {
+              if (b.dir > 0) continue;
+              const k = fadeK(b.s);
+              if (k <= 0.02) continue;
+              for (let j = 0; j < 2; j++) {
+                const p = b.hp[j];
+                const dist = p.distanceTo(camPos);
+                if (dist > 320) continue;
+                const near = 1 - Math.min(1, dist / 320);
+                const size = (0.85 + 2.35 * near * near) * k;
+                haloM.lookAt(camPos, p, upY);   // the plane's +z must face the camera
+                hq.setFromRotationMatrix(haloM);
+                hs.set(size, size, 1);
+                m4.compose(p, hq, hs);
+                halos.setMatrixAt(hn++, m4);
+              }
+            }
+          }
+          halos.count = hn;
+          halos.instanceMatrix.needsUpdate = true;
+          haloMat.opacity = 0.92 * dark;
+        }
         // the delineator reflector's own ramp, but a lamp is not a reflector: it carries its
         // own light, so it climbs above the reflector's level as the night comes in
         lampMat.emissive.copy(LAMP_DAY_COL).lerp(LAMP_NIGHT_COL, nightW);
         lampMat.emissiveIntensity = 1 + nightW * 1.6;
         brakeMat.emissive.copy(lampMat.emissive);
         brakeMat.emissiveIntensity = lampMat.emissiveIntensity * 3.3;
+        headMat.emissive.copy(HEAD_DAY_COL).lerp(HEAD_NIGHT_COL, dark);
+        headMat.emissiveIntensity = 0.5 + dark * 2.9;
       },
       bodies,
     };
     for (const b of bodies) { b.va = b.v; write(b, null); }   // first frame, so a frozen harness sees them
     lamps.instanceMatrix.needsUpdate = true;
+    heads.instanceMatrix.needsUpdate = true;
+    heads.count = nLamps;
     lampMat.emissive.copy(LAMP_DAY_COL).lerp(LAMP_NIGHT_COL, nightW);
     lampMat.emissiveIntensity = 1 + nightW * 1.6;
     brakeMat.emissive.copy(lampMat.emissive);
     brakeMat.emissiveIntensity = lampMat.emissiveIntensity * 3.3;
+    const dark0 = 1 - clamp((daylightNow - 0.20) / 0.50, 0, 1);
+    headMat.emissive.copy(HEAD_DAY_COL).lerp(HEAD_NIGHT_COL, dark0);
+    headMat.emissiveIntensity = 0.5 + dark0 * 2.9;
   }
 
   // ---- wheel marks ---------------------------------------------------------
@@ -2856,7 +2987,6 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   const api = {
     sun, sunDir, horizon: HAZE,
-    pathPlace,          // (along, lateral) -> { x, z, yaw }; the HUD map reads the route through this
     road: { segments: ROAD_SEGMENTS, width: roadWidth, centre },
     furniture: plan,
     barriers,
@@ -2881,7 +3011,8 @@ export async function buildWorld(scene, renderer, onProgress) {
       if (camPos) skyDome.position.copy(camPos);
       updateHeadlights(truckPos);
       if (traffic) traffic.step((typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000,
-        q && isFinite(q.dist) ? q.dist : null, !!(q && typeof q.d === 'number' && q.d < 3.6));
+        q && isFinite(q.dist) ? q.dist : null, !!(q && typeof q.d === 'number' && q.d < 3.6),
+        camPos || null);
     },
     timeOfDay,
     // 0 is night, 1 is midday, and dusk falls where the picture says it does. Not the
@@ -2897,6 +3028,6 @@ export async function buildWorld(scene, renderer, onProgress) {
       ground.geometry.dispose();
     },
   };
-  if (typeof window !== 'undefined') { window.__world = api; window.__traffic = traffic ? { on: true, count: traffic.count, calls: 2 } : { on: false }; }
+  if (typeof window !== 'undefined') { window.__world = api; window.__traffic = traffic ? { on: true, count: traffic.count, calls: traffic.calls } : { on: false }; }
   return api;
 }
