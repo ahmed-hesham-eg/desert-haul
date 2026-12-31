@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v83';   // v83: cockpit r10 - OD 0.377 actually applied (box 0.410-const CACHE = 'desert-haul-v82';   // v82: cockpit r8+r9 - kit z origin +1.78 m (dash, vents, A-pillars come forward), full Vector3 wheel un-ovaled, OD 0.377, clearAround radius in model units, mirror z logged; eye pitched up 2.4 deggt;0.427, ratio 1.047), dead Object_6 re-hide removed; pitch -0.40 and the clearAround deferral re-applied over the lane file
+const CACHE = 'desert-haul-v84';   // v84: cockpit r11 - the roof cut's 0.165 is now METRES (0.165 * UNIT = 2.13 model units), so the cut can reach the roof for the first time
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
