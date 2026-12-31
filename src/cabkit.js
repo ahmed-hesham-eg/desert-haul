@@ -654,8 +654,13 @@ function dressCabInner(holder, wheelRig, setStage) {
   // gradient band on the underside is the spec; built here as a lit ramp strip on the front edge
   // and three underside bands, because the merged colour box cannot be chamfered in place.
   {
-    const rampMat = new THREE.MeshStandardMaterial({ color: 0x2a241c, roughness: 0.72, metalness: 0.06 });
-    const ramp = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.014, 0.014), rampMat);
+    // A 13 mm chamfer at 1.72 m subtends about 11 px, and an 11 px lit face is a STRIP at any
+    // brightness: the world lane measured it as a flat 14-row shelf at 74.0 luma, three times the
+    // 25-35 target, and it was the brightest thing between the header and the sky. Narrowed to
+    // 4 mm so it subtends 3-4 px and reads as a soft edge rather than a face, and dropped to a
+    // near-black rough material so its brightest row stays under 35.
+    const rampMat = new THREE.MeshStandardMaterial({ color: 0x14110b, roughness: 0.95, metalness: 0.0 });
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.004, 0.004), rampMat);
     ramp.name = 'headerChamfer';
     ramp.position.set(0, P.roofY - 0.085 - 0.007, 1.12 + 0.12 - 0.007);
     g.add(ramp);
@@ -688,9 +693,17 @@ function dressCabInner(holder, wheelRig, setStage) {
       new THREE.MeshBasicMaterial({ color: 0x1a1d22 }),
     );
     im.name = 'interiorMirrorGlass';
-    // 2 mm proud of the housing on the driver's side: the cab faces -z here, so proud is +z
-    im.position.set(0, 0, 0.005);
+    // 2 mm proud of the housing ON THE DRIVER'S SIDE, which is -z: the plane was placed at +0.005
+    // with its face turned to -z, so the housing's front face sat in front of the glass and the
+    // glass was never drawn - which is why a render target with real content in it (mean 37.3,
+    // max 255, top rows at 75) still measured a flat 32.6 with sd 0.8 on the glass rect.
+    im.position.set(0, 0, -0.005);
     im.rotation.y = Math.PI;
+    // A RENDER-TARGET TEXTURE IS UPSIDE DOWN ON A PLANE. Measured with the glass drawing: rows
+    // 123-143 read 42-50 (road) above rows 147-171 reading 121-136 (sky), i.e. the reflection was
+    // vertically inverted. Turning the plane half a turn about its own normal fixes the vertical
+    // and gives the horizontal flip a real mirror has, which the backward camera alone does not.
+    im.rotation.z = Math.PI;
     unit.add(im);
     unit.position.set(0, P.roofY - 0.225, 1.00);
     g.add(unit);
