@@ -30,13 +30,17 @@ export const JOB_DEFAULTS = { routeLengthM: 2003 };
 // take one from, so the numbers are authored design data and are labelled as
 // credits wherever they are shown.
 //
-// THE PAY SCALE IS SET AGAINST THE FUEL BILL, not against a real currency.
-// Fuel is measured from the truck (about 2.1 L over this route) and priced at
-// 3.6 credits a litre in RUN_DEFAULTS, so a run's diesel is 7.56 credits: 12.6
-// percent of the cheapest job's pay and 7.9 percent of the dearest, before the
-// cement job's toll adds 12 more. That share is the whole design: at the first
-// pass (pay 480-820, fuel 1.45/L) diesel was half a percent of the payout and
-// the economy was a row in a table rather than a system.
+// THE PAY SCALE IS SET AGAINST THE MEASURED FUEL BILL, not against a real
+// currency and not against an estimate. The first played run on the live build
+// burnt 6.49 L over this route - full throttle, top 68 km/h, 3:57 - and at 3.6
+// credits a litre that is 23.38 credits, 11.7 percent of the cheapest job's
+// pay. A gentle run burns about a third of that, so diesel lands between 4 and
+// 12 percent of the pay depending on the right foot: a cost the player feels,
+// and one that rewards driving smoothly twice over.
+//
+// The earlier scale (pay 480-820 at 1.45 a litre) put diesel at half a percent
+// of the payout, and the pass before this one (pay 60-96) was tuned on a 2.1 L
+// assumption the build then contradicted by a factor of three.
 //
 // targetKmh is the average speed the deadline assumes over the whole route.
 // 36 km/h is a relaxed run; 52 km/h means holding most of the road near the
@@ -47,7 +51,7 @@ export const JOBS = [
     title: 'Bagged gravel',
     cargo: 'bagged gravel',
     weightT: 22,
-    pay: 60,
+    pay: 200,
     targetKmh: 36,
     toll: 0,
     // how much of an impact the cargo passes on. Gravel in bags barely cares.
@@ -59,7 +63,7 @@ export const JOBS = [
     title: 'Water tanks',
     cargo: 'water tanks',
     weightT: 16,
-    pay: 78,
+    pay: 260,
     targetKmh: 44,
     toll: 0,
     fragility: 1.0,
@@ -70,9 +74,9 @@ export const JOBS = [
     title: 'Cement pallets',
     cargo: 'cement pallets',
     weightT: 26,
-    pay: 96,
+    pay: 320,
     targetKmh: 52,
-    toll: 12,
+    toll: 48,
     // pallets are the fragile one: the same jolt costs this cargo more.
     fragility: 1.2,
     note: 'Heaviest, tightest, and the only route with a toll. Pays the most and punishes a bad line.',

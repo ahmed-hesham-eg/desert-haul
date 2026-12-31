@@ -27,6 +27,18 @@
    grading, not physics, and they sit in RUN_DEFAULTS where they can be tuned
    in one line.
 
+   ONE PHYSICAL CONTACT IS ONE EVENT, AND THE PHYSICS RE-ARMS IT.
+   This is the defect the first played run exposed: 14 impacts on a 2 km route.
+   collideBarriers() pushes the rig back to exactly the rail and sets
+   barrierContact false the moment push is zero; collideTraffic() does the same
+   and clears its own `_tveh` repeat guard in the same branch, so its "one
+   impact per contact" also re-arms. A single scrape therefore reads
+   contact/no/contact/no at frame rate, and closing an episode on the first
+   false frame counted one second of rail as about fifteen impacts.
+   An episode now ends only after contactHoldSec of silence, and it is scored
+   once, on the worst penetration (rail) or the largest speed loss (traffic)
+   it contained.
+
    WHAT IS A NAMED INPUT WITH A STATED DEFAULT, because the build has no such
    figure and inventing one would be the garage bug again:
      - fuelPricePerL: the build burns real litres (truck.litresUsed, a 400 L
@@ -56,6 +68,17 @@ export const RUN_DEFAULTS = {
   trafficMinDv: 0.05,        // below this a contact is a nudge, not a scored event
   minScoredDamage: 1,        // a rounded damage below 1 point is not worth a log line
 
+  // HOW LONG SILENCE ENDS A CONTACT. Both resolvers in truck.js push the rig back to exactly
+  // the barrier or the vehicle and report contact false on the next frame, so a scrape that
+  // lasts a second reads contact/no/contact/no at frame rate. This window is what makes one
+  // physical contact one event: see the header note.
+  contactHoldSec: 0.2,
+
+  // DIMINISHING DAMAGE. The first impact costs full; each one after it costs 15 percent less.
+  // Flat damage per impact made a 22 t load all-or-nothing: fourteen contacts at 7 points each
+  // is 98 and the cargo is at zero, which tells a player nothing except "you failed".
+  impactDecay: 0.85,
+
   // --- score weights, out of 1,000 ---
   scoreCondition: 500,
   scoreTime: 300,
@@ -64,8 +87,10 @@ export const RUN_DEFAULTS = {
   // --- payout tiers ---
   // lateness as a fraction of the deadline -> share of the pay
   timeTiers: [[0, 1.0], [0.10, 0.85], [0.25, 0.6]],
-  // condition -> share of the pay. Below the last tier the cargo is refused.
-  conditionTiers: [[80, 1.0], [50, 0.85], [25, 0.5]],
+  // condition -> share of the pay. Below the last tier the cargo is refused. The top tier is
+  // 90, not 80: at 80 a run with three scrapes was paid in full while the HUD read 82 percent,
+  // and a number on the dashboard that does not match the money is a lie the player catches.
+  conditionTiers: [[90, 1.0], [70, 0.85], [45, 0.55], [20, 0.3]],
 };
 
 export function formatClock(sec) {
@@ -121,6 +146,7 @@ export class Run {
     this.condition = 100;          // cargo condition, percent
     this.faults = [];              // H3: every scored event, timestamped, with a cause
     this.impacts = { barrier: 0, traffic: 0 };
+    this.impactsScored = 0;        // how many events have already cost damage: drives the decay
     this.damageTotal = 0;
 
     this._barrier = null;          // open barrier contact episode
@@ -149,13 +175,43 @@ export class Run {
   }
 
   _damage(points, cause, detail) {
-    const pts = Math.max(0, Math.round(points));
+    // the first impact costs what it costs, the tenth costs about a fifth of that
+    const scaled = points * Math.pow(this.o.impactDecay, this.impactsScored);
+    const pts = Math.max(0, Math.round(scaled));
     if (pts < this.o.minScoredDamage) return 0;
+    this.impactsScored++;
     const before = this.condition;
     this.condition = Math.max(0, this.condition - pts);
     this.damageTotal += before - this.condition;
     this._log('impact', cause, detail, before - this.condition);
     return before - this.condition;
+  }
+
+  // Score a closed barrier episode: the worst penetration it contained, at the speed the rig
+  // entered it. One event, whatever the resolver did frame by frame.
+  _closeBarrier() {
+    const ep = this._barrier;
+    this._barrier = null;
+    if (!ep || !(ep.maxPen > 0)) return 0;
+    const speedFrac = clamp(ep.vEntry / this.o.barrierRefSpeedKmh,
+      this.o.barrierSpeedFloor, this.o.barrierSpeedCeil);
+    const dmg = this.o.barrierDamagePerM * ep.maxPen * speedFrac * this.fragility;
+    if (dmg < this.o.minScoredDamage) return 0;
+    this.impacts.barrier++;
+    return this._damage(dmg, 'Hit the rail at ' + Math.round(ep.vEntry) + ' km/h',
+      Math.round(ep.maxPen * 100) + ' cm past the rail, ' +
+      (ep.lastT - ep.t0).toFixed(2) + ' s in contact');
+  }
+
+  // Score a closed traffic episode: the largest speed loss it contained.
+  _closeTraffic() {
+    const ep = this._traffic;
+    this._traffic = null;
+    if (!ep || !(ep.maxDv >= this.o.trafficMinDv)) return 0;
+    this.impacts.traffic++;
+    return this._damage(this.o.trafficDamagePerDv * ep.maxDv * this.fragility,
+      'Hit traffic at ' + Math.round(ep.vAt) + ' km/h',
+      'lost ' + ep.maxDv.toFixed(2) + ' m/s, ' + Math.round(ep.maxPen * 100) + ' cm overlap');
   }
 
   /* ---- lifecycle ------------------------------------------------------- */
@@ -213,48 +269,28 @@ export class Run {
       this._litreLast = lit;
     }
 
-    // --- barrier contact: one episode, not one event per frame ---
+    // --- barrier contact: one episode, and it has to survive the resolver's re-arm ---
     const bc = !!s.barrierContact;
-    if (bc && !this._barrier) {
-      this._barrier = { t0: this.t, vEntry: kmh, maxPen: 0, n: 0 };
-    }
-    if (bc && this._barrier) {
-      this._barrier.n++;
+    if (bc) {
+      if (!this._barrier) this._barrier = { t0: this.t, lastT: this.t, vEntry: kmh, maxPen: 0 };
+      this._barrier.lastT = this.t;
       const pen = num(s.barrierPenetration, 0);
       if (pen > this._barrier.maxPen) this._barrier.maxPen = pen;
-    } else if (!bc && this._barrier) {
-      const ep = this._barrier;
-      this._barrier = null;
-      const speedFrac = clamp(ep.vEntry / this.o.barrierRefSpeedKmh,
-        this.o.barrierSpeedFloor, this.o.barrierSpeedCeil);
-      const dmg = this.o.barrierDamagePerM * ep.maxPen * speedFrac * this.fragility;
-      if (dmg >= this.o.minScoredDamage) {
-        this.impacts.barrier++;
-        this._damage(dmg, 'Hit the rail at ' + Math.round(ep.vEntry) + ' km/h',
-          Math.round(ep.maxPen * 100) + ' cm past the rail, ' +
-          (this.t - ep.t0).toFixed(2) + ' s in contact');
-      }
+    } else if (this._barrier && this.t - this._barrier.lastT >= this.o.contactHoldSec) {
+      this._closeBarrier();
     }
 
     // --- traffic contact: severity is the speed the rig lost, already reported ---
     const tc = !!s.trafficContact;
-    if (tc && !this._traffic) {
-      this._traffic = { t0: this.t, maxDv: 0, maxPen: 0 };
-    }
-    if (tc && this._traffic) {
+    if (tc) {
+      if (!this._traffic) this._traffic = { t0: this.t, lastT: this.t, maxDv: 0, maxPen: 0, vAt: kmh };
+      this._traffic.lastT = this.t;
       const dv = num(s.trafficImpact, 0);
       if (dv > this._traffic.maxDv) this._traffic.maxDv = dv;
       const pen = num(s.trafficPenetration, 0);
       if (pen > this._traffic.maxPen) this._traffic.maxPen = pen;
-    } else if (!tc && this._traffic) {
-      const ep = this._traffic;
-      this._traffic = null;
-      if (ep.maxDv >= this.o.trafficMinDv) {
-        this.impacts.traffic++;
-        this._damage(this.o.trafficDamagePerDv * ep.maxDv * this.fragility,
-          'Hit traffic at ' + Math.round(this.speedKmh) + ' km/h',
-          'lost ' + ep.maxDv.toFixed(2) + ' m/s, ' + Math.round(ep.maxPen * 100) + ' cm overlap');
-      }
+    } else if (this._traffic && this.t - this._traffic.lastT >= this.o.contactHoldSec) {
+      this._closeTraffic();
     }
 
     // --- the deadline is a moment, so it gets one log line, not one per frame ---
@@ -279,6 +315,9 @@ export class Run {
       if (tail.trafficContact === undefined) tail.trafficContact = false;
       this.tick(tail);
     }
+    // a contact still open when the run ends is scored, not thrown away
+    this._closeBarrier();
+    this._closeTraffic();
     this.state = 'done';
 
     const delivered = this.distanceM >= this.routeM - 1;
