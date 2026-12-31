@@ -92,6 +92,21 @@ function gaugeTexture() {
     // inner shadow ring
     c.beginPath(); c.arc(cx, cy, r * 0.985, 0, Math.PI * 2);
     c.fillStyle = '#0c0e12'; c.fill();
+    // BEZEL DEPTH: a real instrument's ring catches the light along its top inner edge and is in
+    // shadow at the bottom, which is the single cheapest cue that separates a moulding from a
+    // flat circle. Two arcs, one lit and one shadowed, over the ring the bezel gradient already
+    // drew - no geometry, and it falls off along its length so it does not read as a stroke.
+    {
+      const top0 = Math.PI * 1.05, top1 = Math.PI * 1.95;
+      const g2 = c.createLinearGradient(cx - r, cy - r, cx + r, cy);
+      g2.addColorStop(0, 'rgba(255,255,255,0.00)');
+      g2.addColorStop(0.45, 'rgba(235,242,250,0.30)');
+      g2.addColorStop(1, 'rgba(255,255,255,0.00)');
+      c.beginPath(); c.arc(cx, cy, r * 1.012, top0, top1);
+      c.lineWidth = r * 0.030; c.strokeStyle = g2; c.stroke();
+      c.beginPath(); c.arc(cx, cy, r * 1.040, Math.PI * 0.05, Math.PI * 0.95);
+      c.lineWidth = r * 0.026; c.strokeStyle = 'rgba(0,0,0,0.55)'; c.stroke();
+    }
     // face
     const face = c.createRadialGradient(cx, cy - r * 0.35, r * 0.1, cx, cy, r);
     face.addColorStop(0, '#1c2028');
@@ -122,16 +137,22 @@ function gaugeTexture() {
       const a = a0 + (v / max) * (a1 - a0);
       const major = v % majorEvery === 0;
       const r1 = r * (major ? 0.72 : 0.78), r2 = r * 0.855;
+      // UNEVEN LIGHT: a real face is lit by a bulb behind its top edge, so the ticks near the top
+      // of the dial are the brightest and they dim around the rim. Uniform ticks are the tell
+      // that a face is a drawing; this costs one cosine per tick.
+      const lit = 0.42 + 0.58 * Math.max(0, Math.cos(a + Math.PI * 0.5));
       c.beginPath();
       c.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
       c.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
       c.lineWidth = major ? r * 0.030 : r * 0.016;
-      c.strokeStyle = major ? '#eef2f7' : 'rgba(220,228,238,0.55)';
+      c.strokeStyle = major
+        ? 'rgba(' + Math.round(150 + 105 * lit) + ',' + Math.round(158 + 105 * lit) + ',' + Math.round(166 + 104 * lit) + ',1)'
+        : 'rgba(220,228,238,' + (0.30 + 0.45 * lit).toFixed(3) + ')';
       c.lineCap = 'round';
       c.stroke();
       if (major) {
         c.save();
-        c.fillStyle = '#dbe2ea';
+        c.fillStyle = 'rgba(' + Math.round(150 + 95 * lit) + ',' + Math.round(156 + 95 * lit) + ',' + Math.round(164 + 94 * lit) + ',1)';
         c.font = `600 ${Math.round(r * 0.20)}px ui-sans-serif, system-ui, sans-serif`;
         c.textAlign = 'center'; c.textBaseline = 'middle';
         const rt = r * 0.60;
@@ -589,15 +610,19 @@ export function centreDisplay(width, height) {
 
     c.fillStyle = '#05070a'; c.fillRect(0, 0, CW, CH);
     // top band: gear and range
-    c.fillStyle = '#123a56'; c.fillRect(0, 0, CW, CH * 0.22);
-    c.fillStyle = '#cfeaff';
+    // A dark LCD, not a blue-teal card: the card look was a UI panel pasted on a dash. Recessed
+    // body, a dim top inset line, and green-grey segments - the colour an LCD actually reads.
+    c.fillStyle = '#0b1210'; c.fillRect(0, 0, CW, CH * 0.22);
+    c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(0, CH * 0.205, CW, CH * 0.015);
+    c.fillStyle = 'rgba(150,190,170,0.20)'; c.fillRect(0, 0, CW, 2);
+    c.fillStyle = '#9fc4b2';
     c.font = '700 66px ui-sans-serif, system-ui, sans-serif';
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(gearTxt, CW / 2, CH * 0.115);
     // round badge: road speed
     const bx = CW / 2, by = CH * 0.50, br = CW * 0.40;
     c.beginPath(); c.arc(bx, by, br, 0, Math.PI * 2);
-    c.fillStyle = '#0b1622'; c.fill();
+    c.fillStyle = '#0a100e'; c.fill();
     c.lineWidth = 5; c.strokeStyle = '#2c6d96'; c.stroke();
     c.fillStyle = '#ffffff';
     c.font = '700 92px ui-sans-serif, system-ui, sans-serif';
