@@ -345,7 +345,11 @@
       const tag = refused ? 'LOAD REFUSED' : notDelivered ? 'NOT DELIVERED'
         : known ? 'DELIVERED' : String(rep.status || 'RUN OVER');
       const head = el('div', 'dh-end__head');
-      head.appendChild(el('span', 'dh-end__tag', String(tag)));
+      // THE COLOUR HAS TO AGREE WITH THE NUMBER BESIDE IT. Green meant success, and a refused
+      // load - the player ruined the cargo and still paid the fuel - was reading green next to a
+      // red -17.86 LOSS. Three outcomes, three colours: delivered green, not delivered amber,
+      // refused red.
+      head.appendChild(el('span', 'dh-end__tag dh-end__tag--' + (refused ? 'bad' : notDelivered ? 'warn' : known ? 'ok' : 'ok'), String(tag)));
       const jobName = rep.title != null ? rep.title : rep.job;
       if (jobName != null) head.appendChild(el('span', 'dh-end__job', String(jobName)));
       card.appendChild(head);

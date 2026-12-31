@@ -1,0 +1,15 @@
+import puppeteer from 'puppeteer-core';
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+const p=await b.newPage(); await p.setViewport({width:1280,height:720,deviceScaleFactor:1});
+const errs=[]; p.on('console',m=>{if(m.type()==='error')errs.push(m.text().slice(0,160));});
+await p.goto('http://127.0.0.1:8123/?cb='+Date.now(),{waitUntil:'domcontentloaded'});
+await p.waitForFunction('window.__READY===true',{timeout:90000});
+const go=await p.evaluate(()=>{const e=document.getElementById('go');const r=e.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};});
+await p.mouse.click(go.x,go.y);
+await new Promise(r=>setTimeout(r,1200));
+await p.keyboard.press('c');
+await new Promise(r=>setTimeout(r,1500));
+const out=await p.evaluate(()=>({elem:window.__DASHSTACK_ELEM||null, min:window.__DASHSTACK_CLEAR, cam:document.body.className, tag:(document.querySelector('.dh-end__tag')||{}).className||null}));
+await p.screenshot({path:'/downloads/cockpit-dash-1330.png'});
+console.log(JSON.stringify({out, errs:errs.filter(e=>/DASHSTACK/.test(e)).slice(0,4), allErrs:errs.slice(0,4)},null,1));
+await b.close();
