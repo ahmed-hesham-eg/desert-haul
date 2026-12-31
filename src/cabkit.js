@@ -286,10 +286,42 @@ export function dressCab(holder, wheelRig) {
   // This is the third time a frame-of-reference assumption has cost a round: the trim origin was
   // 0.22 m out, the world z printed the local, and now the model's units. Put the numbers in the
   // contract, not in a comment somewhere else.
+  //
+  // ---- WHAT CAME FROM THE AUTHORED FRAME (audit, no constants changed) ----------------------
+  // The kit was authored against a cab that is not this cab. Three frame errors have already
+  // cost a round each: the UNITS (holder is 0.0774, not 1.0), the NON-UNIFORM scale (8.3 percent,
+  // so a uniform correction left the wheel oval), and the Z ORIGIN (1.78 m short). x and y
+  // survived by luck, not by design. The constants that came from that frame:
+  //
+  //   Z axis - all 1.78 m back, now carried by g.position.z: roof lining -0.11, visor 0.94,
+  //     header 1.12, mirror housing 1.00, mirror chrome 0.976, mirror glass 0.9725, mirror stalk
+  //     1.00, cluster 0.430, glow 0.60, dash/vents/A-pillars 0.9 to 1.3.
+  //   Y axis - survived, 45 mm low (mirror landed at 1.45 against an authored 1.495). Not touched.
+  //   X axis - survived. P.hub.x = 0.49 drives the cluster and the glow.
+  //   P.roofY = 1.72 - the kit's assumed interior height; every headlining part is relative to it.
+  //     NOT VERIFIED against this model. If the headlining sits wrong after the roof cut starts
+  //     working, this is the next suspect.
+  //   THE TWO THAT WERE SILENTLY DOING NOTHING, both metres against model-unit geometry:
+  //     the roof cut's 0.165 (now 0.165 * UNIT = 2.13 units) and clearAround's 0.17 radius
+  //     (now 0.17 * UNIT = 2.20 units). `roof cut 0` on the console was not "nothing to cut",
+  //     it was "the cut cannot reach".
+  // ------------------------------------------------------------------------------------------
   holder.updateWorldMatrix(true, false);
   const HWS = holder.getWorldScale(new THREE.Vector3());
   const UNIT = HWS.x > 1e-6 ? 1 / HWS.x : 1;
   g.scale.setScalar(UNIT);
+  // ---- AND THE KIT'S Z ORIGIN IS 1.78 m SHORT ------------------------------------------------
+  // Scale was only half the frame error. QA on v81: the mirror glass is 0.196 x 0.062 - correct
+  // size - but sits at world z 11.62, i.e. 0.33 m BEHIND the eye at 11.955, when the header it
+  // belongs under is at 13.40. Its authored local z is 0.9725 and it landed at 11.62, so the
+  // model's origin is at world z 10.6475 and the kit's z values were authored against a frame
+  // whose origin sat 1.78 m further forward. That is why the kit's dash, vents, A-pillar trims and
+  // grab handles changed nothing on v81: they are all at local z 0.9 to 1.3, which is z 11.5 to
+  // 11.9 in the world - behind the driver's eye. They were not hidden and they were not the wrong
+  // size. They were in the back of the cab.
+  // 1.78 = 13.40 (the header plane, world) - 11.62 (where the mirror landed).
+  const ZOFF = 1.78;
+  g.position.z = ZOFF * UNIT;
   const col = collector();
 
   // ---- take the model's own roof off, and its old cluster glow with it ----
@@ -479,7 +511,7 @@ export function dressCab(holder, wheelRig) {
     console.log('HOLDER world scale ' + HWS.toArray().map((v) => v.toFixed(4)).join(',') +
       ' | KIT normalised to ' + UNIT.toFixed(4) +
       ' | g world scale after ' + gs.toArray().map((v) => v.toFixed(4)).join(',') +
-      ' | kit box ' + gsz.toArray().map((v) => v.toFixed(3)).join(' x ') +
+      ' | z offset +' + ZOFF + ' | kit box ' + gsz.toArray().map((v) => v.toFixed(3)).join(' x ') +
       ' (a cabin is about 2.3 x 1.7 x 2.4 m; anything near 0.2 means the normalisation is wrong)');
   }
 
@@ -498,11 +530,13 @@ export function dressCab(holder, wheelRig) {
     {
       const ws = new THREE.Vector3();
       wheelRig.spin.getWorldScale(ws);
-      if (ws.x > 1e-6) kitWheel.scale.setScalar(1 / ws.x);
+      // PER AXIS, not ws.x: the frame is 8.3 percent non-uniform (QA measured the wheel 0.410 x
+      // against 0.444 y on v81), so a uniform correction un-shrinks it and leaves it oval.
+      if (ws.x > 1e-6) kitWheel.scale.set(1 / ws.x, 1 / ws.y, 1 / ws.z);
       kitWheel.updateWorldMatrix(true, true);
       const bb = new THREE.Box3().setFromObject(kitWheel);
       const sz = bb.getSize(new THREE.Vector3());
-      console.log('WHEEL world: frame scale ' + ws.x.toFixed(4) + ' undone to ' + kitWheel.scale.x.toFixed(3) +
+      console.log('WHEEL world: frame scale ' + ws.toArray().map((v) => v.toFixed(4)).join(',') + ' undone to ' + kitWheel.scale.toArray().map((v) => v.toFixed(3)).join(',') +
         ' | box ' + sz.toArray().map((v) => v.toFixed(3)).join(' x ') +
         ' | visible ' + kitWheel.visible + ' meshes ' + (() => { let n = 0; kitWheel.traverse((o) => { if (o.isMesh && o.visible) n++; }); return n; })());
     }
@@ -552,7 +586,11 @@ export function dressCab(holder, wheelRig) {
     if (!bodyMesh) return 0;
     bodyMesh.updateWorldMatrix(true, false);
     const p = bodyMesh.worldToLocal(eyeWorld.clone());
-    const R = 0.17, R2 = R * R;
+    // 0.17 METRES, expressed in bodyMesh's own units. The constant used to be a bare 0.17 against
+    // geometry that is in model units, so the ball it cleared was 13 mm across and this function
+    // has never removed a single triangle - which is also why moving the eye back 0.31 m produced
+    // no seat-clipping report: there was nothing to clip against because nothing was ever cleared.
+    const R = 0.17 * UNIT, R2 = R * R;
     const near = (pos, i) => {
       const dx = pos.getX(i) - p.x, dy = pos.getY(i) - p.y, dz = pos.getZ(i) - p.z;
       return dx * dx + dy * dy + dz * dz < R2;
@@ -567,5 +605,17 @@ export function dressCab(holder, wheelRig) {
   // wheelNode is returned BY REFERENCE because a name lookup is not safe here: the model's own
   // GLB carries a node called wheelMesh too, and naming by traversal renamed the model's wheel
   // instead of this one - which is why the first port build still showed the old 0.214 m wheel.
+  // the mirror's own placement, printed by the kit so a build can be read without a screenshot
+  {
+    const mg = holder.getObjectByName('interiorMirrorGlass');
+    if (mg) {
+      mg.updateWorldMatrix(true, false);
+      const wp = mg.getWorldPosition(new THREE.Vector3());
+      console.log('MIRROR GLASS world ' + wp.toArray().map((v) => v.toFixed(3)).join(',') +
+        ' (z should be about 13.40; 9.8 means the offset went the wrong way)');
+    } else {
+      console.log('MIRROR GLASS not found in holder');
+    }
+  }
   return { dials: { rpmNeedle, spdNeedle }, wheelSpin, wheelNode: kitWheel, roofCut, clearAround, calls: calls + 4 };
 }
