@@ -2035,8 +2035,22 @@ export class Truck {
     // fourteen scored impacts of a 2 km run. The loss is now spent over CRASH_DECEL seconds.
     if (this._crash) {
       const c = this._crash, bite = c.rate * dt;
-      if (c.rate <= 0 || this.speed - c.target <= bite) { this.speed = c.target; this._crash = null; }
-      else this.speed -= bite;
+      if (c.rate <= 0 || this.speed - c.target <= bite) {
+        this.speed = c.target; this._crash = null;
+        // THE RAMP IS A DURATION, SO IT HAS TO BE CHECKABLE AS ONE. The loss is rate * dt, but
+        // the game clamps its own step, so at a low frame rate the same 0.3 s of simulated time
+        // stretches over more wall clock. This records both, so "it took 0.94 s" and "it took
+        // 0.3 s" can be told apart instead of argued about.
+        if (c.t0 && typeof performance !== 'undefined') {
+          this.crashRampMs = +(performance.now() - c.t0).toFixed(0);
+          console.log('CRASH ramp: ' + this.crashRampMs + ' ms wall, ' + (c.simMs || 0).toFixed(0)
+            + ' ms simulated, drop ' + c.drop.toFixed(2) + ' m/s, ' + (c.frames || 0) + ' frames');
+        }
+      } else {
+        this.speed -= bite;
+        c.simMs = (c.simMs || 0) + dt * 1000;
+        c.frames = (c.frames || 0) + 1;
+      }
       this.dl.v = this.speed;
     }
     // one token per rendered frame, so the contact resolver below can be idempotent across the
@@ -2360,7 +2374,7 @@ export class Truck {
     // the state is written BEFORE the rig moves: the parked slide got through because the flags
     // were set after the positional write, so a trap that read them at the write saw
     // `trafficContact` false on a frame that had just shoved the rig a quarter of a metre.
-    this.trafficHits = 1;
+    this.trafficHits = 1;   // per-frame CONTACT flag: see trafficCrashes for counted crashes
     this.trafficContact = true;
     this.trafficPenetration = best;
     this.trafficAlong = bAlong;
@@ -2453,8 +2467,10 @@ export class Truck {
   _applyCrash(target, from) {
     const drop = from - target;
     if (!(drop > 0.05)) { this.speed = target; this.dl.v = target; this._crash = null; return; }
-    this._crash = { target, rate: drop / 0.30 };
+    this._crash = { target, rate: drop / 0.30, drop, t0: (typeof performance !== 'undefined' ? performance.now() : 0), simMs: 0, frames: 0 };
     this.trafficCrashTotal = +((this.trafficCrashTotal || 0) + drop).toFixed(3);
+    this.trafficCrashes = (this.trafficCrashes || 0) + 1;
+    this.trafficImpact = +drop.toFixed(3);   // the drop actually applied, not the one intended
     this.speed = Math.max(target, from - this._crash.rate / 60);
     this.dl.v = this.speed;
   }
