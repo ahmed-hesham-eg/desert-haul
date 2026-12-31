@@ -1161,6 +1161,31 @@ export class Truck {
       // the roof band above the windscreen is unchanged (rows 140-165 still measure 17-23 mean),
       // so nothing is left open. If the roof band ever needs this mesh, move it up and back
       // instead and re-measure both.
+      // THE ROOF BAND IS A WHITE MeshBasicMaterial PANEL FROM THE MODEL, NOT THE KIT'S `head`
+      // MATERIAL. Measured at dusk (preset 2, sunElevation 0.434) on a 1598x719 cockpit frame,
+      // rect x560-1400 y10-120: mean 13.1, p95 16.0, edge 0.00. His is mean 4.9, p95 5.7 - a
+      // near-black band with no feature in it, which is what makes a roof read as a silhouette
+      // against the sky. Patched in-page to 0x3a3a3a the same rect measured 2.8, so the response
+      // is linear in the colour: 0x5f5f5f lands at about 4.9, his number.
+      // The mesh is unnamed, carries 50 vertices and a white MeshBasicMaterial; that signature is
+      // what identifies it, and it is checked here rather than assumed.
+      if (kit) {
+        const band = [];
+        // the panel is NOT under `holder` - it belongs to the cab-interior model, which hangs off
+        // the same root - so climb to the root and sweep that
+        let root6 = holder; while (root6.parent) root6 = root6.parent;
+        root6.traverse((o6) => {
+          if (!o6.isMesh || !o6.visible || o6.name) return;
+          const m6 = o6.material;
+          if (!m6 || m6.type !== 'MeshBasicMaterial' || !m6.color || m6.color.getHexString() !== 'ffffff') return;
+          const pos6 = o6.geometry && o6.geometry.attributes && o6.geometry.attributes.position;
+          if (!pos6 || pos6.count !== 50) return;
+          o6.material = m6.clone();
+          o6.material.color.setHex(0x5f5f5f);
+          band.push(pos6.count);
+        });
+        if (band.length) console.log('ROOFBAND darkened: ' + band.length + ' mesh(es), ' + band.join(',') + ' verts');
+      }
       if (kit) {
         holder.traverse((o5) => {
           // BOTH of them: the near-black #242426 shell and the tinted #225565 panel. Neither is
