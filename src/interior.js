@@ -534,11 +534,43 @@ export function gaugeFaceTexture() {
   const TICK_T = 13, TICK_L = 32, NUM = 54;   // 4.0 percent ticks, 10 percent long, 13.2 percent caps
 
   const dial = (cx, cy, R, o) => {
-    c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2);
-    c.fillStyle = '#cfd6de'; c.fill();
-    c.beginPath(); c.arc(cx, cy, R * 0.968, 0, Math.PI * 2);
-    c.fillStyle = '#05070a'; c.fill();
     const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
+    // BEZEL. It was a flat #cfd6de ring - a printed outline, which is exactly why the cluster
+    // read as a drawing on a flat surface. A moulded ring is four passes: a dark outer rim, a
+    // brushed band that is lit top-left and dark bottom-right, a bright lip on the top inner
+    // edge, and a shadowed seat under the bottom inner edge. That is what gives depth.
+    {
+      const bez = c.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+      bez.addColorStop(0.00, '#565e69');
+      bez.addColorStop(0.28, '#232830');
+      bez.addColorStop(0.52, '#3f4650');
+      bez.addColorStop(0.78, '#191d23');
+      bez.addColorStop(1.00, '#0c0f13');
+      c.beginPath(); c.arc(cx, cy, R * 1.052, 0, Math.PI * 2); c.fillStyle = '#070809'; c.fill();
+      c.beginPath(); c.arc(cx, cy, R * 1.032, 0, Math.PI * 2); c.fillStyle = bez; c.fill();
+      const lip = c.createLinearGradient(cx, cy - R, cx, cy + R);
+      lip.addColorStop(0.00, 'rgba(244,249,255,0.62)');
+      lip.addColorStop(0.30, 'rgba(244,249,255,0.14)');
+      lip.addColorStop(0.62, 'rgba(0,0,0,0.30)');
+      lip.addColorStop(1.00, 'rgba(0,0,0,0.72)');
+      c.beginPath(); c.arc(cx, cy, R * 1.002, 0, Math.PI * 2);
+      c.lineWidth = R * 0.036; c.strokeStyle = lip; c.stroke();
+    }
+    // RECESSED FACE: a shallow radial falloff (a shade lighter at the top, where the bulb is)
+    // and an inner shadow just inside the lip. Flat black is what made the ticks look pasted on.
+    {
+      const face = c.createRadialGradient(cx, cy - R * 0.30, R * 0.06, cx, cy, R * 1.02);
+      face.addColorStop(0.00, '#141a21');
+      face.addColorStop(0.45, '#0a0d12');
+      face.addColorStop(0.85, '#06080b');
+      face.addColorStop(1.00, '#030405');
+      c.beginPath(); c.arc(cx, cy, R * 0.978, 0, Math.PI * 2); c.fillStyle = face; c.fill();
+      const seat = c.createRadialGradient(cx, cy, R * 0.74, cx, cy, R * 0.978);
+      seat.addColorStop(0.00, 'rgba(0,0,0,0)');
+      seat.addColorStop(0.72, 'rgba(0,0,0,0.18)');
+      seat.addColorStop(1.00, 'rgba(0,0,0,0.92)');
+      c.beginPath(); c.arc(cx, cy, R * 0.978, 0, Math.PI * 2); c.fillStyle = seat; c.fill();
+    }
     if (o.redFrom != null) {
       c.beginPath();
       c.arc(cx, cy, R * 0.88, a0 + (o.redFrom / o.max) * (a1 - a0), a1);
@@ -547,21 +579,37 @@ export function gaugeFaceTexture() {
     for (let v = 0; v <= o.max; v += o.step) {
       const a = a0 + (v / o.max) * (a1 - a0);
       const major = (v % o.major) === 0;
+      // UNEVEN LIGHT: the face is lit from behind its top edge, so the ticks at the top of the
+      // dial are brightest and they fall off around the rim. Uniform ticks are the giveaway that
+      // a face is a drawing; this costs one cosine per tick.
+      const lit = 0.40 + 0.60 * Math.max(0, Math.cos(a + Math.PI * 0.5));
       const ro = R * 0.955, ri = ro - (major ? TICK_L : TICK_L * 0.60);
       c.beginPath();
       c.moveTo(cx + Math.cos(a) * ri, cy + Math.sin(a) * ri);
       c.lineTo(cx + Math.cos(a) * ro, cy + Math.sin(a) * ro);
       c.lineWidth = major ? TICK_T : TICK_T * 0.55;
-      c.strokeStyle = major ? '#f4f7fa' : '#c9d2dc';
+      c.strokeStyle = major
+        ? 'rgba(246,249,252,' + (0.42 + 0.58 * lit).toFixed(3) + ')'
+        : 'rgba(201,210,220,' + (0.28 + 0.46 * lit).toFixed(3) + ')';
       c.lineCap = 'butt';
       c.stroke();
     }
-    c.fillStyle = '#f4f7fa';
     c.font = '700 ' + NUM + 'px ui-sans-serif, system-ui, sans-serif';
     c.textAlign = 'center'; c.textBaseline = 'middle';
     for (let v = o.labelFrom; v <= o.max; v += o.labelEvery) {
       const a = a0 + (v / o.max) * (a1 - a0);
+      const lit = 0.40 + 0.60 * Math.max(0, Math.cos(a + Math.PI * 0.5));
+      c.fillStyle = 'rgba(244,247,250,' + (0.52 + 0.48 * lit).toFixed(3) + ')';
       c.fillText(String(v), cx + Math.cos(a) * R * 0.70, cy + Math.sin(a) * R * 0.70);
+    }
+    // HUB LAMP: a soft glow at the pivot, the way a lit instrument's boss catches the bulb. It is
+    // the only glow the face can carry - the needle itself is a model mesh, not part of this sheet.
+    {
+      const hub = c.createRadialGradient(cx, cy, 0, cx, cy, R * 0.26);
+      hub.addColorStop(0.00, 'rgba(206,222,240,0.22)');
+      hub.addColorStop(0.55, 'rgba(206,222,240,0.06)');
+      hub.addColorStop(1.00, 'rgba(206,222,240,0)');
+      c.beginPath(); c.arc(cx, cy, R * 0.26, 0, Math.PI * 2); c.fillStyle = hub; c.fill();
     }
     // legend inside the numeral ring, above the hub: the ring starts at 0.50R, so 0.26R
     // sits clear of every numeral, and it is small enough that the needle's inner arm

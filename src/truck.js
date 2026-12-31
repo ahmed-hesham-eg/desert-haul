@@ -767,6 +767,15 @@ export class Truck {
       for (const nd of [this.needleSpeed, this.needleTacho]) {
         if (!nd) continue;
         nd.userData.restZ = nd.rotation.z;
+        // A lit instrument's needle glows: it is backlit by the same bulb as the face. These are
+        // MeshStandardMaterial lit only by CABFILL, so at night they went dark on a dark face and
+        // the cluster looked dead. Emissive, cloned so the two needles do not share one material.
+        if (nd.material) {
+          nd.material = nd.material.clone();
+          nd.material.emissive = new THREE.Color(0xb9c6d6);
+          nd.material.emissiveIntensity = 0.60;
+          nd.material.needsUpdate = true;
+        }
       }
       console.log('NEEDLE rest z ' + [this.needleSpeed, this.needleTacho].map((n2) => n2 ? (n2.userData.restZ * 180 / Math.PI).toFixed(1) : 'x').join(' / '));
       if (typeof window !== 'undefined') {
@@ -1452,6 +1461,26 @@ export class Truck {
         gaugeMesh.add(disp.mesh);
         cab.centreDisplay = disp;
         cab.gaugeDia = +dia.toFixed(4);
+
+        // COVER THE MODEL'S BAKED DIALS. Object_17's interior atlas carries its own painted gauges
+        // and our sheet sits offset from them, so their rings showed through beside ours - three
+        // layers stacked at one place, which is the ghosting the parent saw. This is the dark
+        // backing mesh option, not "size the face to cover": one unlit quad set 2 cm behind the
+        // sheet and sized symmetrically about it, so the fix does not depend on which way the
+        // sheet's in-plane axis runs. Named so the build gate can assert it survives.
+        {
+          const sw = ax.length() * 2, sh = ay.length() * 2;
+          const back = new THREE.Mesh(
+            new THREE.PlaneGeometry(sw * 2.05, sh * 1.95),
+            new THREE.MeshBasicMaterial({ color: 0x07090c, toneMapped: false, side: THREE.DoubleSide })
+          );
+          back.name = 'gaugeBacking';
+          back.position.copy(nrm.clone().multiplyScalar(-0.02));
+          back.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, yA, nrm));
+          gaugeMesh.add(back);
+          console.log('GAUGE backing ' + (sw * 2.05).toFixed(3) + ' x ' + (sh * 1.95).toFixed(3)
+            + ' behind sheet | sheet ' + sw.toFixed(3) + ' x ' + sh.toFixed(3));
+        }
 
         // The cluster is the only light in his cabin: header 2.2, dash 36, rim 34, wheel interior
         // 10 at dusk. One small warm light at the cluster centre, range 0.6 m and decay 2, so it
