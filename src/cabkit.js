@@ -462,9 +462,11 @@ export function dressCab(holder, wheelRig) {
 
   // ---- the wheel: hide the cabin model's own, use ours on the same pivot ----
   let wheelSpin = null;
+  let kitWheel = null;
   if (wheelRig) {
     wheelRig.spin.traverse((o) => { if (o.isMesh) o.visible = false; });
-    wheelRig.spin.add(buildWheel());
+    kitWheel = buildWheel();
+    wheelRig.spin.add(kitWheel);
     wheelSpin = wheelRig.spin;
     // sit the wheel where a driver's wheel sits: 0.67 m from the eye and with
     // its crown about 65 percent down the frame, so the cluster reads above it
@@ -523,5 +525,8 @@ export function dressCab(holder, wheelRig) {
     } catch (e) { console.warn('SEATCUT failed: ' + (e && e.message)); return -1; }
   };
 
-  return { dials: { rpmNeedle, spdNeedle }, wheelSpin, roofCut, clearAround, calls: calls + 4 };
+  // wheelNode is returned BY REFERENCE because a name lookup is not safe here: the model's own
+  // GLB carries a node called wheelMesh too, and naming by traversal renamed the model's wheel
+  // instead of this one - which is why the first port build still showed the old 0.214 m wheel.
+  return { dials: { rpmNeedle, spdNeedle }, wheelSpin, wheelNode: kitWheel, roofCut, clearAround, calls: calls + 4 };
 }

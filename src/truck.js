@@ -787,16 +787,21 @@ export class Truck {
       holder.rotation.y = fit.ry;
       // the cab has to read as a lit cabin, not a hole: a soft fill at the driver's
       // shoulder plus a dimmer one over the cluster
-      const cabFill = new THREE.PointLight(0xfff0dc, 1.75, 3.2, 2);
+      // LIGHT LEVELS CUT TO THE PALETTE, not the palette darkened to fight the lights. The kit's
+      // colours were authored against fills of 0.22 and 0.12; the live cab carried 1.75, 2.10,
+      // 2.40, 0.40 and 0.45, which lifted every kit surface well above the value it was tuned to -
+      // matDark rendered as a light grey bezel. These are the same five lights at the level the
+      // palette expects, so the cabin goes dark, which is what his reference shows.
+      const cabFill = new THREE.PointLight(0xfff0dc, 0.26, 3.2, 2);
       cabFill.position.set(0.30, 1.55, 6.35);
       holder.add(cabFill);
       // the pillar's inner face points inboard and rearward and catches no direct sun,
       // so no fill light can lift it: it needs something to reflect. A hemisphere
       // light (sky above, warm ground below) does that for the whole interior at
       // zero per-frame cost - one light, no shadow, no texture work.
-      const cabEnv = new THREE.HemisphereLight(0xdfe9f5, 0x6b563c, 2.10);
+      const cabEnv = new THREE.HemisphereLight(0xdfe9f5, 0x6b563c, 0.30);
       holder.add(cabEnv);
-      const dashFill = new THREE.PointLight(0xffe9cc, 2.40, 1.9, 2);
+      const dashFill = new THREE.PointLight(0xffe9cc, 0.34, 1.9, 2);
       dashFill.position.set(0.48, 1.28, 7.05);
       holder.add(dashFill);
       const fullBody = !!(typeof window !== 'undefined' && window.__CAB_FULL);
@@ -836,7 +841,16 @@ export class Truck {
       // 4.6 degrees - a shelf at 36 percent of the frame.
       // The headliner is interior, in shadow: unlit, like the header, or it catches the sun and
       // the top of the frame goes grey while the header below it is black.
-      addPart(new THREE.MeshBasicMaterial({ color: 0x000203 }), 2.34, 0.05, 2.30, 0, 2.950, 1.90);
+      // The cab's ceiling. It was a MeshBasicMaterial at #000203 - unlit, so it rendered as the
+      // colour it was given and read as a hole in the top quarter of the frame rather than as a
+      // roof. A headliner is a shaded surface: a shade lighter than the shadow it sits in, with a
+      // defined edge where it meets the header, catching a little of the dash light. Lit, at
+      // #1e1f22, so the cab's own lights give it tone; and a header bar along its leading edge so
+      // the roof ends somewhere instead of fading into the windscreen.
+      addPart(new THREE.MeshStandardMaterial({ color: 0x1e1f22, roughness: 0.96, metalness: 0.02 }),
+        2.34, 0.05, 2.30, 0, 2.950, 1.90);
+      addPart(new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.99, metalness: 0.0 }),
+        2.34, 0.09, 0.06, 0, 2.905, 3.02);
       // Header edge: his frame measures 18.1 percent of frame height at x 0.36 rising to 19.6 at
       // x 0.94 - a gentle tilt, thicker on the right, not a curve to both pillars. 3.5 points below
       // our old 14.9 at this pitch and FOV is 0.026 m, and 1.5 points across the width is a
@@ -987,10 +1001,10 @@ export class Truck {
           ' | y ' + (2.180 - 0.20).toFixed(3) + ' to ' + (2.180 + 0.20).toFixed(3) +
           ' x ' + (SX - 0.26).toFixed(3) + ' to ' + (SX + 0.26).toFixed(3));
       }
-      const cabLight = new THREE.PointLight(0xffe6c8, 0.40, 4.0, 2);
+      const cabLight = new THREE.PointLight(0xffe6c8, 0.20, 4.0, 2);
       cabLight.position.set(0.30, 1.05, 0.10);
       holder.add(cabLight);
-      const cabLight2 = new THREE.PointLight(0xffd7b0, 0.45, 3.6, 2);
+      const cabLight2 = new THREE.PointLight(0xffd7b0, 0.11, 3.6, 2);
       cabLight2.position.set(0.49, 1.05, 0.55);
       holder.add(cabLight2);
       }
@@ -1059,17 +1073,19 @@ export class Truck {
       // that later.
       const kit = dressCab(holder, wheelRig);
       this.cabKit = kit;
-
       if (kit) console.log('CABKIT dressed: ' + kit.calls + ' parts, roof cut ' + kit.roofCut);
       // RE-POINT: the inline wheel this file used to build created a node named `steeringRim`, and
       // two blocks below this one look that name up - the cluster shift and the cluster cowl. The
       // inline build is gone, so the kit's own wheel takes the name. Without this the lookups match
       // nothing, the cluster quietly stops moving into the wheel opening, and nothing errors.
       {
-        let kitRim = null;
-        holder.traverse((o) => { if (!kitRim && o.name === 'wheelMesh') kitRim = o; });
+        // BY REFERENCE, not by name. The first version of this traversed holder for a node named
+        // `wheelMesh` - and the model's own GLB carries one too, so it renamed the MODEL's wheel
+        // and the kit's wheel kept its own name. That is why QA measured steeringRim at exactly the
+        // old 0.214 m box: it was measuring the model's wheel, still there, still 0.214 m.
+        const kitRim = kit && kit.wheelNode ? kit.wheelNode : null;
         if (kitRim) { kitRim.name = 'steeringRim'; }
-        console.log('STEERINGRIM re-pointed: ' + (kitRim ? 'kit wheelMesh -> steeringRim' : 'NOT FOUND - cluster shift and cowl will match nothing'));
+        console.log('STEERINGRIM re-pointed: ' + (kitRim ? 'kit wheelNode by reference -> steeringRim' : 'NOT FOUND - the kit returned no wheelNode'));
       }
       // ---- the wheel's second light, MOVED VERBATIM -------------------------------------------
       // This is the same light the deleted inline build created, at the same intensity, colour,
@@ -1108,10 +1124,13 @@ export class Truck {
       // ellipse in view. Physical diameter on the record: 0.5673 x 0.40 = 0.227 m, which is small
       // for a truck and is the trade the frame asked for.
       if (wheelRig) {
-        let w2 = null;
-        wheelRig.spin.traverse((o) => { if (!w2 && o.name === 'SteeringWheel') w2 = o; });
+        // The kit's wheel is built at its target diameter, so the 0.40 frame scale must NOT be
+        // applied to it: 0.40 x 0.360 = 0.144 m. The scale was there to shrink the model's 0.5673 m
+        // wheel to 0.227 m; that wheel is now hidden and the kit's is already 0.360 m. The LIFT
+        // still applies - it is what puts the crown at 57 percent of frame height.
+        const w2 = (kit && kit.wheelNode) ? kit.wheelNode : null;
         if (w2) {
-          const S = (typeof window !== 'undefined' && typeof window.__WHEEL_SCALE === 'number') ? window.__WHEEL_SCALE : 0.40;
+          const S = (typeof window !== 'undefined' && typeof window.__WHEEL_SCALE === 'number') ? window.__WHEEL_SCALE : 1.0;
           const lift = (typeof window !== 'undefined' && typeof window.__WHEEL_LIFT === 'number') ? window.__WHEEL_LIFT : 0.29;
           w2.scale.multiplyScalar(S);
           const pq = new THREE.Quaternion(); w2.parent.getWorldQuaternion(pq);
@@ -1195,7 +1214,11 @@ export class Truck {
           const s2 = bb.getSize(new THREE.Vector3());
           const w2 = Math.max(s2.x, 0.04) * 0.5, h2 = Math.max(s2.y, 0.04) * 0.5;
           const local = trim.worldToLocal(c2.clone());
-          local.z -= 0.010;                               // toward the driver
+          // 0.035, not 0.010: QA measured the arch at world z 13.217-13.243 against a gauge plane
+          // of 13.220-13.240 - coplanar, so it interpenetrated the dials instead of standing in
+          // front of them. Smaller trim z is toward the driver (door top trim 1.80 = world 12.4
+          // beside the driver, mirror trim 2.96 = world 13.56 at the windscreen).
+          local.z -= 0.035;                               // toward the driver
           const arch = new THREE.Group();
           arch.position.copy(local);
           const bar = (bw, bh, bx, by) => {
@@ -1441,6 +1464,9 @@ export class Truck {
     // the eye moved back 0.31 m, which is the direction that walks the camera into the seat back.
     // Clear the geometry around the eye's WORLD position - the local (0,0,0) it carries would
     // clear around the cab's origin and look exactly like a seat-clipping bug.
+    // The eye's WORLD position is only real once the cab is under the scene: at construction
+    // getWorldPosition() returns the local offset (z 5.735 instead of 11.735) and clearing there
+    // would shift geometry around a point 6 m behind the driver. Run it once, from update().
     this.clearAroundEye = () => {
       const kit = this.cabKit;
       if (!kit || !kit.clearAround) return false;
@@ -1450,12 +1476,6 @@ export class Truck {
       console.log('CLEARAROUND at eye world ' + eyeW.toArray().map((v) => v.toFixed(3)).join(','));
       return true;
     };
-    // The kit and the eye are built in different methods, so whichever runs second clears. If
-    // neither does, this says so: a silent skip here means the camera sits inside the seat back.
-    // Do NOT clear here: at construction the cab is not under the scene yet, so the eye's world
-    // position is really its local offset (z 5.735 instead of 11.955) and clearing there would
-    // shift geometry around a point 6 m behind the driver - then shift it again on the first
-    // update. It runs once, from update(), where the chain is real.
     console.log('CLEARAROUND deferred to the first update');
     this.eyeTarget = new THREE.Object3D();
     this.eyeTarget.position.set(eyeFit.tx - eyeFit.x, eyeFit.ty - eyeFit.y, eyeFit.tz - eyeFit.z);
@@ -1573,10 +1593,7 @@ export class Truck {
   }
 
   update(dt, input) {
-    // clearAround needs the eye's WORLD position, and at construction time the cab is not yet
-    // under the scene, so getWorldPosition() returns the local offset (z 5.735 instead of the
-    // real 11.955) and the clearance is computed around a point 6 m behind the driver. Do it
-    // once, on the first update, when the chain is real. Guarded so it never runs twice.
+    // one-time, guarded: a second clear would shift the cab geometry twice
     if (!this.__clearedAround && typeof this.clearAroundEye === 'function' && this.clearAroundEye()) this.__clearedAround = true;
     this.time += dt;
     // where every vehicle is, once for the whole frame: the world rewrites its instance

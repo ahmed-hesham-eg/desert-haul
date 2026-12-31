@@ -138,7 +138,10 @@ export function installMirrors(model, cabNode, opts) {
     cam.matrixAutoUpdate = true;
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
-      new THREE.MeshBasicMaterial({ map: rt.texture, color: 0xbfd0e0, side: THREE.DoubleSide }),
+      // 0xbfd0e0 is a BRIGHT multiplier over the render target, so a noon sky reflection came out
+      // near white and the glass read as a pale grey bar in a dark housing. A mirror is a dark
+      // surface with a reflection in it, not a light one: the multiplier is what sets that.
+      new THREE.MeshBasicMaterial({ map: rt.texture, color: 0x3c444c, side: THREE.DoubleSide }),
     );
     targets.push(rt);
     group.add(mesh);
@@ -151,6 +154,34 @@ export function installMirrors(model, cabNode, opts) {
     views.push(makeView(h, 'spot', SPOT_W, SPOT_H, 70, 0.50));
   }
   const glassMeshes = views.map((v) => v.mesh);
+
+  // ---- the interior mirror -------------------------------------------------
+  // A fifth render target was built and measured: 745 ms for the interior pass
+  // against 872 ms for all four exterior views together - 0.85 of the lot -
+  // because the interior camera looks back down the truck and draws the tractor,
+  // the trailer and the road behind. Dropped. Instead the mirror is an unlit
+  // surface whose colour rides the scene's own light: dark at night, mid-grey by
+  // day, never a bright bar in a black cab, at zero render cost.
+  const interiorMesh = model.getObjectByName('interiorMirrorGlass');
+  let interior = null;
+  if (interiorMesh) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0x1a1d22 });
+    interiorMesh.material = mat;
+    interior = { mesh: interiorMesh, mat, lights: [], ref: 2.0,
+      night: new THREE.Color(0x090b0e), day: new THREE.Color(0x2f3840) };
+  }
+  // the windscreen pane rides the same light: almost invisible by day, a cool
+  // dark film at dusk and night, so it reads as glass without going grey in sun
+  const screenLights = [];
+  const glowLights = [];
+  const SCREEN_TINT = new THREE.Color(0x1a2430);
+  const SCREEN_NIGHT = new THREE.Color(0x0e1620), SCREEN_DAY = new THREE.Color(0xa8bcc8);
+  const screenMesh = model.getObjectByName('windscreen');
+  let screenMat = null;
+  if (screenMesh && screenMesh.material) {
+    screenMat = screenMesh.material;
+    screenMat.transparent = true;
+  }
 
   // put every glass where its head now is, facing the driver, with its camera
   // standing at the glass and looking back down the truck
@@ -290,6 +321,39 @@ export function installMirrors(model, cabNode, opts) {
       renderer.setRenderTarget(views[i].rt);
       renderer.render(scene, views[i].cam);
     }
+    if (interior) {
+      if (!interior.lights.length) {
+        scene.traverse((o) => {
+          if (o.isLight && (o.isDirectionalLight || o.isHemisphereLight || o.isAmbientLight)) { interior.lights.push(o); screenLights.push(o); }
+        });
+      }
+      let lvl = 0;
+      for (const l of interior.lights) lvl = Math.max(lvl, l.intensity);
+      const k = Math.max(0, Math.min(1, lvl / interior.ref));
+      interior.mat.color.copy(interior.night).lerp(interior.day, k);
+    }
+    // ---- night interior: cluster spill and a faint ambient -----------------
+    // Driven from the world's own daylight scalar when the build has one, so
+    // the shipped build fades them in by itself; falls back to the scene's
+    // light level when it does not (this tree has no time of day yet).
+    const se = (typeof window !== 'undefined' && window.__world && typeof window.__world.sunElevation === 'number')
+      ? window.__world.sunElevation : null;
+    let k3;
+    if (se !== null) k3 = Math.max(0, Math.min(1, se));
+    else { let l3 = 0; for (const x of screenLights) l3 = Math.max(l3, x.intensity); k3 = Math.max(0, Math.min(1, l3 / 2.0)); }
+    const night = 1 - k3;
+    if (!glowLights.length) {
+      const g = model.getObjectByName('clusterGlow'), a = model.getObjectByName('cabAmbient');
+      if (g) glowLights.push(g);
+      if (a) glowLights.push(a);
+    }
+    if (glowLights[0]) glowLights[0].intensity = 0.06 + 1.5 * night;
+    if (glowLights[1]) glowLights[1].intensity = 0.03 + 3.0 * night;
+    if (screenMat) {
+      // fixed dark tint: reads at dusk and night, faintly present at noon
+      screenMat.color.copy(SCREEN_TINT);
+      screenMat.opacity = 0.14;
+    }
     renderer.setRenderTarget(null);
     group.visible = wasVisible;
     for (const v of views) v.mesh.visible = true;
@@ -307,6 +371,7 @@ export function installMirrors(model, cabNode, opts) {
     get costMs() { return costN ? costSum / costN : 0; },
     get lastCostMs() { return lastCost; },
     get samples() { return costN; },
+    get interiorLevel() { return interior ? interior.mat.color.getHexString() : null; },
     resetCost() { costSum = 0; costN = 0; },
   };
 }
