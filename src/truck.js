@@ -1462,37 +1462,10 @@ export class Truck {
         cab.centreDisplay = disp;
         cab.gaugeDia = +dia.toFixed(4);
 
-        // COVER THE MODEL'S BAKED DIALS. Object_17's interior atlas carries its own painted gauges
-        // and our sheet sits offset from them, so their rings showed through beside ours - three
-        // layers stacked at one place, which is the ghosting the parent saw. This is the dark
-        // backing mesh option, not "size the face to cover": one unlit quad set 2 cm behind the
-        // sheet and sized symmetrically about it, so the fix does not depend on which way the
-        // sheet's in-plane axis runs. Named so the build gate can assert it survives.
-        {
-          const sw = ax.length() * 2, sh = ay.length() * 2;
-          // SOFT EDGES. The first pass was a hard #07090c rectangle and it read as a black card
-          // pasted on the dash - the ghosts were gone and the fix was worse than the fault. So the
-          // quad carries its own alpha, a black field blurred at the border so it fades into the
-          // dash instead of ending on a line. Height 1.70, not 1.95: the ghosts stand 0.31 of a
-          // sheet height above our face, so 1.70 covers them without swallowing the dash above.
-          const bc = document.createElement('canvas'); bc.width = 256; bc.height = 128;
-          const bctx = bc.getContext('2d');
-          bctx.filter = 'blur(9px)';
-          bctx.fillStyle = 'rgba(3,4,6,1)';
-          bctx.fillRect(11, 9, 234, 110);
-          const btex = new THREE.CanvasTexture(bc);
-          btex.colorSpace = THREE.SRGBColorSpace;
-          const back = new THREE.Mesh(
-            new THREE.PlaneGeometry(sw * 2.05, sh * 1.70),
-            new THREE.MeshBasicMaterial({ map: btex, transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
-          );
-          back.name = 'gaugeBacking';
-          back.position.copy(nrm.clone().multiplyScalar(-0.02));
-          back.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, yA, nrm));
-          gaugeMesh.add(back);
-          console.log('GAUGE backing ' + (sw * 2.05).toFixed(3) + ' x ' + (sh * 1.95).toFixed(3)
-            + ' behind sheet | sheet ' + sw.toFixed(3) + ' x ' + sh.toFixed(3));
-        }
+        // REVERTED v132: the dark backing quad shipped in v130/v131 as a 665 px slab across the
+        // windscreen. It was sized from the sheet's in-plane spans and came out 0.729 m wide at
+        // 1.5 m from the eye. Removed until it is sized against the cluster's own measured
+        // bounds. The model's baked dials are visible again beside our face - known, open.
 
         // The cluster is the only light in his cabin: header 2.2, dash 36, rim 34, wheel interior
         // 10 at dusk. One small warm light at the cluster centre, range 0.6 m and decay 2, so it
