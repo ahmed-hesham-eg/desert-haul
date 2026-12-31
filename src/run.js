@@ -428,7 +428,9 @@ export class Run {
     const condPts = this.o.scoreCondition * (this.condition / 100);
     const timePts = this.o.scoreTime * (1 - Math.min(1, lateness / 0.5));
     const distPts = this.o.scoreDistance * Math.min(1, this.distanceM / this.routeM);
-    const score = Math.round(condPts + timePts + distPts);
+    // a refused load cannot earn points for arriving: the screen showed 500 on a run that paid
+    // 0 of 145 with the cargo at 0 percent, which reads as a reward for wrecking the load.
+    const scoreRaw = Math.round(condPts + timePts + distPts);
 
     // --- money (3.4) ---
     const timeFactor = lateFactor(lateness, this.o.timeTiers);
@@ -442,6 +444,8 @@ export class Run {
     // but late or marked, not one the player ruined: cargo under the last tier is refused
     // outright, and paying half for it teaches that the cargo does not matter.
     const accepted = delivered && timeFactor > 0 && condFactor > 0;
+    const refused = delivered && !accepted;
+    const score = accepted ? scoreRaw : 0;
     const earned = payBase * timeFactor * condFactor;
     const payout = accepted ? Math.round(Math.max(payBase * this.o.deliveryFloor, earned)) : 0;
     const fuelUsedL = this.fuelUsedL;
@@ -466,6 +470,11 @@ export class Run {
       cargo: this.job.cargo,
       weightT: num(this.job.weightT, 0),
       delivered,
+      // THE SCREEN BRANCHES ON THESE TWO AND NOTHING ELSE. It was reading `refused` on a report
+      // that never carried it, so the chip fell through to DELIVERED on a load the customer
+      // refused. Emitting both booleans is what makes the branch reachable.
+      refused,
+      accepted,
       t: +this.t.toFixed(2),
       clock: formatClock(this.t),
       deadlineSec: this.deadlineSec,
@@ -484,7 +493,10 @@ export class Run {
       damagePerImpact: (this.impacts.barrier + this.impacts.traffic) > 0
         ? Math.round((this.damageTotal / (this.impacts.barrier + this.impacts.traffic)) * 10) / 10 : 0,
       score,
-      breakdown: { condition: Math.round(condPts), time: Math.round(timePts), distance: Math.round(distPts) },
+      scoreRaw,
+      breakdown: accepted
+        ? { condition: Math.round(condPts), time: Math.round(timePts), distance: Math.round(distPts) }
+        : { condition: 0, time: 0, distance: 0 },
       payBase,
       timeFactor,
       conditionFactor: condFactor,

@@ -2122,12 +2122,14 @@ export class Truck {
     // `offroad` true on every sample and no penalty of any kind: leaving the road cost nothing.
     // Rolling drag plus a ceiling makes the road the fast way without putting a wall in the sand.
     if (this.offroad && this.dl) {
+      // Crr_offroad 0.10 IS A COEFFICIENT, NOT AN ACCELERATION: 0.10 * g is 0.98 m/s^2 at any
+      // mass, and it was built as 2.6, which is 2.7 times the specified figure.
       // 2.6 m/s^2 OF DRAG STOPS A 40 t RIG DEAD. Measured: 1,610 rpm, D1, throttle held, 1 m in
       // 60 s, off-road at the end of the route - the drag exceeded everything the driveline can
       // put down, so sand was not a penalty, it was a wall. A loaded 620 does 0-60 in 21.6 s,
       // about 0.8 m/s^2 average, so 2.6 was three times its own tractive effort. 1.2 leaves the
       // rig able to crawl out while the cap still makes the road the fast way.
-      const OFFROAD_CAP = 12, OFFROAD_DRAG = 1.2, OFFROAD_OVER = 6;
+      const OFFROAD_CAP = 12, OFFROAD_DRAG = 0.98, OFFROAD_OVER = 6;
       const sp = this.speed, mag = Math.abs(sp), sgn = sp < 0 ? -1 : 1;
       if (mag > OFFROAD_CAP) this.speed = sgn * Math.max(OFFROAD_CAP, mag - OFFROAD_OVER * dt);
       this.speed -= sgn * Math.min(Math.abs(this.speed), OFFROAD_DRAG * dt);
