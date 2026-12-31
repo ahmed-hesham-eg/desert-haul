@@ -214,8 +214,11 @@
      positioned ancestor existing. 14 px clears the screen edge and the
      safe-area inset covers a notched phone. */
   position: fixed;
-  left: calc(14px + env(safe-area-inset-left));
-  top: calc(14px + env(safe-area-inset-top));
+  /* his disc sits 68 px in from the left on a 1600-wide frame = 4.25vw, and
+     17 px down = 2.36vh. 14 px stays the floor so a narrow phone does not
+     pull the disc into the corner. */
+  left: calc(max(14px, 4.25vw) + env(safe-area-inset-left));
+  top: calc(max(14px, 2.36vh) + env(safe-area-inset-top));
   z-index: 3;
   width: clamp(64px, 23vh, 166px);   /* his disc is 0.1037 of frame width = 166 px at 1600x720; 108 was 35 percent small and made the route a 0.8 px line */
   height: clamp(64px, 23vh, 166px);
@@ -307,10 +310,14 @@
 /* ---- steering wheel ---- */
 #wheel {
   position: absolute;
-  left: calc(4px + env(safe-area-inset-left));
-  bottom: calc(6px + env(safe-area-inset-bottom));
-  width: clamp(126px, 46vh, 200px);
-  height: clamp(126px, 46vh, 200px);
+  /* his wheel: 262 px on a 1600x720 frame = 36.4vh across, 95 px in from the
+     left = 5.94vw, 47 px up from the bottom = 6.5vh. It was 46vh capped at
+     200, which made it too big at 844x390 (179 against his 138) and too small
+     at 1598x719 (200 against his 262). */
+  left: calc(5.94vw + env(safe-area-inset-left));
+  bottom: calc(6.5vh + env(safe-area-inset-bottom));
+  width: clamp(120px, 36.4vh, 280px);
+  height: clamp(120px, 36.4vh, 280px);
   border-radius: 50%;
   pointer-events: auto;
   display: flex;
@@ -384,8 +391,9 @@
 #gas {
   right: calc(var(--dh-edge) + env(safe-area-inset-right));
   bottom: calc(var(--dh-edge) + env(safe-area-inset-bottom));
-  width: clamp(40px, 11vh, 66px);
-  height: clamp(56px, 15vh, 88px);
+  /* his throttle: 80x112 on 1600x720 = 11.1vh x 15.6vh */
+  width: clamp(40px, 11.1vh, 84px);
+  height: clamp(56px, 15.6vh, 118px);
   border-radius: 10px;
   border: 1px solid rgba(51, 209, 122, .60);
   background: linear-gradient(180deg, rgba(51, 209, 122, .22), rgba(51, 209, 122, .07));
@@ -398,10 +406,11 @@
 #gas .pedal path { fill: rgba(216, 255, 235, .95); }
 
 #brake {
-  right: calc(var(--dh-edge) + env(safe-area-inset-right) + 11vh + 6px);
+  right: calc(var(--dh-edge) + env(safe-area-inset-right) + clamp(40px, 11.1vh, 84px) + 6px);
   bottom: calc(var(--dh-edge) + env(safe-area-inset-bottom));
-  width: clamp(36px, 10vh, 60px);
-  height: clamp(52px, 14vh, 82px);
+  /* his brake: 76x110 = 10.6vh x 15.3vh */
+  width: clamp(36px, 10.6vh, 80px);
+  height: clamp(52px, 15.3vh, 116px);
   border-radius: 10px;
   border: 1px solid rgba(230, 59, 52, .55);
   background: linear-gradient(180deg, rgba(230, 59, 52, .20), rgba(230, 59, 52, .06));
