@@ -1,0 +1,21 @@
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import puppeteer from 'puppeteer-core';
+const ROOT='/workspace/tp-fresh';
+const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.glb':'model/gltf-binary','.ogg':'audio/ogg','.webp':'image/webp','.jpg':'image/jpeg','.png':'image/png','.wasm':'application/wasm','.json':'application/json','.webmanifest':'application/manifest+json'};
+const srv=http.createServer((q,s)=>{const u=decodeURIComponent(q.url.split('?')[0]);const f=path.join(ROOT,u==='/'?'/index.html':u);if(!fs.existsSync(f)||fs.statSync(f).isDirectory()){s.writeHead(404);s.end('nf');return;}s.writeHead(200,{'content-type':MIME[path.extname(f)]||'application/octet-stream','cache-control':'no-store'});fs.createReadStream(f).pipe(s);});
+await new Promise(r=>srv.listen(0,'127.0.0.1',r)); const port=srv.address().port;
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+const p=await b.newPage(); await p.setViewport({width:844,height:390,deviceScaleFactor:1});
+const logs=[]; p.on('console',m=>{logs.push(m.text().slice(0,240));}); p.on('pageerror',e=>logs.push('ERR '+String(e).slice(0,200)));
+await p.goto('http://127.0.0.1:'+port+'/',{waitUntil:'networkidle2',timeout:60000});
+await new Promise(r=>setTimeout(r,9000));
+const out=await p.evaluate(()=>{
+  const S=window.__scene; if(!S) return {noScene:true};
+  const hits=[];
+  S.traverse(o=>{ if(o.isMesh && /body/i.test(o.name||'')) { const g=o.geometry; const n=g.index?g.index.count:g.attributes.position.count;
+    hits.push({name:o.name, verts:g.attributes.position.count, tris:n/3, visible:o.visible}); } });
+  return {bodyHits:hits};
+});
+const pick=/CABKIT|roof cut|HOLDER|WHEEL|MIRROR|SEATCUT|CLEARAROUND|STEERINGRIM|CLUSTER|COWL|STACK|DOORCARD|KIT|ERR/i;
+console.log(JSON.stringify({body:out, logs:logs.filter(t=>pick.test(t))},null,1));
+await b.close(); srv.close();

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { buildWorld, ROAD_LEN } from './world.js';
+import './minimap.js';   // the route map: draws the road from window.__worldRoad().centre, the same
+                         // array the ribbon, barriers, furniture and traffic are placed from, so the two cannot drift
 import { GEARBOX } from './driveline.js';
 import { gearLabel } from './truck.js';
 import { Truck } from './truck.js';
@@ -55,6 +57,16 @@ try {
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.98;
+// On the record, because every emissive and brightness figure derived off this build depends on
+// it: an ACES curve is not three's default and a table derived under NoToneMapping lands about a
+// stop low here. Printed as names as well as numbers so a reader does not have to look up 4.
+{
+  const tmName = (v) => ({ 0: 'NoToneMapping', 1: 'LinearToneMapping', 2: 'ReinhardToneMapping', 3: 'CineonToneMapping', 4: 'ACESFilmicToneMapping', 5: 'CustomToneMapping' }[v] || ('unknown(' + v + ')'));
+  console.log('TONE mapping ' + tmName(renderer.toneMapping) + ' (' + renderer.toneMapping + ')'
+    + ' | exposure ' + renderer.toneMappingExposure
+    + ' | outputColorSpace ' + renderer.outputColorSpace
+    + ' | toneMappingIsThreeDefault ' + (renderer.toneMapping === 0));
+}
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 // the shadow map does not need rebuilding every frame: 15 Hz is invisible at speed
@@ -231,7 +243,10 @@ async function boot() {
     window.__READY = true;
     window.__BOOT.stage = 'ready';
     window.__truck = truck;
-    if (pendingStart) { pendingStart = false; startGame(); }
+    if (pendingStart || window.__earlyTap) {   // __earlyTap is set by the inline script in
+      pendingStart = false; window.__earlyTap = false;   // index.html, before the bundle exists
+      startGame();
+    }
   }, wait);
 }
 
@@ -273,7 +288,53 @@ function updateCamera(dt) {
       camera.fov = fovC;
       camera.updateProjectionMatrix();
     }
+    if (!window.__DH_WHEELDIAG && truck.cabKit && truck.cabKit.wheelNode) {
+      window.__DH_WHEELDIAG = 1;
+      try {
+        const wn = truck.cabKit.wheelNode;
+        wn.updateWorldMatrix(true, true);
+        const bb = new THREE.Box3().setFromObject(wn);
+        const c = bb.getCenter(new THREE.Vector3());
+        const sz = bb.getSize(new THREE.Vector3());
+        let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9, n = 0;
+        const v = new THREE.Vector3();
+        wn.traverse((o) => {
+          if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+          const pos = o.geometry.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).project(camera);
+            const px = (v.x * 0.5 + 0.5) * window.innerWidth;
+            const py = (-v.y * 0.5 + 0.5) * window.innerHeight;
+            if (px < minx) minx = px; if (px > maxx) maxx = px;
+            if (py < miny) miny = py; if (py > maxy) maxy = py;
+            n++;
+          }
+        });
+        console.log('WHEELDIAG eye ' + truck.eye.getWorldPosition(new THREE.Vector3()).toArray().map((q) => q.toFixed(3)).join(',') +
+          ' | wheel centre ' + c.toArray().map((q) => q.toFixed(3)).join(',') +
+          ' | box ' + sz.toArray().map((q) => q.toFixed(3)).join(' x ') +
+          ' | fov ' + camera.fov.toFixed(2) + ' aspect ' + camera.aspect.toFixed(4) +
+          ' viewport ' + window.innerWidth + 'x' + window.innerHeight +
+          ' | span px x ' + (maxx - minx).toFixed(1) + ' y ' + (maxy - miny).toFixed(1) +
+          ' = ' + (100 * (maxx - minx) / window.innerWidth).toFixed(1) + ' percent of width over ' + n + ' verts' +
+          ' | x ' + minx.toFixed(0) + '..' + maxx.toFixed(0) + ' y ' + miny.toFixed(0) + '..' + maxy.toFixed(0));
+      } catch (e) { console.warn('WHEELDIAG failed: ' + e.message); }
+    }
     sideGlassTint();
+    // The pitch on the record, against the angle the spec implies rather than a pixel row: the
+    // horizon at 43.8 percent of frame height with vertical fov 31 is 1.97 degrees down.
+    if (!window.__PITCHLOGGED) {
+      window.__PITCHLOGGED = 1;
+      // camera.rotation is expressed in the camera's own frame (this rig looks along +z, so the
+      // Euler reads about -178 degrees with roll -pi); the pitch that matters is the world
+      // direction's y component, which is what QA measured on v112 and called -1.500.
+      const dir = camera.getWorldDirection(new THREE.Vector3());
+      const px = Math.asin(Math.max(-1, Math.min(1, dir.y))) * 180 / Math.PI;
+      const want = -Math.atan((0.5 - 0.438) * 2 * Math.tan((camera.fov / 2) * Math.PI / 180)) * 180 / Math.PI;
+      console.log('PITCH world dir y ' + dir.y.toFixed(4) + ' -> ' + px.toFixed(3) + ' deg | spec for horizon 43.8 percent at fov '
+        + camera.fov.toFixed(2) + ' is ' + want.toFixed(3) + ' deg | delta ' + (px - want).toFixed(3) + ' deg'
+        + ' | aspect ' + camera.aspect.toFixed(4) + ' viewport ' + window.innerWidth + 'x' + window.innerHeight);
+    }
     return;
   }
   camera.up.set(0, 1, 0);
@@ -721,7 +782,12 @@ document.querySelectorAll('#loadMode button').forEach((b) => b.addEventListener(
 }));
 window.__LOAD_MODE = loadMode;
 $('doneAgain')?.addEventListener('click', () => { driveAgain(); });
+// The inline script in index.html can reach this before the truck exists. Starting then sets
+// `started` with no truck, and the ready handler's startGame() returns early - the cab never
+// dresses. So the exported entry point refuses until the game is actually ready.
+window.__startGame = function () { if (window.__READY && truck) startGame(); };
 $('go').addEventListener('click', () => {
+  window.__earlyTap = false;
   if (!window.__READY || !truck) {
     // the tap is real and the player is waiting: hold it and say so
     pendingStart = true;
@@ -776,6 +842,22 @@ window.__driveAgain = driveAgain;
 function startGame() {
   if (started) return;                       // the page-level tap and the button both land
   started = true;
+  // A start that throws halfway is the worst state in the game: the start screen is gone, the
+  // HUD never came up, and the truck idles with nothing on screen - which reads as a slow load
+  // rather than a failure. Catch it, say so on the page, and put the start screen back so the
+  // player can try again instead of waiting for something that will never come.
+  try {
+    startGameBody();
+  } catch (e) {
+    started = false;
+    window.__BOOT.startErr = String((e && e.message) || e);
+    console.error('START failed: ' + window.__BOOT.startErr);
+    const st = $('start'); if (st) st.classList.add('on');
+    const hd = $('hud'); if (hd) hd.classList.remove('on');
+  }
+}
+
+function startGameBody() {
   if (truck) {
     // the rig is 13.7 m of trailer: at 22 m back and 6.6 m up the chase camera sat just
     // behind the tail and the player saw a box, not a truck. Pull back and up so the

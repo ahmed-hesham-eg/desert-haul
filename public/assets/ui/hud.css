@@ -131,7 +131,9 @@
   /* 18 px of margin, not 10: the D button now carries the live gear (D5, D12, C1),
      so the box is wider and the stack has to sit clear of the right edge at the
      widest string it can ever show */
-  right: calc(18px + env(safe-area-inset-right));
+  /* his stack sits 39 px in from the right on a 1600 frame = 2.44vw; 18 px
+     stays the floor for a narrow phone */
+  right: calc(max(18px, 2.44vw) + env(safe-area-inset-right));
   top: calc(42.8vh + env(safe-area-inset-top));
   bottom: auto;
   display: flex;
@@ -140,12 +142,12 @@
   pointer-events: auto;
 }
 #gearsel button {
-  width: clamp(42px, 11.4vh, 48px);
+  width: clamp(42px, 11.4vh, 44px);
   /* three characters: D12 and C1 both have to fit inside the box. 38 x 38 at the smallest
      phone: the gears are the control he uses more than any other and 24 x 17 was below any
      touch minimum */
-  min-width: clamp(42px, 11.4vh, 48px);
-  height: clamp(40px, 11.4vh, 48px);
+  min-width: clamp(42px, 11.4vh, 44px);
+  height: clamp(40px, 11.4vh, 44px);
   border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, .28);
   background: rgba(10, 8, 9, .55);
@@ -209,11 +211,19 @@
 
 /* ============================ minimap =================================== */
 .dh-map {
-  position: absolute;
-  left: calc(8px + env(safe-area-inset-left));
-  top: calc(8px + env(safe-area-inset-top));
-  width: clamp(64px, 26vh, 108px);
-  height: clamp(64px, 26vh, 108px);
+  /* fixed, not absolute: the map must land in the corner whatever the
+     document flow does around it, and the offset must not depend on a
+     positioned ancestor existing. 14 px clears the screen edge and the
+     safe-area inset covers a notched phone. */
+  position: fixed;
+  /* his disc sits 68 px in from the left on a 1600-wide frame = 4.25vw, and
+     17 px down = 2.36vh. 14 px stays the floor so a narrow phone does not
+     pull the disc into the corner. */
+  left: calc(max(14px, 4.25vw) + env(safe-area-inset-left));
+  top: calc(max(14px, 2.36vh) + env(safe-area-inset-top));
+  z-index: 3;
+  width: clamp(64px, 23vh, 166px);   /* his disc is 0.1037 of frame width = 166 px at 1600x720; 108 was 35 percent small and made the route a 0.8 px line */
+  height: clamp(64px, 23vh, 166px);
   border-radius: 50%;
   overflow: hidden;
   background: rgba(4, 6, 8, .82);
@@ -302,10 +312,14 @@
 /* ---- steering wheel ---- */
 #wheel {
   position: absolute;
-  left: calc(4px + env(safe-area-inset-left));
-  bottom: calc(6px + env(safe-area-inset-bottom));
-  width: clamp(126px, 46vh, 200px);
-  height: clamp(126px, 46vh, 200px);
+  /* his wheel: 262 px on a 1600x720 frame = 36.4vh across, 95 px in from the
+     left = 5.94vw, 47 px up from the bottom = 6.5vh. It was 46vh capped at
+     200, which made it too big at 844x390 (179 against his 138) and too small
+     at 1598x719 (200 against his 262). */
+  left: calc(5.94vw + env(safe-area-inset-left));
+  bottom: calc(6.5vh + env(safe-area-inset-bottom));
+  width: clamp(120px, 36.4vh, 280px);
+  height: clamp(120px, 36.4vh, 280px);
   border-radius: 50%;
   pointer-events: auto;
   display: flex;
@@ -379,8 +393,9 @@
 #gas {
   right: calc(var(--dh-edge) + env(safe-area-inset-right));
   bottom: calc(var(--dh-edge) + env(safe-area-inset-bottom));
-  width: clamp(40px, 11vh, 66px);
-  height: clamp(56px, 15vh, 88px);
+  /* his throttle: 80x112 on 1600x720 = 11.1vh x 15.6vh */
+  width: clamp(40px, 11.1vh, 84px);
+  height: clamp(56px, 15.6vh, 118px);
   border-radius: 10px;
   border: 1px solid rgba(51, 209, 122, .60);
   background: linear-gradient(180deg, rgba(51, 209, 122, .22), rgba(51, 209, 122, .07));
@@ -393,10 +408,11 @@
 #gas .pedal path { fill: rgba(216, 255, 235, .95); }
 
 #brake {
-  right: calc(var(--dh-edge) + env(safe-area-inset-right) + 11vh + 6px);
+  right: calc(var(--dh-edge) + env(safe-area-inset-right) + clamp(40px, 11.1vh, 84px) + 6px);
   bottom: calc(var(--dh-edge) + env(safe-area-inset-bottom));
-  width: clamp(36px, 10vh, 60px);
-  height: clamp(52px, 14vh, 82px);
+  /* his brake: 76x110 = 10.6vh x 15.3vh */
+  width: clamp(36px, 10.6vh, 80px);
+  height: clamp(52px, 15.3vh, 116px);
   border-radius: 10px;
   border: 1px solid rgba(230, 59, 52, .55);
   background: linear-gradient(180deg, rgba(230, 59, 52, .20), rgba(230, 59, 52, .06));
@@ -414,7 +430,7 @@
      of the screen belongs to the integrated strip. */
   position: absolute;
   top: calc(12px + env(safe-area-inset-top));
-  right: calc(16px + env(safe-area-inset-right) + 2 * clamp(30px, 8.6vh, 56px) + 2 * clamp(6px, 1.4vh, 10px) + 8px);
+  right: calc(16px + env(safe-area-inset-right) + 2 * clamp(44px, 8.6vh, 56px) + 2 * clamp(6px, 1.4vh, 10px) + 8px);
   display: flex;
   align-items: center;
   gap: clamp(6px, 1.4vh, 10px);
@@ -546,8 +562,8 @@ body #panel .seg button { font-size: 11px; padding: 8px 11px; }
   pointer-events: auto;
 }
 .dh-rnd {
-  width: clamp(30px, 8.6vh, 56px);
-  height: clamp(30px, 8.6vh, 56px);
+  width: clamp(44px, 8.6vh, 56px);
+  height: clamp(44px, 8.6vh, 56px);
   padding: 0;
   border-radius: 50%;
   border: 1px solid transparent;
@@ -576,43 +592,11 @@ body.cam-cockpit .dh-icons { display: none !important; }
 
 
 /* ===== integrated strip + utility row (HUD lane) ===== */
-.dh-map {
-  position: absolute;
-  left: calc(14px + env(safe-area-inset-left));
-  top: calc(14px + env(safe-area-inset-top));
-  width: clamp(64px, 26vh, 108px);
-  height: clamp(64px, 26vh, 108px);
-  border-radius: 50%;
-  overflow: hidden;
-  background: rgba(4, 6, 8, .82);
-  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .40), 0 4px 14px rgba(0, 0, 0, .55);
-}
-.dh-map canvas { width: 100%; height: 100%; display: block; }
-.dh-map__n {
-  position: absolute;
-  top: 2px; left: 50%;
-  transform: translateX(-50%);
-  font-size: clamp(6px, 1.2vh, 8px);
-  font-weight: 700;
-  letter-spacing: .1em;
-  color: rgba(255, 255, 255, .6);
-  text-shadow: 0 1px 3px #000;
-}
-.dh-icons {
-  /* utility icons live with the other utility icons now: same row, same y and
-     same size as the camera and sun, growing leftwards from them. The bottom
-     of the screen belongs to the integrated strip. */
-  position: absolute;
-  top: calc(12px + env(safe-area-inset-top));
-  right: calc(16px + env(safe-area-inset-right) + 2 * clamp(30px, 8.6vh, 56px) + 2 * clamp(6px, 1.4vh, 10px) + 8px);
-  display: flex;
-  align-items: center;
-  gap: clamp(6px, 1.4vh, 10px);
-  pointer-events: auto;
-}
 .dh-ico {
-  width: clamp(30px, 8.6vh, 56px);
-  height: clamp(30px, 8.6vh, 56px);
+  /* 44px floor: the touch minimum. 8.6vh is 33.5px on a 390px-high phone,
+     which put every top icon under the minimum at the smaller viewport. */
+  width: clamp(44px, 8.6vh, 56px);
+  height: clamp(44px, 8.6vh, 56px);
   border-radius: 50%;
   border: 1px solid transparent;
   background: transparent;

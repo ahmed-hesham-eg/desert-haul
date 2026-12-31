@@ -32,7 +32,7 @@ FILES = [
     'assets/brake-air-release.ogg', 'assets/brake-squeal-loop.ogg', 'assets/tyre-scrub.ogg', 'assets/wind-hiss-loop.ogg',
     'assets/basis/basis_transcoder.js', 'assets/basis/basis_transcoder.wasm',
     'src/index.html', 'src/main.js', 'src/world.js', 'src/truck.js', 'src/veh.js',
-    'src/interior.js', 'src/controls.js', 'src/wheel.js', 'src/wheelsplit.js',
+    'src/interior.js', 'src/cabkit.js', 'src/controls.js', 'src/wheel.js', 'src/wheelsplit.js',
     'src/driveline.js', 'src/road.js', 'src/track.js', 'src/version.js',
     'assets/ui/hud.css', 'assets/ui/hud.js', 'assets/ui/garage.css', 'assets/ui/garage.js',
 ]

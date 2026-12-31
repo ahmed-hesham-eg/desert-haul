@@ -78,6 +78,7 @@ const TRAILER_SCRUB = (() => {
 // 2.71 final drive, 40 t. The two numbers below are game rules, not vehicle figures.
 const DRIVE_TOP = 40.0;        // m/s = 144 km/h, above the model's own 138 km/h top, so the
                                // old 33.333 clamp can no longer stop the truck short of 120
+const TANK_L = 400;   // litres: a real tractor tank for this wheelbase
 const REV_TOP = 9.3 / 3.6;     // m/s, the crawler's governed reverse speed
 
 // ---- shift feel ----------------------------------------------------------
@@ -243,6 +244,24 @@ export class Truck {
   constructor() {
     this.root = new THREE.Group();
     this.pos = new THREE.Vector3(0, 0, 6);
+    // WHO WRITES THE TRUCK'S X. QA measured __truck.pos.x stepping 0.0525, 0.2725 and 0.0245 m at
+    // 6.1, 13.8 and 39.7 s with speed, steer, yaw, roll and every contact flag at zero, and the
+    // camera following it exactly. A stack trace on the write names the author in one line.
+    {
+      const p0 = this.pos; let xv = p0.x; let n0 = 0;
+      Object.defineProperty(p0, 'x', {
+        configurable: true, enumerable: true,
+        get() { return xv; },
+        set(v) {
+          if (Math.abs(v - xv) > 1e-6 && n0 < 10) {
+            n0++;
+            const st = (new Error()).stack.split('\n').slice(1, 4).map((l) => l.trim().replace(/\(.*\//, '(')).join(' <- ');
+            console.log('POSX ' + xv.toFixed(4) + ' -> ' + v.toFixed(4) + ' | ' + st);
+          }
+          xv = v;
+        }
+      });
+    }
     this.yaw = 0;
     this.speed = 0;
     this.steer = 0;
@@ -643,7 +662,24 @@ export class Truck {
       // The Scania GLB is the whole truck, not just the cab. In the driver's seat we
       // only want the interior: keep the cabin shell, the wheel, the column and the
       // two needles, hide the body, glass, chassis and wheels.
-      const KEEP = ['Object_17', 'Object_18', 'Object_6', 'SteeringWheel', 'SteeringColumn', 'Needle_Speedo', 'Needle_Tacho', 'Gauge_Faces'];
+      // The model's own instrument face and its two needles are NOT kept any more: the cockpit
+      // kit draws the whole cluster (six gauges, centre column, its own needles) on a canvas, and
+      // the model's Gauge_Faces was sitting in front of it - which is why the kit's cluster never
+      // appeared in any frame and the instrument kept reading as a placeholder. Keeping them was
+      // right while the kit had no cluster. Revert by putting the three names back in this array.
+      // Object_17 STAYS. It is the model's own cab - 6,281 verts, 6.05 x 3.17 x 2.53 m, world
+      // (0, 1.78, 8.31) - and it looked like a flat brown wall because nothing inside the cab was
+      // lighting it: its material is a lit MeshStandardMaterial and the sun is on the outside. One
+      // point light at the driver's head, tested in-page, turns it into a dash, a door card, an
+      // A-pillar and a window frame. The light is CABFILL below. Hiding the shell instead leaves
+      // the kit alone in a sparse box, which is worse.
+      // Gauge_Faces and the two needles are KEPT again: the kit's own cluster is now hidden (see
+      // cabkit's KIT cluster hidden line) because the two were drawing the same instrument at the
+      // same place - the kit's constant projects to about 0.553 of frame width and the model's face
+      // to 0.5634. The model's cluster is the one that stays, so its meshes have to be in the keep
+      // list or the shell's siblings are hidden with everything else.
+      const KEEP = ['Object_17', 'Object_18', 'Object_6', 'SteeringWheel', 'SteeringColumn',
+        'Gauge_Faces', 'Needle_Speedo', 'Needle_Tacho'];
       let kept = 0, hidden = 0;
       root.traverse((o2) => {
         if (!o2.isMesh) return;
@@ -732,6 +768,15 @@ export class Truck {
       for (const nd of [this.needleSpeed, this.needleTacho]) {
         if (!nd) continue;
         nd.userData.restZ = nd.rotation.z;
+        // A lit instrument's needle glows: it is backlit by the same bulb as the face. These are
+        // MeshStandardMaterial lit only by CABFILL, so at night they went dark on a dark face and
+        // the cluster looked dead. Emissive, cloned so the two needles do not share one material.
+        if (nd.material) {
+          nd.material = nd.material.clone();
+          nd.material.emissive = new THREE.Color(0xb9c6d6);
+          nd.material.emissiveIntensity = 0.60;
+          nd.material.needsUpdate = true;
+        }
       }
       console.log('NEEDLE rest z ' + [this.needleSpeed, this.needleTacho].map((n2) => n2 ? (n2.userData.restZ * 180 / Math.PI).toFixed(1) : 'x').join(' / '));
       if (typeof window !== 'undefined') {
@@ -889,8 +934,17 @@ export class Truck {
       // Interior mirror: NOT built here any more. dressCab() in src/cabkit.js builds it, along
       // with the wheel, the dash centre stack, the cluster cowl and the door cards. One cab, one
       // builder - two mirrors in one cab is worse than either alone.
-      addPart(matDark, 0.12, 0.95, 0.16, 1.10, 2.29, 2.80);       // left A-pillar
-      addPart(matDark, 0.12, 0.95, 0.16, -1.10, 2.29, 2.80);      // right A-pillar
+      // A-PILLARS: a post, not a slab. A single matDark box reads as a grey rectangle in the
+      // frame because it has no edge, no foot and nothing breaking its face. Four parts a side:
+      // the post, a lighter trim strip down its inner edge so the pillar has a defined line, a
+      // foot that flares where it meets the dash, and a grab handle. The post keeps the original
+      // 0.95 height and its z 2.80 seat - only its section and its dressing change.
+      for (const sd of [1, -1]) {
+        addPart(matDark, 0.11, 0.95, 0.14, sd * 1.10, 2.29, 2.80);            // the post
+        addPart(matSoft, 0.014, 0.90, 0.022, sd * 1.038, 2.29, 2.79);        // inner edge trim
+        addPart(matDark, 0.17, 0.30, 0.26, sd * 1.08, 1.92, 2.72);            // foot into the dash
+        addPart(matDark, 0.032, 0.20, 0.032, sd * 1.015, 2.10, 2.735);        // grab handle
+      }
       addPart(matDark, 0.11, 1.60, 0.11, 1.16, 1.90, 0.80);       // rear corner posts, z 11.4
       // ---- the door top and the sill: they finish the side aperture -----------------------
       // Probed on v57 with a raycast down the left window: above the belt line the first hit is
@@ -1086,6 +1140,25 @@ export class Truck {
       // model's rim - it traverses wheelRig.spin and Object_6 is under it - so the line only ever
       // reported `Object_6 x0`, a count of zero that reads as a failure and is not one.)
       if (kit) console.log('CABKIT dressed: ' + kit.calls + ' parts, roof cut ' + kit.roofCut);
+      // WHAT IS ACTUALLY RENDERED, as opposed to what was authored. The kit merges geometry by
+      // material, so a part can lose its own map/emissive to the merged group and still look
+      // present. One line per visible mesh: name, material, whether it carries a map and an
+      // emissiveMap, and the emissive hex. Compare this against the frame.
+      if (kit) {
+        const seen = [];
+        holder.traverse((o4) => {
+          if (!o4.isMesh || !o4.visible) return;
+          const m4 = o4.material || {};
+          let nm = o4.name || ''; let q4 = o4.parent;
+          while (!nm && q4) { nm = q4.name || ''; q4 = q4.parent; }
+          const vtx = (o4.geometry && o4.geometry.attributes && o4.geometry.attributes.position)
+            ? o4.geometry.attributes.position.count : 0;
+          seen.push('v' + vtx + ' c#' + (m4.color ? m4.color.getHexString() : '------') + ' ' + nm + '|mat:' + (m4.name || m4.uuid.slice(0, 6)) + '|map:' + (m4.map ? 1 : 0)
+            + '|emap:' + (m4.emissiveMap ? 1 : 0) + '|emi:' + (m4.emissive ? m4.emissive.getHexString() : 'x')
+            + '|ei:' + (m4.emissiveIntensity === undefined ? 'x' : m4.emissiveIntensity));
+        });
+        console.log('CABVISIBLE ' + seen.length + ' :: ' + seen.join(' ; '));
+      }
       // RE-POINT: the inline wheel this file used to build created a node named `steeringRim`, and
       // two blocks below this one look that name up - the cluster shift and the cluster cowl. The
       // inline build is gone, so the kit's own wheel takes the name. Without this the lookups match
@@ -1239,8 +1312,14 @@ export class Truck {
             arch.add(m);
           };
           bar(w2 * 2.56, h2 * 0.26, 0, h2 * 1.20);        // hood over the top
-          bar(w2 * 0.26, h2 * 2.52, -(w2 * 1.14), 0);     // left cheek
-          bar(w2 * 0.26, h2 * 2.52, (w2 * 1.14), 0);      // right cheek
+          // THE TWO CHEEKS ARE GONE. They were this arch's own 0.039 x 0.134 x 0.016 matDark boxes
+          // standing either side of the model's dial face, and in the frame they read as two pale
+          // grey slabs twice the dash's value - measured at world x 0.603-0.642 and 0.259-0.298,
+          // y 2.211-2.345, z 13.190-13.206, projecting to 0.459-0.481 and 0.648-0.672 of frame
+          // width. With the model's own cluster now the one on screen (the kit's is hidden) a
+          // dark box in front of it is a slab, not a cowl. The hood stays: it covers the gap above
+          // the dials, which is what it was for.
+          if (window.__COWL_CHEEKS) { bar(w2 * 0.26, h2 * 2.52, -(w2 * 1.14), 0); bar(w2 * 0.26, h2 * 2.52, (w2 * 1.14), 0); }
           trim.add(arch);
           console.log('COWL half ' + w2.toFixed(3) + ' x ' + h2.toFixed(3) + ' at ' +
             c2.toArray().map((v) => v.toFixed(3)).join(','));
@@ -1265,6 +1344,64 @@ export class Truck {
       };
       cab.rpmNeedle = mkNeedle(0.395, 0.795, 0.448, 0xff3b2f);
       cab.spdNeedle = mkNeedle(0.585, 0.795, 0.448, 0xffb347);
+      // THE MODEL'S FACE AND NEEDLES STAY OFF. The keep list hides them by name earlier, but the
+      // gauge-redraw block below looks the face up BY MATERIAL NAME and re-materialises it, and in
+      // the running page the object is visible again: measured 7 s into the cockpit, Gauge_Faces
+      // visible at 0.882 m from the eye and Needle_Tacho/Speedo at 0.879/0.915 m - a 0.9 m sheet
+      // in front of the driver, which is the brown wall that filled the frame. The kit draws the
+      // whole cluster now, so hide by identity here, after every other block has had its turn.
+      // THEY STAY ON NOW. This loop used to hide all three here, after every other block had had
+      // its turn, because the kit drew the whole cluster. The kit's cluster is hidden instead, so
+      // hiding the model's would leave the cockpit with no instrument at all. Kept as a line that
+      // says which way round it is, so the next reader does not have to infer it from silence.
+      for (const nmOn of ['Gauge_Faces', 'Needle_Speedo', 'Needle_Tacho']) {
+        const oOn = root.getObjectByName(nmOn);
+        if (oOn) { oOn.visible = true; console.log('CABFACE on ' + nmOn + ' visible ' + oOn.visible); }
+        else console.log('CABFACE missing ' + nmOn);
+      }
+
+      // ---- THE CLUSTER MOVES AND SCALES: dial centre to 0.744, box height to 0.153 -----------
+      // Measured on v116 at 1598x719 with the truck at pos.x 0.0000: the model's three gauge
+      // meshes project to a box y 0.5929..0.7247, centre 0.6588, height 0.1299. His reference is
+      // centre 0.744 and height 0.153. The rim's top inside the dials' own horizontal band is
+      // 0.672 ours against 0.654 his - eighteen pixels, close enough that the wheel does not move;
+      // the cluster is what is out, 62 px high and 17 px short. So the gauges move DOWN and scale
+      // UP about their own box centre, which is a world-space transform applied to each mesh in
+      // its parent's own space: local = parentWorld^-1 * W * parentWorld.
+      {
+        const names = ['Gauge_Faces', 'Needle_Speedo', 'Needle_Tacho'];
+        const gs = names.map((n) => root.getObjectByName(n)).filter(Boolean);
+        const cd = root.getObjectByName('centreDisplay');
+        if (gs.length === 3) {
+          root.updateWorldMatrix(true, true);
+          const bb = new THREE.Box3();
+          for (const g of gs) bb.expandByObject(g);
+          const c = bb.getCenter(new THREE.Vector3());
+          const sz = bb.getSize(new THREE.Vector3());
+          const K = 1.178;          // 0.153 / 0.1299, the two measured box heights
+          const DY = -0.071;        // 0.0852 of frame height at 1.50 m depth and fov 31, downward
+          const W = new THREE.Matrix4().makeTranslation(c.x, c.y + DY, c.z)
+            .multiply(new THREE.Matrix4().makeScale(K, K, K))
+            .multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -c.z));
+          const moved = [];
+          for (const m of (cd ? gs.concat([cd]) : gs)) {
+            // skip a mesh whose ancestor is already in the list, or it would be transformed twice
+            let anc = m.parent, nested = false;
+            while (anc) { if (gs.includes(anc) || anc === cd) { nested = true; break; } anc = anc.parent; }
+            if (nested) { moved.push(m.name + '(nested, skipped)'); continue; }
+            const pw = new THREE.Matrix4().copy(m.parent.matrixWorld);
+            const L = new THREE.Matrix4().copy(pw).invert().multiply(W).multiply(pw);
+            m.applyMatrix4(L);
+            moved.push(m.name);
+          }
+          root.updateWorldMatrix(true, true);
+          console.log('CLUSTER transform: k ' + K + ' dy ' + DY + ' m | box was '
+            + sz.toArray().map((v) => v.toFixed(3)).join(' x ') + ' centre '
+            + c.toArray().map((v) => v.toFixed(3)).join(',') + ' | moved ' + moved.join(', '));
+        } else {
+          console.log('CLUSTER transform NOT APPLIED: found ' + gs.length + ' of 3 gauge meshes');
+        }
+      }
 
       // --- cluster face and the live centre display ------------------------------
       // The GLB's own face sheet is near black, but its material carries a full white
@@ -1278,8 +1415,16 @@ export class Truck {
         // unlit: a gauge face is lit from behind, and the cab's point lights were what
         // washed the black face to pale blue-grey at cockpit distance
         const faceTex = gaugeFaceTexture();
+        // 0.86, MEASURED, not chosen: on live v116 with the truck at zero and the kit cluster
+        // hidden, the dial box (projected Gauge_Faces + both needles, 0.482-0.647 x 0.593-0.725 at
+        // 1598x719) reads brightest-0.5-percent 243 against his 209, and darkest-20-percent 7.4
+        // against his 2.9-5.0. This material is MeshBasicMaterial with toneMapped false, so ACES
+        // never touches it and `color` multiplies the map directly: 209/243 = 0.86 lands the
+        // markings on his number and takes the faces to about 6.4. One multiplier cannot satisfy
+        // both (0.75 would put the faces at 5.6 and the markings at 182), and the markings are
+        // what the eye reads as lit, so the faces stay 1.4 high rather than the markings 27 low.
         gaugeMesh.material = new THREE.MeshBasicMaterial({
-          map: faceTex, alphaTest: 0.5, side: THREE.DoubleSide, toneMapped: false
+          map: faceTex, color: 0xdbdbdb, alphaTest: 0.5, side: THREE.DoubleSide, toneMapped: false
         });
         // the face sheet is one quad: recover its plane from its own four vertices so the
         // display sits coplanar with it, between the two dials
@@ -1317,6 +1462,11 @@ export class Truck {
         gaugeMesh.add(disp.mesh);
         cab.centreDisplay = disp;
         cab.gaugeDia = +dia.toFixed(4);
+
+        // REVERTED v132: the dark backing quad shipped in v130/v131 as a 665 px slab across the
+        // windscreen. It was sized from the sheet's in-plane spans and came out 0.729 m wide at
+        // 1.5 m from the eye. Removed until it is sized against the cluster's own measured
+        // bounds. The model's baked dials are visible again beside our face - known, open.
 
         // The cluster is the only light in his cabin: header 2.2, dash 36, rim 34, wheel interior
         // 10 at dusk. One small warm light at the cluster centre, range 0.6 m and decay 2, so it
@@ -1454,7 +1604,12 @@ export class Truck {
     // to 1.356 m ahead of it. In cabPivot space, so the cab's absolute position does not matter.
     // window.__CAB_EYE (set from URL params in main.js) overrides this whole object - a build that
     // "did not move" may simply have been overridden.
-    const EY = 2.461, EZ = 5.735, TILT = -0.40;  // was 2.00: the horizon sat at ~36 percent of frame height, his centre column reads 43.8 (7.8 percent, about 2.4 deg up). Negative TILT aims the target ABOVE the eye, pushing the horizon DOWN the frame.
+    // TILT 1.97, not 1.50: the horizon spec is 43.8 percent of frame height at vertical fov 31,
+    // which is atan((0.5 - 0.438) x 2 x tan(15.5 deg)) = 1.97 degrees of downward pitch. QA read
+    // camera.rotation.x at -1.500 on v112, so the deficit was 0.470 degrees = 1.52 percent of
+    // frame height. This is set from the angle, not tuned against a pixel row: the row detector
+    // finds the terrain silhouette (a bank on the left, open ground on the right), not the horizon.
+    const EY = 2.461, EZ = 5.735, TILT = 1.97;  // was 1.50, and 2.00 before that
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.568, y: EY, z: EZ, tx: 0.568, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
     // A rigid eye means the whole dash swings up the frame on every throttle input - 12 percent
@@ -1470,6 +1625,18 @@ export class Truck {
     this.eyeRig.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
     this.eyeBaseY = eyeFit.y; this.eyeBaseZ = eyeFit.z;
     cabPivot.add(this.eyeRig);
+    // THE CAB HAS NEVER BEEN LIT FROM THE INSIDE. Object_17 - the model's own cab - is a lit
+    // MeshStandardMaterial, and every light we had was outside it or below it, so its inner faces
+    // rendered as one flat brown surface (measured stdev 0.7 over the binnacle box, i.e. no shape
+    // at all). This is one warm point light at the driver's head, the same test that turned that
+    // flat wash into a dash, a door card, an A-pillar and a window frame in a single frame.
+    {
+      const cabDriverFill = new THREE.PointLight(0xfff2e0, 3.0, 6.0, 1.0);
+      cabDriverFill.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
+      cabDriverFill.name = 'cabDriverFill';
+      cabPivot.add(cabDriverFill);
+      console.log('CABFILL driver fill at ' + [eyeFit.x, eyeFit.y, eyeFit.z].map((v) => v.toFixed(3)).join(',') + ' | 0xfff2e0 i3.0 d6.0 decay1');
+    }
     this.eye = new THREE.Object3D();
     this.eye.position.set(0, 0, 0);
     this.eyeRig.add(this.eye);
@@ -1483,7 +1650,11 @@ export class Truck {
       this.eyeRig.updateWorldMatrix(true, true);
       const eyeW = this.eye.getWorldPosition(new THREE.Vector3());
       kit.clearAround(eyeW);
-      console.log('CLEARAROUND at eye world ' + eyeW.toArray().map((v) => v.toFixed(3)).join(','));
+      // Print the three values that decide whether a "wall" frame is real: where the page was
+      // loaded from, whether the eye was overridden by a URL parameter, and where the camera is.
+      console.log('CLEARAROUND at eye world ' + eyeW.toArray().map((v) => v.toFixed(3)).join(',')
+        + ' | href ' + (typeof location !== 'undefined' ? location.href : 'n/a')
+        + ' | __CAB_EYE ' + (typeof window !== 'undefined' && window.__CAB_EYE ? JSON.stringify(window.__CAB_EYE) : 'unset'));
       return true;
     };
     console.log('CLEARAROUND deferred to the first update');
@@ -1603,8 +1774,28 @@ export class Truck {
   }
 
   update(dt, input) {
+    // CAMERA WALK INSTRUMENTATION. The cockpit camera copies the eye's WORLD position every frame
+    // (main.js:259-266), and eyeRig.position is set once from eyeFit with only its .y rewritten -
+    // so if the camera walks, one of these three is moving. Log on change, with a timestamp, so the
+    // walk names its own author instead of us sampling different moments of it.
+    if (this.eyeRig && this.eyeRig.parent) {
+      const piv = this.eyeRig.parent;
+      const wp = new THREE.Vector3(); piv.getWorldPosition(wp);
+      const k = wp.x.toFixed(4) + '|' + piv.position.x.toFixed(4) + '|' + this.eyeRig.position.x.toFixed(4);
+      if (this.__eyeKey !== k) {
+        this.__eyeKey = k;
+        console.log('EYEWALK pivot world x ' + wp.x.toFixed(4) + ' | pivot local x ' + piv.position.x.toFixed(4)
+          + ' | eyeRig local x ' + this.eyeRig.position.x.toFixed(4)
+          + ' | t ' + ((typeof performance !== 'undefined') ? performance.now().toFixed(0) : '?'));
+      }
+    }
     if (!this.__clearedAround && typeof this.clearAroundEye === 'function' && this.clearAroundEye()) this.__clearedAround = true;
     this.time += dt;
+    // one token per rendered frame, so the contact resolver below can be idempotent across the
+    // sub-steps this update is about to run
+    this._frameNo = (this._frameNo || 0) + 1;
+    this._shoveFrame = 0;
+    this._shoveVeh = null;
     // where every vehicle is, once for the whole frame: the world rewrites its instance
     // matrices once per frame, so reading them per substep would only re-read the same numbers
     this.sampleTraffic();
@@ -1858,6 +2049,7 @@ export class Truck {
       o.hf = b.front;
       o.hb = b.back;
       o.mass = b.kind === 'car' ? TRAFFIC_MASS.car : TRAFFIC_MASS.truck;
+      o.body = b;                 // the world's own entry, so a parked truck can push THE VEHICLE
       const va = b.va === undefined ? (b.v || 0) : b.va;
       o.vx = o.fx * va;
       o.vz = o.fz * va;
@@ -1913,17 +2105,66 @@ export class Truck {
       if (!hit) continue;
       if (pairT > best) { best = pairT; bdx = pdx; bdz = pdz; bo = o; bAlong = pAlong; }
     }
-    if (!bo || !(best > 0)) { this.trafficContact = false; this.trafficPenetration = 0; this.trafficImpact = 0; this._tveh = null; return; }
-    // the shove. Bounded, so a contact can never teleport the rig past a rail in one step, and
-    // exactly the overlap - no margin - so the next frame starts from a clean boundary instead
-    // of a gap the rig has to close again before it can touch.
-    const push = Math.min(best, bAlong ? TRAFFIC_PUSH_MAX : TRAFFIC_SHOVE_RATE);
-    this.pos.x += bdx * push;
-    this.pos.z += bdz * push;
+    if (!bo || !(best > 1e-3)) { this.trafficContact = false; this.trafficPenetration = 0; this.trafficImpact = 0; this._tveh = null; return; }
+    // ---- THE GATE, and why it is here rather than before the loop above -------------------
+    // `best` is the smallest separating-axis overlap, so a contact is a real overlap of more
+    // than a millimetre or it is float noise on a boundary the rig is already sitting on. And
+    // the state is written BEFORE the rig moves: the parked slide got through because the flags
+    // were set after the positional write, so a trap that read them at the write saw
+    // `trafficContact` false on a frame that had just shoved the rig a quarter of a metre.
     this.trafficHits = 1;
     this.trafficContact = true;
     this.trafficPenetration = best;
     this.trafficAlong = bAlong;
+    // the shove. Bounded, so a contact can never teleport the rig past a rail in one step, and
+    // exactly the overlap - no margin - so the next frame starts from a clean boundary instead
+    // of a gap the rig has to close again before it can touch.
+    // IDEMPOTENT WITHIN A FRAME: update() runs up to four sub-steps, and one contact resolves
+    // once, not once per sub-step. Without this a single contact walked the parked rig 0.35 m
+    // sideways inside one frame, and every composition and horizon measurement after it was
+    // taken on a truck sitting off its own axis.
+    const again = (this._shoveFrame === this._frameNo && this._shoveVeh === bo);
+    if (!again) {
+      const push = Math.min(best, bAlong ? TRAFFIC_PUSH_MAX : TRAFFIC_SHOVE_RATE);
+      // ---- WHO MOVES? ---------------------------------------------------------------------
+      // A PARKED truck does not get shoved 27 cm sideways by a passing car: the car goes round
+      // it. QA's v116 contact log showed the real shape - six contacts in 1,450 frames, overlaps
+      // of 5.2 cm, 27.3 cm, 2.3 cm, 3.6 mm, 3.6 mm and 5.5 cm, shove == overlap in five of six,
+      // `along false` every time - i.e. pure depenetration of the PLAYER by traffic that drove
+      // into him while he stood still. Nothing restored him afterwards, so he stayed where the
+      // last one left him (-0.3250) and every composition measurement after that was taken on a
+      // truck off its own axis. So when the player is not moving, the VEHICLE is depenetrated
+      // instead and the player stays put. The world rewrites its instance matrices once a frame,
+      // so this does not stop the vehicle coming back - it stops the PLAYER moving, which is the
+      // property every measurement needs.
+      const playerParked = Math.abs(this.speed) < 0.05;
+      if (playerParked && bo.body && bo.body.mesh && bo.body.i !== undefined) {
+        const mv = _tm4.identity();
+        bo.body.mesh.getMatrixAt(bo.body.i, mv);
+        mv.elements[12] -= bdx * push;
+        mv.elements[14] -= bdz * push;
+        bo.body.mesh.setMatrixAt(bo.body.i, mv);
+        bo.body.mesh.instanceMatrix.needsUpdate = true;
+        bo.cx -= bdx * push; bo.cz -= bdz * push;   // keep this frame's cache honest
+      } else {
+        this.pos.x += bdx * push;
+        this.pos.z += bdz * push;
+      }
+      this._shoveFrame = this._frameNo;
+      this._shoveVeh = bo;
+      if ((this._tlog = (this._tlog || 0) + 1) <= 6) {
+        console.log('TRAFFIC contact #' + this._tlog + ': overlap ' + best.toFixed(4) + ' m, shove '
+          + (bdx * push).toFixed(4) + ',' + (bdz * push).toFixed(4)
+          + ' | pos ' + this.pos.x.toFixed(4) + ',' + this.pos.z.toFixed(4)
+          + ' | along ' + bAlong + ' | frame ' + this._frameNo
+          + ' | body i ' + (bo.body && bo.body.i !== undefined ? bo.body.i : '?')
+          + ' kind ' + (bo.body ? (bo.body.kind || '?') : '?')
+          + ' at ' + bo.cx.toFixed(2) + ',' + bo.cz.toFixed(2)
+          + ' vel ' + Math.hypot(bo.vx, bo.vz).toFixed(2) + ' m/s'
+          + ' | playerSpeed ' + this.speed.toFixed(3)
+          + ' | moved ' + (Math.abs(this.speed) < 0.05 ? 'VEHICLE' : 'PLAYER'));
+      }
+    }
     // --- and what it costs in speed ---
     // Mass-weighted and inelastic along the road: the closing speed is shared between the two
     // bodies instead of being handed back to the player. A 40 t rig meeting a 1.5 t car barely
@@ -2065,6 +2306,62 @@ export class Truck {
     const engineBrake = this.dl.engTorque < 0 ? -this.dl.engTorque * this.dl.ratio()
       * GEARBOX.efficiency / VEHICLE.wheelR : 0;
     const brakeForce = brake * VEHICLE.brakeDecel * this.mass * Math.sign(this.speed);
+    // --- fuel and coolant: REAL STATE, so the two small dials have something behind them ---
+    // A gauge whose needle does not move is a lie in the instrument panel, the same way a Buy
+    // button that fires into nothing is. These two are physical, they are integrated from the
+    // engine's own output, and they are what the fuel and temperature needles will read.
+    //
+    // FUEL. Burn rate from shaft work at a brake-specific consumption of 210 g/kWh (a DC13's
+    // published island sits at 195-215) and diesel at 840 g/L:
+    //   210 g/kWh / 3.6e6 J/kWh = 5.833e-5 g/J; / 840 g/L = 6.944e-8 L/J.
+    // A 400 L tank is the real capacity of a tractor with this wheelbase. At full power the
+    // engine burns 75 L/h; at a cruise of 150 kW it burns 37 L/h, and over this 2,003 m route
+    // that is about 1.2 L, or 0.3 percent of the gauge - which is why the CENTRE COLUMN carries
+    // the range readout: the needle is honest and slow, the number is visibly alive.
+    if (this.fuelL === undefined) {
+      this.fuelL = TANK_L;
+      this.coolantC = 20;          // ambient at a cold start
+      this.l100 = 35;              // seed consumption, replaced by the running average
+      this.rangeKm = this.fuelL / this.l100 * 100;
+    }
+    {
+      const shaftW = Math.max(0, this.dl.engTorque) * Math.max(0, this.we || (this.rpm * Math.PI / 30));
+      const lPerS = shaftW * 6.944e-8;
+      this.fuelL = Math.max(0, this.fuelL - lPerS * h);
+      // CONSUMPTION OVER A WINDOW, NOT INSTANTLY. Litres per hour divided by current speed
+      // reads 96.8 L/100 km during acceleration and halved the range in one minute - a number
+      // that looks plausible and is wrong. Integrate the litres actually burned and the metres
+      // actually travelled, and divide those: the same lesson as the edge-density operator,
+      // the number has to be measured over the right interval or it measures the wrong thing.
+      this._usedL = (this._usedL || 0) + lPerS * h;
+      this._winL = (this._winL || 0) + lPerS * h;
+      this._winM = (this._winM || 0) + Math.abs(this.speed) * h;
+      this._winT = (this._winT || 0) + h;
+      if (this._winT >= 20) {                       // 20 s window, then roll it
+        if (this._winM > 60) this.l100 = this._winL * 100 / (this._winM / 1000);
+        this._winL = 0; this._winM = 0; this._winT = 0;
+      }
+      this.litresUsed = this._usedL;
+      this.rangeKm = this.fuelL / Math.max(8, this.l100) * 100;
+      this.fuelFrac = this.fuelL / TANK_L;
+      // COOLANT. First-order lag toward a thermostat: cold at 20 C, 90 C when warm, and load
+      // sets how fast it gets there. A needle that climbs over the first minute and then settles
+      // is alive in a way a player notices; a needle pinned at the middle is not.
+      const load = Math.min(1, shaftW / 320000);
+      const target = 20 + 72 * (0.30 + 0.70 * load) - Math.min(12, Math.abs(this.speed) * 0.35);
+      const tau = this.coolantC < target ? 55 : 140;
+      this.coolantC += (target - this.coolantC) * Math.min(1, h / tau);
+      this.coolantFrac = Math.min(1, Math.max(0, (this.coolantC - 20) / 70));
+      this.fuelFrac = Math.min(1, Math.max(0, this.fuelFrac));
+      if (!this._fuelLogged || this.fuelL < this._fuelLogged - 0.25) {
+        this._fuelLogged = this.fuelL;
+        console.log('FUEL ' + this.fuelL.toFixed(2) + ' L of ' + TANK_L + ' | used ' + (TANK_L - this.fuelL).toFixed(2)
+          + ' L | used ' + this._usedL.toFixed(2) + ' | ' + this.l100.toFixed(1) + ' L/100km | range ' + this.rangeKm.toFixed(0) + ' km | needle '
+          + this.fuelFrac.toFixed(4) + ' | COOLANT ' + this.coolantC.toFixed(1) + ' C target ' + target.toFixed(1)
+          + ' load ' + load.toFixed(2));
+      }
+    }
+
     this.dbg = { drive: Math.round(drive), drag: Math.round(drag), roll: Math.round(rollRes),
       eb: Math.round(engineBrake), bf: Math.round(brakeForce), acc: +this.accel.toFixed(3),
       h: +h.toFixed(4), thr: +throttle.toFixed(2), shiftT: +this.shiftT.toFixed(2),
