@@ -241,6 +241,17 @@ export function createInput(root) {
     state.brake = brk;
     state.steerAngle = steerAngle;        // radians: what both wheels show
     state.steer = steerAngle / WHEEL_LOCK; // -1..1: what the road wheels get
+    // A DETERMINISTIC INPUT FOR THE HARNESS. The physics step can be owned by the harness
+    // (__MANUAL + __step) but the input could not: it is recomputed from keys once per RENDERED
+    // frame, so at 0.1-5 fps a "300 ms tap" is a slice of simulated time nobody controls, and a
+    // reproduction that depends on it is not a reproduction. Setting `manual` replaces the
+    // ramped values outright, so the same call produces the same input at any frame rate.
+    if (state.manual) {
+      state.throttle = state.manual.throttle;
+      state.brake = state.manual.brake || 0;
+      state.steer = state.manual.steer || 0;
+      state.steerAngle = state.steer * WHEEL_LOCK;
+    }
     state.ctrl = CTRL;
     state.ctrlSens = CTRL.sens;
     state.wheelAngle = steerAngle;
@@ -267,6 +278,19 @@ export function createInput(root) {
     for (const n of Object.keys(pad)) setPad(n, false);
     steerAngle = 0;
     if (wheelInner) wheelInner.style.transform = 'rotate(0rad)';
+  };
+  // HARNESS INPUT, ON THE OBJECT THE TRUCK READS. createInput returns `state` and truck.update()
+  // reads its fields directly, so an override applied only inside update() does nothing in a
+  // probe that never yields a frame - which is exactly how a whole probe ran at zero throttle.
+  state.setDrive = (m) => {
+    state.manual = m;
+    if (m) {
+      state.throttle = m.throttle;
+      state.brake = m.brake || 0;
+      state.steer = m.steer || 0;
+      state.steerAngle = (m.steer || 0) * WHEEL_LOCK;
+    }
+    return true;
   };
   state.has = has;
   state.keys = keys;
@@ -697,6 +721,9 @@ export function createAudio(opts) {
 
   return {
     start,
+    // harness input: null hands control back to the keys. The wrapper object is what callers
+    // hold, so the override has to be set on the internal state through this, not by writing a
+    // property onto the wrapper - that silently did nothing for a whole probe.
     update,
     airBrake,
     impact,

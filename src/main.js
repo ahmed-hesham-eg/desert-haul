@@ -715,7 +715,7 @@ function frame(now) {
   if (started && truck && !routeDone && !portraitPaused && !uiPaused()) {
     window.__LOOP.playing++;
     input.update(dtRaw, truck.speed);
-    if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
+    if (input.has('r')) doReset();
     // fixed timestep: a slow frame slows the picture, never the simulation
     // __MANUAL exists only so a capture harness can own the clock: it skips the loop's own
     // stepping and lets window.__step(n) advance the same truck.update with the same input.
@@ -869,6 +869,11 @@ function frame(now) {
       simAcc = 0;
       return true;
     },
+    // deterministic drive: pass null to hand control back to the keys
+    drive(t, b, s) {
+      if (!input || !input.setDrive) return false;
+      return input.setDrive((t === null || t === undefined) ? null : { throttle: +t, brake: +(b || 0), steer: +(s || 0) });
+    },
     complete() {
       if (!truck || routeDone) return false;
       finishRoute();
@@ -881,7 +886,11 @@ function frame(now) {
     camMode, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
     x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
     ft: ftStats, ftIdx, railContact: truck ? !!truck.barrierContact : false, barrierHits: truck ? (truck.barrierHits || 0) : 0,
-    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake,
+    // `truck.dbg` IS AN OBJECT, NOT A METHOD, and the driveline's own dbg() lives on truck.dl.
+    // Publishing `truck.dbg()` threw "U.dbg is not a function" on every probe all afternoon, so
+    // the clutch state was unreadable by anyone. Merge both into one snapshot.
+    dbg: () => (truck ? Object.assign({}, truck.dbg || {}, (truck.dl && truck.dl.dbg) ? truck.dl.dbg() : {}) : null),
+    thr: input.throttle, brk: input.brake,
     // grip and gearbox state: without these there is no way to see wheelspin or a held gear
     // from outside, which is exactly how a slip figure that never fires went unnoticed
     wheelSlip: truck ? +(truck.wheelSlip || 0).toFixed(4) : 0,
@@ -1283,15 +1292,27 @@ function applyCabVisibility() {
 document.querySelectorAll('#panel [data-cam]').forEach((b) => {
   b.addEventListener('click', () => setCam(b.dataset.cam));
 });
-$('resetBtn').addEventListener('click', () => {
-  if (truck) { truck.reset(); camPos.set(0, 6, -12); input.reset(); }
-});
+// ONE RESET PATH. The hint said "R to reset" and R did not reset, because the key had its own
+// three lines and the button had another three. Anything that wants to reset the truck calls
+// this, so a hint and a button cannot drift apart again.
+function doReset() {
+  if (!truck) return;
+  truck.reset();
+  camPos.set(0, 6, -12);
+  input.reset();
+}
+$('resetBtn').addEventListener('click', doReset);
 window.addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'c') setCam(camMode === 'cockpit' ? 'chase' : 'cockpit');
   // H drops the trailer or picks it up: the only way to drive the tractor as a bobtail.
   // Dropping it leaves it where it came off; picking it up needs the tractor within 10 m
   // of the kingpin and under 2 m/s, so it cannot be collected from across the map.
   if (e.key.toLowerCase() === 'h' && truck && started) { truck.setCoupled(!truck.coupled); hitchLabel(); }
+  // THE START SCREEN SAYS "R TO RESET" AND R DID NOTHING. The in-loop reset keyed off the input
+  // map, which does not carry 'r', so a stuck player pressed the key the game told them to press
+  // and the truck kept driving. R now runs the same path as the reset button, held input
+  // included, so the two cannot drift apart.
+  if (e.key.toLowerCase() === 'r' && truck && started) doReset();
 });
 {
   const cv = $('c');
