@@ -306,7 +306,7 @@
 
 <div id="rotate"><div class="ph"></div><p>Turn your phone sideways to drive.</p></div>
 
-<script src="./bundle.js?v=2026-12-31T09:20:39Z"></script>
+<script src="./bundle.js?v=2026-12-31T09:27:43Z"></script>
 <script src="./assets/ui/hud.js" defer></script>
 <script src="./assets/ui/garage.js" defer></script>
 <script>
@@ -324,6 +324,44 @@
     go.classList.add('waiting');
     go.textContent = 'Loading\u2026';
   }, true);
+})();
+/* A COLD LOAD CAN DIE SILENTLY AND LEAVE A PERMANENT 0%. A truncated bundle.js is a script that
+   never finishes evaluating: nothing after it runs, there is no error to catch, and the loader
+   sits at 0 percent for ever. On a phone on mobile data that is not an edge case. This guard
+   watches for two things - a bundle that never ran at all, and a boot that stopped advancing -
+   and offers a button that re-requests the bundle with a cache-buster instead of reloading into
+   whatever the cache is holding. */
+(function () {
+  var t = 0, last = null, same = 0, shown = false;
+  function offer() {
+    if (shown || window.__READY) return;
+    shown = true;
+    var l = document.getElementById('loading');
+    if (!l) return;
+    l.classList.remove('hide');
+    var old = document.getElementById('bootRetry');
+    if (old) old.remove();
+    var b = document.createElement('button');
+    b.id = 'bootRetry';
+    b.className = 'retry';
+    b.textContent = 'Reload';
+    b.addEventListener('click', function () {
+      b.textContent = 'Reloading\u2026';
+      var s = document.createElement('script');
+      s.src = './bundle.js?r=' + Date.now();
+      document.body.appendChild(s);
+      shown = false; t = 0; same = 0; last = null;
+    });
+    l.appendChild(b);
+  }
+  setInterval(function () {
+    if (window.__READY) return;
+    t++;
+    if (!window.__BOOT) { if (t >= 12) offer(); return; }   // the bundle never evaluated
+    var st = window.__BOOT.stage + '|' + (window.__BOOT.pct === undefined ? '' : window.__BOOT.pct);
+    if (st === last) { same++; } else { last = st; same = 0; }
+    if (same >= 25) offer();                                 // it ran, then stopped advancing
+  }, 1000);
 })();
 </script>
 </body>
