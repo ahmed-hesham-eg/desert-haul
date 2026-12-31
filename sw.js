@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v123';   // v123: minimap sizes to its box, re-fits on route shape; one renderer only (hud.js drawMap to be removed by the HUD lane)
+const CACHE = 'desert-haul-v124';   // v124: one map renderer (hud.js drawMap retired), hud.css de-duplicated
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

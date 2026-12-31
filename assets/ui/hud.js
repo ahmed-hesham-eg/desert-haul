@@ -127,160 +127,14 @@
   const road = { halfWidth: 4.2, length: 2000 };   // world: 8.4 m wide, 2 km long, x = 0
   let route = null;
 
-  /* ---- 4b. the world's own path ----------------------------------------
-     The map must never disagree with the road it maps, so it does not carry
-     its own geometry: it samples the same pathPlace(along, lateral) the world
-     builds the road from. If that function is not on the page yet the map
-     falls back to the straight schematic it drew before, so nothing breaks
-     before the world half lands.
-     Contract used: pathPlace(along, lateral) -> a point with x and z (either
-     {x,z} or {position:{x,z}} or [x,z]) and, for the centreline, a heading.
-     Set window.__DH_PATH_MAP = false to turn the whole thing off. */
-  const PATH_STEP = 5;        // metres: a 60 m radius corner reads as a curve
-  const VIEW_AHEAD = 140, VIEW_BEHIND = 100;
-
-  function pathPlaceFn() {
-    if (window.__DH_PATH_MAP === false) return null;
-    const p = window.__path || window.DesertWorld || null;
-    return p && typeof p.pathPlace === 'function' ? p.pathPlace.bind(p) : null;
-  }
-  function normPoint(r) {
-    if (!r) return null;
-    if (Array.isArray(r)) return { x: +r[0], z: +r[1], h: +r[2] || 0 };
-    const pos = r.position || r.pos || r.point || r;
-    const x = pos && pos.x !== undefined ? +pos.x : (Array.isArray(pos) ? +pos[0] : NaN);
-    const z = pos && pos.z !== undefined ? +pos.z : (pos && pos.y !== undefined ? +pos.y : (Array.isArray(pos) ? +pos[1] : NaN));
-    const hRaw = r.heading !== undefined ? +r.heading : (r.h !== undefined ? +r.h : (r.yaw !== undefined ? +r.yaw : NaN));
-    if (!isFinite(x) || !isFinite(z)) return null;
-    return { x, z, h: isFinite(hRaw) ? hRaw : null };
-  }
-  function polyline(place, along0, along1, step, lateral) {
-    const out = [];
-    for (let a = along0; a <= along1 + 1e-6; a += step) {
-      const p = normPoint(place(a, lateral));
-      if (p) out.push({ a, x: p.x, z: p.z, h: p.h });
-    }
-    return out;
-  }
-
-  function drawMap() {
-    if (!ctx) return;
-    const s = stats();
-    const S = mapCv.width, cx = S / 2, cy = S / 2, R = S / 2 - 1;
-    const ppm = (S / 2) / 80;
-
-    ctx.clearRect(0, 0, S, S);
-    ctx.save();
-    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = '#120f0c'; ctx.fillRect(0, 0, S, S);
-
-    const place = pathPlaceFn();
-    if (s && place) {
-      /* the truck is placed by route distance on the polyline, never by
-         projecting its world position onto a straight axis */
-      const d = +(s.distance || 0);
-      const a0 = Math.max(0, d - VIEW_BEHIND), a1 = Math.min(road.length, d + VIEW_AHEAD);
-      const centre = polyline(place, a0, a1, PATH_STEP, 0);
-      const truck = normPoint(place(d, 0)) || (centre.length ? centre[0] : null);
-      if (truck && truck.h === null) truck.h = +(s.yaw || 0);
-      if (truck && centre.length > 1) {
-        const hw = road.halfWidth * 1.9;
-        const left = polyline(place, a0, a1, PATH_STEP, -hw - 2.6);
-        const right = polyline(place, a0, a1, PATH_STEP, hw + 2.6);
-        const lIn = polyline(place, a0, a1, PATH_STEP, -hw);
-        const rIn = polyline(place, a0, a1, PATH_STEP, hw);
-
-        /* heading-up, handed correctly: world (x,z) -> canvas (x,-z) keeps a
-           right-hander bending right, and forward points up the disc */
-        ctx.translate(cx, cy);
-        ctx.rotate(-(truck.h || 0));
-        ctx.scale(ppm, -ppm);
-        ctx.translate(-truck.x, -truck.z);
-
-        const band = (L, Rr, fill) => {
-          if (L.length < 2 || Rr.length < 2) return;
-          ctx.beginPath();
-          ctx.moveTo(L[0].x, L[0].z);
-          for (let i = 1; i < L.length; i++) ctx.lineTo(L[i].x, L[i].z);
-          for (let i = Rr.length - 1; i >= 0; i--) ctx.lineTo(Rr[i].x, Rr[i].z);
-          ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
-        };
-        band(left, right, 'rgba(120,102,76,.92)');
-        band(lIn, rIn, 'rgba(196,203,212,1)');
-
-        // 100 m markers along the real path, drawn across it
-        ctx.strokeStyle = 'rgba(40,42,46,.45)'; ctx.lineWidth = 0.7;
-        for (let m = Math.ceil(a0 / 100) * 100; m <= a1; m += 100) {
-          const l = normPoint(place(m, -hw)), r2 = normPoint(place(m, hw));
-          if (!l || !r2) continue;
-          ctx.beginPath(); ctx.moveTo(l.x, l.z); ctx.lineTo(r2.x, r2.z); ctx.stroke();
-        }
-
-        // the route: the centreline itself, not a straight segment
-        ctx.strokeStyle = 'rgba(226,42,52,.82)'; ctx.lineWidth = 3.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        ctx.beginPath(); ctx.moveTo(centre[0].x, centre[0].z);
-        for (let i = 1; i < centre.length; i++) ctx.lineTo(centre[i].x, centre[i].z);
-        ctx.stroke();
-
-        // route end, if the end is inside the window
-        if (a1 >= road.length - 0.5) {
-          const e = normPoint(place(road.length, 0));
-          const el = normPoint(place(road.length, -hw - 1.5)), er = normPoint(place(road.length, hw + 1.5));
-          if (e && el && er) {
-            ctx.strokeStyle = 'rgba(255,74,61,.9)'; ctx.lineWidth = 2.4;
-            ctx.beginPath(); ctx.moveTo(el.x, el.z); ctx.lineTo(er.x, er.z); ctx.stroke();
-          }
-        }
-        ctx.restore();
-      } else {
-        ctx.restore();
-        drawStraightMap(s, cx, cy, S, ppm);
-      }
-    } else if (s) {
-      ctx.restore();
-      drawStraightMap(s, cx, cy, S, ppm);
-    } else {
-      ctx.restore();
-    }
-
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = 'rgba(0,0,0,.85)';
-    ctx.lineWidth = S * 0.011;
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, -S * 0.105);
-    ctx.lineTo(S * 0.072, S * 0.080);
-    ctx.lineTo(0, S * 0.038);
-    ctx.lineTo(-S * 0.072, S * 0.080);
-    ctx.closePath();
-    ctx.fill(); ctx.stroke();
-    ctx.restore();
-  }
-
-  /* the pre-path schematic, kept as the fallback while no path is on the page */
-  function drawStraightMap(s, cx, cy, S, ppm) {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(Math.PI + (s.yaw || 0));
-    ctx.scale(ppm, ppm);
-    ctx.translate(-(s.x || 0), -(s.distance || 0));
-    const hw = road.halfWidth * 1.9;
-    ctx.fillStyle = 'rgba(120,102,76,.92)';
-    ctx.fillRect(-hw - 2.6, -80, hw * 2 + 5.2, road.length + 160);
-    ctx.fillStyle = 'rgba(196,203,212,1)';
-    ctx.fillRect(-hw, -80, hw * 2, road.length + 160);
-    ctx.strokeStyle = 'rgba(40,42,46,.45)'; ctx.lineWidth = 0.7;
-    for (let z = 0; z <= road.length; z += 100) {
-      ctx.beginPath(); ctx.moveTo(-hw, z); ctx.lineTo(hw, z); ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(226,42,52,.82)'; ctx.lineWidth = 3.2; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(0, -80); ctx.lineTo(0, road.length); ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,74,61,.9)'; ctx.lineWidth = 2.4;
-    ctx.beginPath(); ctx.moveTo(-hw - 1.5, road.length); ctx.lineTo(hw + 1.5, road.length); ctx.stroke();
-    ctx.restore();
-  }
+  /* ---- 4b. the minimap ------------------------------------------------
+     The disc is drawn by the world's own module (src/minimap.js): it fits the
+     real route centreline the road is built from, sizes itself from this box
+     with a ResizeObserver, and has a test that fails if the map flattens.
+     This file used to draw a straight-line schematic on the same canvas, so
+     two renderers raced and whichever ran last won. The drawing is retired
+     here; the canvas and its box stay, and hud.css owns the disc's size.
+     drawMap() remains on the API as a no-op so any caller still finds it. */
 
   /* ---- 5. trip clock and mission distance ------------------------------ */
   const timeEl = $('dhTime');
@@ -315,7 +169,6 @@
         objEl.textContent = left <= 1 ? 'Route complete' : 'Reach the end of the route';
       }
     }
-    if (live) drawMap();
     setTimeout(tickClock, 250);
   }
   if (timeEl || statusEl || mapCv) tickClock();
@@ -488,13 +341,12 @@
         if (statusEl && m.status != null) statusEl.textContent = m.status;
       }
     },
-    setRoute(points) { route = Array.isArray(points) ? points : null; drawMap(); },
+    setRoute(points) { route = Array.isArray(points) ? points : null; },
     setRoad(r) {
       if (r && r.halfWidth) road.halfWidth = r.halfWidth;
       if (r && r.length) road.length = r.length;
-      drawMap();
     },
-    drawMap,
+    drawMap() { /* retired: src/minimap.js owns #dhMapCanvas */ },
     openGarage
   };
 })();

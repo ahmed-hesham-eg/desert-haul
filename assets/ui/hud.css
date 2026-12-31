@@ -581,17 +581,6 @@ body.cam-cockpit .dh-icons { display: none !important; }
 
 
 /* ===== integrated strip + utility row (HUD lane) ===== */
-.dh-map canvas { width: 100%; height: 100%; display: block; }
-.dh-map__n {
-  position: absolute;
-  top: 2px; left: 50%;
-  transform: translateX(-50%);
-  font-size: clamp(6px, 1.2vh, 8px);
-  font-weight: 700;
-  letter-spacing: .1em;
-  color: rgba(255, 255, 255, .6);
-  text-shadow: 0 1px 3px #000;
-}
 .dh-icons {
   /* utility icons live with the other utility icons now: same row, same y and
      same size as the camera and sun, growing leftwards from them. The bottom
