@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v120';   // v120: minimap installed (route map drawn from the world path)
+const CACHE = 'desert-haul-v121';   // v121: minimap re-fit on route shape (supersedes v120's straight-fit bug)
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
