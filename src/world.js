@@ -1675,6 +1675,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     const __g3 = performance.now();
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
+    mesh.name = 'terrain_ground';
     group.add(mesh);
     // WHICH PART OF THE GROUND IS SLOW: the vertex loop, the index build, the normals, or the
     // material and mesh. Three numbers, printed once, so the 385-microseconds-per-vertex claim
@@ -1768,6 +1769,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     ridgeMats.push(mat);
     const m = new THREE.Mesh(merged, mat);
     m.frustumCulled = false;
+    m.name = 'ridges_far';
     group.add(m);
   }
   step();
@@ -1848,6 +1850,7 @@ export async function buildWorld(scene, renderer, onProgress) {
   }
   const road = new THREE.Mesh(roadGeo, roadMat);
   road.receiveShadow = true;
+  road.name = 'road_surface';
   group.add(road);
 
   // gravel verge, a touch darker and rougher than the sand, with a worn edge
@@ -1893,6 +1896,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     }
     const verge = new THREE.Mesh(vg, vergeMat);
     verge.receiveShadow = true;
+    verge.name = 'verge_shoulder';
     group.add(verge);
   }
 
@@ -1906,6 +1910,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     })
   );
   marks.renderOrder = 1;
+  marks.name = 'road_marks';
   group.add(marks);
   step();
 
@@ -1943,6 +1948,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     }
     bushes.instanceMatrix.needsUpdate = true;
     if (bushes.instanceColor) bushes.instanceColor.needsUpdate = true;
+    bushes.name = 'scrub_bushes';
     group.add(bushes);
   }
 
@@ -1983,6 +1989,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     }
     tufts.instanceMatrix.needsUpdate = true;
     if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
+    tufts.name = 'grass_tufts';
     group.add(tufts);
   }
 
@@ -2011,6 +2018,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     }
     pebbles.instanceMatrix.needsUpdate = true;
     if (pebbles.instanceColor) pebbles.instanceColor.needsUpdate = true;
+    pebbles.name = 'ground_pebbles';
     group.add(pebbles);
   }
 
@@ -2040,6 +2048,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     }
     rocks.instanceMatrix.needsUpdate = true;
     if (rocks.instanceColor) rocks.instanceColor.needsUpdate = true;
+    rocks.name = 'ground_rocks';
     group.add(rocks);
   }
   step();
@@ -2076,6 +2085,8 @@ export async function buildWorld(scene, renderer, onProgress) {
     posts.count = i; refl.count = i;
     posts.instanceMatrix.needsUpdate = true;
     refl.instanceMatrix.needsUpdate = true;
+    posts.name = 'sign_posts';
+    refl.name = 'sign_reflectors';
     group.add(posts, refl);
   }
 
@@ -2119,6 +2130,8 @@ export async function buildWorld(scene, renderer, onProgress) {
       hectos.setMatrixAt(i, m4);
     });
     hectos.instanceMatrix.needsUpdate = true;
+    stones.name = 'stone_markers';
+    hectos.name = 'hectometre_posts';
     group.add(stones, hectos);
   }
 
@@ -2187,6 +2200,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     m.frustumCulled = false;         // it is on the horizon in every direction that matters
     landmarkMat = m.material;
     landmarkMat.color.setScalar(landmarkTint(daylightNow));
+    m.name = 'landmarks';
     group.add(m);
     if (typeof window !== 'undefined') window.__landmarks = { on: true, count: parts.length, tris: iCount / 3 };
   }
@@ -2269,6 +2283,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       flatShading: true, side: THREE.DoubleSide,
     }));
     m.frustumCulled = false;
+    m.name = 'cuttings';
     group.add(m);
     if (typeof window !== 'undefined') window.__cuttings = { on: true, count: parts.length, tris: iCount / 3 };
   }
@@ -2345,6 +2360,9 @@ export async function buildWorld(scene, renderer, onProgress) {
     rails.instanceMatrix.needsUpdate = true;
     gposts.instanceMatrix.needsUpdate = true;
     rrefl.instanceMatrix.needsUpdate = true;
+    rails.name = 'guardrail_left';
+    gposts.name = 'guardrail_left_posts';
+    rrefl.name = 'guardrail_left_reflectors';
     group.add(rails, gposts, rrefl);
   }
 
@@ -2403,6 +2421,9 @@ export async function buildWorld(scene, renderer, onProgress) {
     rails.instanceMatrix.needsUpdate = true;
     gposts.instanceMatrix.needsUpdate = true;
     trefl.instanceMatrix.needsUpdate = true;
+    rails.name = 'guardrail_right';
+    gposts.name = 'guardrail_right_posts';
+    trefl.name = 'guardrail_right_reflectors';
     group.add(rails, gposts, trefl);
 
     // ---- brake zone marker ------------------------------------------------
@@ -2431,6 +2452,7 @@ export async function buildWorld(scene, renderer, onProgress) {
         polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
       }));
       m.position.y = 0.06;                             // above the ribbon's 0.02
+      m.name = 'decal_patches';
       group.add(m);
       return m;
     };
@@ -2473,6 +2495,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       contactSpots.push({ x: pp.x, z: pp.z, r: 0.85 });
     }
     poles.instanceMatrix.needsUpdate = true;
+    poles.name = 'telegraph_poles';
     group.add(poles);
 
     const wirePts = [];
@@ -2545,6 +2568,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       pylons.setMatrixAt(i, m4);
     }
     pylons.instanceMatrix.needsUpdate = true;
+    pylons.name = 'power_pylons';
     group.add(pylons);
 
     // conductors between the towers, sagging
@@ -2593,6 +2617,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     const shedMat = new THREE.MeshStandardMaterial({ color: 0xb9b3a4, roughness: 0.95, metalness: 0.05 });
     const sheds = new THREE.Mesh(shedGeo, shedMat);
     sheds.castShadow = true;
+    sheds.name = 'farm_sheds';
     group.add(sheds);
 
     // silos beside the biggest cluster
@@ -2605,6 +2630,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     const siloGeo = mergeGeos(siloParts);
     const silos = new THREE.Mesh(siloGeo, new THREE.MeshStandardMaterial({ color: 0xc9c4b6, roughness: 0.9 }));
     silos.castShadow = true;
+    silos.name = 'farm_silos';
     group.add(silos);
 
     // wind turbines - tall, thin, and they read instantly at distance
@@ -2630,6 +2656,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       turbines.setMatrixAt(i, m4);
     }
     turbines.instanceMatrix.needsUpdate = true;
+    turbines.name = 'wind_turbines';
     group.add(turbines);
   }
 
@@ -2652,6 +2679,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       marks2.setMatrixAt(i, m4);
     }
     marks2.instanceMatrix.needsUpdate = true;
+    marks2.name = 'road_marks_extra';
     group.add(marks2);
   }
 
@@ -2675,12 +2703,14 @@ export async function buildWorld(scene, renderer, onProgress) {
     barrier.position.set(endP.x, 0.95, endP.z);
     barrier.rotation.y = endP.yaw;
     barrier.castShadow = true;
+    barrier.name = 'barrier_sign';
     group.add(barrier);
     for (const s of [-1, 1]) {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1, 0.16), new THREE.MeshStandardMaterial({ color: 0x555049, roughness: 0.8 }));
       const lp = pathPlace(ROAD_LEN, s * (ROAD_W / 2 + 0.4));
       leg.position.set(lp.x, 0.5, lp.z);
       leg.rotation.y = lp.yaw;
+      leg.name = 'barrier_leg';
       group.add(leg);
     }
   }
@@ -2908,9 +2938,14 @@ export async function buildWorld(scene, renderer, onProgress) {
     heads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     cars.instanceColor.needsUpdate = true;
     rigs.instanceColor.needsUpdate = true;
+    cars.name = 'traffic_cars';
+    rigs.name = 'traffic_rigs';
+    lamps.name = 'traffic_lamps';
+    brakes.name = 'traffic_brakes';
+    heads.name = 'traffic_heads';
     group.add(cars, rigs, lamps, brakes, heads);
-    if (halos) { halos.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(halos); }
-    if (tailHalos) { tailHalos.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(tailHalos); }
+    if (halos) { halos.instanceMatrix.setUsage(THREE.DynamicDrawUsage); halos.name = 'traffic_head_halos'; group.add(halos); }
+    if (tailHalos) { tailHalos.instanceMatrix.setUsage(THREE.DynamicDrawUsage); tailHalos.name = 'traffic_tail_halos'; group.add(tailHalos); }
     const mv = new THREE.Vector3(), mq = new THREE.Quaternion(), ms = new THREE.Vector3(1, 1, 1);
     const lp = new THREE.Vector3(), lq = new THREE.Quaternion(), ls = new THREE.Vector3();
     const hq = new THREE.Quaternion(), hs = new THREE.Vector3(), haloM = new THREE.Matrix4();
@@ -3104,6 +3139,8 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   // ---- wheel marks ---------------------------------------------------------
   const wheelMarks = buildMarks();
+  wheelMarks.layers.asphalt.mesh.name = 'wheel_marks_asphalt';
+  wheelMarks.layers.sand.mesh.name = 'wheel_marks_sand';
   group.add(wheelMarks.layers.asphalt.mesh, wheelMarks.layers.sand.mesh);
 
   killPropShadows(group);
@@ -3136,6 +3173,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       decals.setMatrixAt(i, m4);
     }
     decals.instanceMatrix.needsUpdate = true;
+    decals.name = 'scene_decals';
     group.add(decals);
   }
 

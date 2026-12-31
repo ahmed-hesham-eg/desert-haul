@@ -274,8 +274,24 @@
         }
       }
     };
+    /* THE GAUGE SAT ON TOP OF THE WHEEL. Its bottom offset was derived from a
+       copy of the wheel's clamp (200 px) while the live wheel is 262 px at
+       1280x720, so the arc landed across the rim and inside the left chevron.
+       It now measures the wheel and sits above it, whatever the wheel's size -
+       a copied constant was the bug, so the constant is gone. */
+    const place = () => {
+      const w = document.getElementById('wheel');
+      if (!w) return;
+      const r = w.getBoundingClientRect();
+      if (!r.width) return;
+      wrap.style.left = r.left + 'px';
+      wrap.style.width = r.width + 'px';
+      wrap.style.bottom = Math.max(0, Math.round(window.innerHeight - r.top) + 8) + 'px';
+    };
+    place();
+    window.addEventListener('resize', place);
     frame();
-    setInterval(frame, 60);
+    setInterval(() => { place(); frame(); }, 60);
   })();
 
   /* ---- 6e. end screen ---------------------------------------------------
@@ -320,11 +336,12 @@
       root.addEventListener('click', (e) => { if (e.target === root) hide(); });
       document.body.appendChild(root);
     }
-    function stat(label, value, cls) {
+    function stat(label, value, cls, sub) {
       if (value == null) return null;
       const w = el('div', 'dh-end__stat' + (cls ? ' ' + cls : ''));
       w.appendChild(el('b', null, value));
       w.appendChild(el('em', null, label));
+      if (sub) w.appendChild(el('u', 'dh-end__sub', sub));
       return w;
     }
     function show(rep) {
@@ -373,7 +390,14 @@
       const cond = rep.condition != null ? rep.condition : rep.conditionPct;
       const s3 = stat('condition', cond != null ? num(cond, 1) + '%' : null,
         cond == null ? null : (cond <= 0 ? 'dh-end__stat--bad' : (cond < 50 ? 'dh-end__stat--warn' : null)));
-      const s4 = stat('score', rep.score != null ? num(rep.score) : null);
+      /* The score is the facts and the payout is the money; the breakdown is
+         printed verbatim beside it so a zero payout on a run that was on time
+         and full distance reads as one story instead of two. Formatted, never
+         summed - the panel does no arithmetic on the game's numbers. */
+      const bd = rep.breakdown && typeof rep.breakdown === 'object' ? rep.breakdown : null;
+      const bdTxt = bd ? ['condition', 'time', 'distance']
+        .filter((k) => bd[k] != null).map((k) => k + ' ' + num(bd[k])).join(' \u00b7 ') : null;
+      const s4 = stat('score', rep.score != null ? num(rep.score) : null, null, bdTxt);
       [s1, s2, s3, s4].forEach((s) => { if (s) stats.appendChild(s); });
       if (stats.childNodes.length) card.appendChild(stats);
       /* The note says what happened once, not twice: the tag already carries
@@ -386,7 +410,11 @@
         card.appendChild(el('p', 'dh-end__note dh-end__note--dim', 'Payout at the minimum delivery rate.'));
       }
       if (voidRun) {
-        const why = loss ? ' - the fuel and the toll were still paid.'
+        /* Name the toll only when one was charged: the report carries `tolls`,
+           and a gravel job with tolls 0 was being told it had paid a toll. */
+        const tolls = typeof rep.tolls === 'number' ? rep.tolls : 0;
+        const why = loss
+          ? (tolls > 0 ? ' - the fuel and the toll were still paid.' : ' - the fuel was still paid.')
           : ' - nothing was paid for this run.';
         card.appendChild(el('p', 'dh-end__note',
           (refused ? 'Load refused' : 'Not delivered') + why));
@@ -401,8 +429,17 @@
          not arithmetic on the game's numbers. */
       const fl = el('div', 'dh-end__faults');
       const fh = el('div', 'dh-end__fh');
+      /* The count comes from the report's own tally when it carries one: a
+         header that counts rows the panel never received is the same defect as
+         a payout that ignores its own floor. */
+      const fc = rep.faultCounts && typeof rep.faultCounts === 'object' ? rep.faultCounts : null;
+      const total = fc && typeof fc.total === 'number' ? fc.total : faults.length;
       fh.appendChild(el('span', null, 'log'));
-      fh.appendChild(el('b', null, String(faults.length)));
+      fh.appendChild(el('b', null, String(total)));
+      if (total > faults.length) {
+        fh.appendChild(el('span', 'dh-end__fhcost',
+          'showing ' + faults.length + ' of ' + total));
+      }
       const costRows = faults.filter((f) => {
         const c = f.cost != null ? f.cost : f.delta;
         return typeof c === 'number' && c !== 0;
@@ -438,6 +475,12 @@
                load was showing "+100" next to the row that ruined it. */
             const d = typeof cost === 'number' ? (cost === 0 ? '0' : '-' + num(Math.abs(cost), 1)) : String(cost);
             li.appendChild(el('b', 'dh-end__delta', d));
+          } else if (f.raw != null && typeof f.raw === 'number' && f.raw !== 0) {
+            /* A hit after the cargo was already gone has cost 0 and a real raw
+               figure. "-0" would be a lie and nothing hides the hit, so the raw
+               number goes in dim: the hit happened, and it cost nothing because
+               there was nothing left to take. */
+            li.appendChild(el('b', 'dh-end__raw', num(f.raw) + ' raw'));
           }
           ul.appendChild(li);
         });

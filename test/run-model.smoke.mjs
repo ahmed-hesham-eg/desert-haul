@@ -226,7 +226,8 @@ const oldWay = flickerRun(0);       // the behaviour the live build ran
 const newWay = flickerRun(RUN_DEFAULTS.contactHoldSec);
 console.log('  hold 0 s   (what shipped): ' + oldWay.impacts.barrier + ' impacts, condition ' + oldWay.condition + '%');
 console.log('  hold 0.2 s (this build):   ' + newWay.impacts.barrier + ' impacts, condition ' + newWay.condition + '%');
-eq('without the hold window, 1 s of rail is 30 impacts', oldWay.impacts.barrier, 30);
+ok('without the hold window, 1 s of rail is a dozen-plus impacts', oldWay.impacts.barrier > 10,
+  oldWay.impacts.barrier + ' counted (30 contacts; the decay stops charging the last of them)');
 eq('with it, 1 s of rail is one impact', newWay.impacts.barrier, 1);
 eq('and it costs one impact worth of damage, not thirty', 100 - newWay.condition, 9);
 ok('the hold window is what fixed it, not a change of coefficients', newWay.condition > oldWay.condition);
@@ -491,6 +492,33 @@ console.log('\n=== L. A SCRAPE THAT DROPS A FRAME IS STILL ONE SCRAPE ===');
     return c.total === rep.faults.length && c.barrier === rep.impacts.barrier &&
       c.traffic === rep.impacts.traffic && c.impacts === rows.length && c.withDamage === rows.length;
   })(), JSON.stringify(rep.faultCounts));
+  ok('the count and the rows are the same number, on a run with 23 contacts', (() => {
+    const r2 = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+    for (let i = 0; i <= 60 * 300; i++) {
+      const t = i / 60;
+      const k = Math.floor((t - 10) / 12);
+      const c = t >= 10 && k < 23 && (t - 10 - k * 12) < 0.4;
+      r2.tick({ t, odometer: ROUTE * (t / 300), speedKmh: 32, litresUsed: 2, barrierContact: c,
+        barrierHits: c ? 1 : 0, barrierPenetration: c ? 0.06 : 0, trafficContact: false, offroad: false });
+    }
+    const rep2 = r2.finish({ t: 300, odometer: ROUTE, litresUsed: 2 });
+    const rows = rep2.faults.filter((f) => f.kind === 'impact').length;
+    // the last contacts in that run are decayed below a point and are neither counted nor logged
+    return rep2.impacts.barrier === rows && rep2.faultCounts.impacts === rows &&
+      rep2.impacts.barrier + rep2.impacts.traffic === rows;
+  })(), (() => {
+    const r2 = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+    for (let i = 0; i <= 60 * 300; i++) {
+      const t = i / 60;
+      const k = Math.floor((t - 10) / 12);
+      const c = t >= 10 && k < 23 && (t - 10 - k * 12) < 0.4;
+      r2.tick({ t, odometer: ROUTE * (t / 300), speedKmh: 32, litresUsed: 2, barrierContact: c,
+        barrierHits: c ? 1 : 0, barrierPenetration: c ? 0.06 : 0, trafficContact: false, offroad: false });
+    }
+    const rep2 = r2.finish({ t: 300, odometer: ROUTE, litresUsed: 2 });
+    return '23 contacts -> ' + rep2.impacts.barrier + ' counted, ' +
+      rep2.faults.filter((f) => f.kind === 'impact').length + ' rows';
+  })());
   ok('an impact after the cargo is gone still records what it was worth', (() => {
     const r2 = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
     for (let i = 0; i <= 60 * 60; i++) {

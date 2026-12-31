@@ -648,20 +648,52 @@ function dressCabInner(holder, wheelRig, setStage) {
   col.box('head', 2.18, 0.085, 0.24, [0, P.roofY - 0.078, 1.12]);
   col.box('head', 0.90, 0.028, 0.24, [0.52, P.roofY - 0.125, 1.00], [0.22, 0, 0]);
   col.box('head', 0.90, 0.028, 0.24, [-0.52, P.roofY - 0.125, 1.00], [0.22, 0, 0]);
-  col.box('dark', 0.24, 0.10, 0.04, [0, P.roofY - 0.225, 1.00]);
-  col.box('chrome', 0.21, 0.075, 0.006, [0, P.roofY - 0.225, 0.976]);
-  // the glass in the interior mirror, on its own mesh so mirrors.js can find it
-  // and give it a real reflection: a chrome box with no environment map is black
-  // at every hour, which is worse than the painted card it replaces
+  // THE HEADER HAD NO EDGE, NOT NO LIGHT. Its underside faces straight down, receives only the
+  // ground bounce and renders at 3-5 luma, and its front edge is a square 90 degree corner with
+  // no highlight to say where the band ends. A 12-15 mm chamfer on the front edge plus a
+  // gradient band on the underside is the spec; built here as a lit ramp strip on the front edge
+  // and three underside bands, because the merged colour box cannot be chamfered in place.
   {
+    const rampMat = new THREE.MeshStandardMaterial({ color: 0x2a241c, roughness: 0.72, metalness: 0.06 });
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.014, 0.014), rampMat);
+    ramp.name = 'headerChamfer';
+    ramp.position.set(0, P.roofY - 0.085 - 0.007, 1.12 + 0.12 - 0.007);
+    g.add(ramp);
+    const bands = [[0x1a1712, 0.06, 1.12 + 0.12 - 0.06], [0x141109, 0.05, 1.12 + 0.12 - 0.11]];
+    for (let bi = 0; bi < bands.length; bi++) {
+      const [hex, depth, zAt] = bands[bi];
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(2.18, depth),
+        new THREE.MeshStandardMaterial({ color: hex, roughness: 0.9, metalness: 0.03, side: THREE.DoubleSide }));
+      b.name = 'headerBand' + bi;
+      b.rotation.x = Math.PI / 2;
+      b.position.set(0, P.roofY - 0.085 - 0.001, zAt);
+      g.add(b);
+    }
+  }
+  // ---- the interior mirror: ITS OWN GROUP, so the glass and the housing move together ----
+  // The glass used to be a lone plane and the housing was two faces of the merged colour
+  // meshes, so raising the glass left the housing behind at dash height. Spec: glass and
+  // housing in one group, housing 0.28 x 0.09 m and 6 mm deep, 2 mm proud on the driver's
+  // side, darker than the glass. The GROUP is raised to eye-band height by truck.js after the
+  // cab loads, in world metres, so the placement does not depend on this file's units.
+  {
+    const unit = new THREE.Group();
+    unit.name = 'interiorMirror';
+    const housingMat = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.85, metalness: 0.05 });
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.006), housingMat);
+    housing.name = 'interiorMirrorHousing';
+    unit.add(housing);
     const im = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.196, 0.062),
+      new THREE.PlaneGeometry(0.24, 0.062),
       new THREE.MeshBasicMaterial({ color: 0x1a1d22 }),
     );
     im.name = 'interiorMirrorGlass';
-    im.position.set(0, P.roofY - 0.225, 0.9725);
+    // 2 mm proud of the housing on the driver's side: the cab faces -z here, so proud is +z
+    im.position.set(0, 0, 0.005);
     im.rotation.y = Math.PI;
-    g.add(im);
+    unit.add(im);
+    unit.position.set(0, P.roofY - 0.225, 1.00);
+    g.add(unit);
   }
   col.box('dark', 0.02, 0.09, 0.02, [0, P.roofY - 0.155, 1.00]);
 

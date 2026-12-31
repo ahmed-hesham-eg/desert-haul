@@ -737,6 +737,23 @@ body.ctrl-buttons .dh-steer { opacity: 1; }
 .dh-end__stat--lead b { color: var(--dh-green); }
 .dh-end__stat--warn b { color: #ffd7a8; }
 .dh-end__stat--bad b { color: var(--dh-red); }
+.dh-end__sub {
+  font-family: var(--dh-font); font-size: 9px; font-style: normal; font-weight: 700;
+  letter-spacing: .06em; color: var(--dh-dim); white-space: nowrap;
+}
+.dh-end__raw { flex: none; font-family: var(--dh-num-font); font-size: 11px; color: var(--dh-dim); }
+/* the log scrolls, so it says so: a thin thumb in the panel's own colour and a
+   fade at the foot instead of the browser's light-grey bar on maroon */
+.dh-end__list {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, .28) transparent;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+}
+.dh-end__list::-webkit-scrollbar { width: 6px; }
+.dh-end__list::-webkit-scrollbar-track { background: transparent; }
+.dh-end__list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .24); border-radius: 3px; }
+.dh-end__list::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .38); }
 .dh-end__stat em {
   font-size: 9px; font-style: normal; font-weight: 700; letter-spacing: .14em;
   text-transform: uppercase; color: var(--dh-dim);
@@ -963,3 +980,19 @@ body.dh-jobs-open #ctl { opacity: 0; pointer-events: none; }
   .dh-jobs__card { gap: 6px; padding: 10px 12px 12px; }
   .dh-jobs__fields { gap: 2px; padding: 4px 0; }
 }
+
+/* ---- quieter pedals -----------------------------------------------------
+   In daylight the two pedals read as saturated slabs competing with the dash.
+   Same size, same 44 px floor, same hit state - only the ink is toned down, so
+   they are still findable by thumb without shouting over the road. */
+#gas { border-color: rgba(51, 209, 122, .30); }
+#brake { border-color: rgba(230, 59, 52, .30); }
+.pad .pedal path { fill: rgba(255, 255, 255, .58); }
+#gas .pedal path { fill: rgba(216, 255, 235, .68); }
+
+/* ---- the gauge is a chase-view aid -------------------------------------
+   In cockpit the wheel is 262 px and the centre of the frame: it already shows
+   the angle, so a number beside it repeats what the player is looking at. The
+   gauge earns its place in chase, where the wheel is one control among several.
+   Hidden, not deleted - the same element, one rule. */
+body.cam-cockpit #dhGauge { display: none !important; }
