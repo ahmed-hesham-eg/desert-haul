@@ -679,7 +679,7 @@ function frame(now) {
     // larger than the lock, which is impossible and cost a test cycle.
     steerIn: input.steer,
     wheelDeg: input.wheelAngle ? +(input.wheelAngle * 57.2958).toFixed(1) : 0,
-    roadDeg: truck ? +(truck.steer * 57.2958).toFixed(2) : 0, ctrlMode: input.ctrl ? input.ctrl.mode : 'wheel', steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
+    roadDeg: truck ? +(truck.steer * 57.2958).toFixed(2) : 0, slowManoeuvre: (truck ? truck.speed : 0) < 4.17, ctrlMode: input.ctrl ? input.ctrl.mode : 'wheel', steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
     tapsReceived, boot: window.__BOOT.stage, truckReady: !!truck,
     dzPx: input.dzPx, dzRad: input.dzRad, rateRad: input.rateRad, lockRad: input.lockRad,
   };
