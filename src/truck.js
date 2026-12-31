@@ -2015,6 +2015,16 @@ export class Truck {
     }
     if (!this.__clearedAround && typeof this.clearAroundEye === 'function' && this.clearAroundEye()) this.__clearedAround = true;
     this.time += dt;
+    // A REAR-END IS NOT A WALL. collideTraffic() used to assign the post-collision speed in one
+    // line, so a 67 km/h rear-end read 18.58 -> 0.11 m/s between two 200 ms samples: QA measured
+    // four of them, -8.43, -15.33, -18.47 and -9.42 m/s in a single frame, and they were the
+    // fourteen scored impacts of a 2 km run. The loss is now spent over CRASH_DECEL seconds.
+    if (this._crash) {
+      const c = this._crash, bite = c.rate * dt;
+      if (c.rate <= 0 || this.speed - c.target <= bite) { this.speed = c.target; this._crash = null; }
+      else this.speed -= bite;
+      this.dl.v = this.speed;
+    }
     // one token per rendered frame, so the contact resolver below can be idempotent across the
     // sub-steps this update is about to run
     this._frameNo = (this._frameNo || 0) + 1;
@@ -2403,20 +2413,35 @@ export class Truck {
     const repeat = this._tveh === bo;
     this._tveh = bo;
     if (bAlong) {
-      // a solid body in front: the rig may not be driven faster than the vehicle it is touching
+      // A body in front. The inelastic result nN is the honest number, and the FLOOR is the
+      // speed of what was hit: a rig can never end up slower than the vehicle it just hit. The
+      // old `Math.min(nN, vAlong)` did the opposite - against a stopped vehicle it turned the
+      // rig's whole inertia into zero in one frame, which is the wall QA measured.
       if (pv > vAlong) {
         const nN = (this.mass * pv + bo.mass * vAlong) / (this.mass + bo.mass);
-        const target = Math.min(nN, vAlong);
+        const target = Math.max(nN, vAlong);
         this.trafficImpact = +(pv - target).toFixed(3);
-        this.speed = target;
+        this._applyCrash(target, pv);
       }
     } else if (pv > vAlong && !repeat) {
       const nN = (this.mass * pv + bo.mass * vAlong) / (this.mass + bo.mass);
-      this.trafficImpact = +(pv - nN).toFixed(3);
-      this.speed = Math.max(0, nN);
+      const target = Math.max(0, nN);
+      this.trafficImpact = +(pv - target).toFixed(3);
+      this._applyCrash(target, pv);
     }
     // the driveline reads this.speed straight back out at the top of every step, so the loss
     // has to go back into it or it is overwritten on the next frame
+    this.dl.v = this.speed;
+  }
+
+  // Spend a collision's speed loss over ~0.3 s instead of assigning it. The first frame takes a
+  // 60 Hz bite so the contact is felt immediately, and update() carries the rest.
+  _applyCrash(target, from) {
+    const drop = from - target;
+    if (!(drop > 0.05)) { this.speed = target; this.dl.v = target; this._crash = null; return; }
+    this._crash = { target, rate: drop / 0.30 };
+    this.trafficCrashTotal = +((this.trafficCrashTotal || 0) + drop).toFixed(3);
+    this.speed = Math.max(target, from - this._crash.rate / 60);
     this.dl.v = this.speed;
   }
 

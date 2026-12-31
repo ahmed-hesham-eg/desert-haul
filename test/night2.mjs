@@ -1,0 +1,15 @@
+import puppeteer from 'puppeteer-core';
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+const p=await b.newPage(); await p.setViewport({width:1598,height:719,deviceScaleFactor:1});
+await p.goto('http://127.0.0.1:8123/?cb='+Date.now(),{waitUntil:'domcontentloaded'});
+await p.waitForFunction('window.__READY===true',{timeout:60000});
+await p.evaluate(()=>{ if(window.__startGame) window.__startGame(); });
+await new Promise(r=>setTimeout(r,1200));
+await p.keyboard.press('c'); await new Promise(r=>setTimeout(r,1200));
+await p.evaluate(()=>window.__timeOfDayApi.set(3));
+await p.waitForFunction('window.__timeOfDayApi.settled===true',{timeout:15000}).catch(()=>{});
+await new Promise(r=>setTimeout(r,1500));
+await p.screenshot({path:'/downloads/night-cockpit-v137.png'});
+const st=await p.evaluate(()=>({cam:document.body.className, hl:window.__lightStats().headlights, nightW:window.__lightStats().nightW, errors:(window.__STATS||{}).errors}));
+console.log(JSON.stringify(st));
+await b.close();
