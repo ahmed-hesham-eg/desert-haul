@@ -57,10 +57,6 @@ const M = {
   // with no reflections in it reads as a light grey metal, so the metalness comes down and the
   // roughness goes up until it shades like metal instead of mirroring the sky.
   chrome: mat({ color: 0xb9bec6, roughness: 0.45, metalness: 0.25 }),
-  // his button pods read a mid grey against a near-black rim - lighter than the wheel, well short
-  // of the badge. A pod in 'dark' disappears into the bar it sits on and the cluster stops reading
-  // at all, which is the whole reason the bar is there.
-  pod: mat({ color: 0x474c55, roughness: 0.62, metalness: 0.16 }),
   dark: mat({ color: 0x191a1c, roughness: 0.55, metalness: 0.15 }),
   rubber: mat({ color: 0x141517, roughness: 0.85 }),
   skin: mat({ color: 0x9d7150, roughness: 0.72, metalness: 0.0 }),
@@ -249,45 +245,30 @@ function buildWheel() {
     t.applyMatrix4(new THREE.Matrix4().makeRotationZ(a - 0.21));
     col.push('wheelRim', t);
   }
-  // ---- THE T ----
-  // His wheel is not a three-spoke. It is ONE HORIZONTAL BAR through the hub with a button cluster
-  // at each end of it, a round chrome badge on the hub, and a SINGLE spoke down to six o'clock.
-  // What we had was three spokes at nine, three and six - a Y - and a Y is the first thing the eye
-  // rejects on a wheel, before it ever gets to size or position. Read off his dusk frame
-  // 1000296679 at 1600x720: the bar runs unbroken from rim to rim through the hub, the clusters
-  // sit at roughly 42 percent of the radius, and the badge is a bright ring with a dark centre.
-  const barH = OD * 0.100;            // bar section, vertical
-  const barT = OD * 0.040;            // bar section, through the wheel plane
-  const barZ = 0.004;
-  const barHalf = R - tubeR * 0.30;   // ends INSIDE the rim tube, so the bar joins the rim
-  const barIn = bossR * 0.92;         // where each half starts, leaving a gap for the badge
-  for (const sgn of [-1, 1]) {
-    const segLen = barHalf - barIn;
-    const segX = sgn * (barIn + segLen / 2);
-    col.box('dark', segLen, barH, barT, [segX, 0, barZ]);
-    // A LIGHTER TOP EDGE. The horizontal line IS the design, and a near-black bar on a near-black
-    // dash has no line to read - the same fault as the pillar with no inner edge.
-    col.box('trim', segLen * 0.98, barH * 0.15, barT * 0.55, [segX, barH * 0.44, barZ + barT * 0.28]);
+  // centre boss, its chrome ring and cap
+  col.cyl('dark', bossR, bossR * 1.13, OD * 0.117, 24, [0, 0, 0.026], [Math.PI / 2, 0, 0]);
+  col.push('chrome', new THREE.TorusGeometry(bossR * 0.94, tubeR * 0.18, 8, 28), [0, 0, 0.085]);
+  // SEATED, not floating. These sat at z 0.098 - 98 mm proud of the wheel plane - so on screen they
+  // read as loose hardware hanging in front of the rim. The wheel plane is z 0, the rim tube is
+  // OD * 0.028, so the hardware belongs within about one tube radius of the plane.
+  col.cyl('chrome', bossR * 0.48, bossR * 0.48, OD * 0.021, 20, [0, 0, 0.020], [Math.PI / 2, 0, 0]);
+  // three spokes: left, right and down, leaving twelve o'clock clear for the cluster
+  const spokeLen = R - bossR * 0.80;
+  for (const a of [Math.PI, 0, -Math.PI / 2]) {
+    col.box('dark', spokeLen, spokeW, spokeT, [Math.cos(a) * (bossR * 0.88 + spokeLen / 2), Math.sin(a) * (bossR * 0.88 + spokeLen / 2), 0.017], [0, 0, a]);
+    // The highlight strip was 'chrome' at z 0.051 - a bright 51 mm-proud strip along each spoke,
+    // and with a HemisphereLight sky of 0xdfe9f5 it caught the light hard and read as a WHITE
+    // spoke. His wheel is dark with the button clusters as the only detail, so the strip is dark
+    // too and sits closer to the plane.
+    col.box('dark', spokeLen * 0.70, spokeW * 0.24, spokeT * 1.11, [Math.cos(a) * (bossR * 1.28 + spokeLen * 0.35), Math.sin(a) * (bossR * 1.28 + spokeLen * 0.35), 0.030], [0, 0, a]);
   }
-  // button clusters at the two ends of the bar
-  const podX = OD * 0.198, podW = OD * 0.132, podH = OD * 0.128, podD = OD * 0.044;
+  // button pods on the left and right spokes
   for (const sgn of [-1, 1]) {
-    col.box('pod', podW, podH, podD, [sgn * podX, 0, barZ + podD * 0.30]);
-    // five round buttons in a cross, each proud of the pod face so the cluster catches light
-    for (const [bx, by] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      col.cyl('dark', OD * 0.0165, OD * 0.0165, OD * 0.011, 10,
-        [sgn * podX + bx * podW * 0.27, by * podH * 0.27, barZ + podD * 0.30 + podD * 0.55],
-        [Math.PI / 2, 0, 0]);
+    col.box('dark', OD * 0.142, OD * 0.102, OD * 0.072, [sgn * OD * 0.229, 0.004, 0.059], [0, 0, sgn * -0.12]);
+    for (let i = 0; i < 2; i++) {
+      col.cyl('chrome', OD * 0.019, OD * 0.019, OD * 0.017, 10, [sgn * (OD * 0.190 + i * OD * 0.075), 0.004, 0.016], [Math.PI / 2, 0, 0]);
     }
   }
-  // the round chrome badge, centred on the hub and seated on the plane, not floating in front of it
-  col.cyl('dark', bossR, bossR * 1.10, OD * 0.070, 24, [0, 0, OD * 0.018], [Math.PI / 2, 0, 0]);
-  col.push('chrome', new THREE.TorusGeometry(bossR * 0.90, tubeR * 0.22, 8, 28), [0, 0, OD * 0.055]);
-  col.cyl('chrome', bossR * 0.40, bossR * 0.40, OD * 0.018, 20, [0, 0, OD * 0.048], [Math.PI / 2, 0, 0]);
-  // the single spoke down to six o'clock
-  const lowLen = R - tubeR - barIn;
-  col.box('dark', OD * 0.092, lowLen, barT, [0, -(barIn + lowLen / 2), barZ]);
-  col.box('trim', OD * 0.092 * 0.52, lowLen * 0.90, barT * 0.50, [0, -(barIn + lowLen / 2), barZ + barT * 0.28]);
   col.build(g);
   // RECENTRE the chrome hardware on the wheel's axis. QA measured its box centre at 0.488, 2.328,
   // 12.907 against the rim's 0.423, 2.298, 12.932 - 6.5 cm off the axis in x and 3 cm in y - and a
@@ -323,7 +304,7 @@ function buildWheel() {
       m.geometry.computeBoundingBox();
       const bb = m.geometry.boundingBox;
       if (!bb) continue;
-      const key = m.material === M.wheelRim ? 'rim' : m.material === M.chrome ? 'chrome' : m.material === M.pod ? 'pod' : 'dark';
+      const key = m.material === M.wheelRim ? 'rim' : m.material === M.chrome ? 'chrome' : 'dark';
       per.push(key + ' (' + ((bb.min.x + bb.max.x) / 2).toFixed(3) + ',' +
         ((bb.min.y + bb.max.y) / 2).toFixed(3) + ')');
     }
@@ -353,7 +334,7 @@ function buildWheel() {
       if (!o.isMesh || !o.geometry) return;
       const b = new THREE.Box3().setFromObject(o);
       const sz = b.getSize(new THREE.Vector3());
-      const key = o.material === M.wheelRim ? 'rim' : o.material === M.chrome ? 'chrome' : o.material === M.pod ? 'pod' : 'dark';
+      const key = o.material === M.wheelRim ? 'rim' : o.material === M.chrome ? 'chrome' : 'dark';
       rows.push(key + ' ' + sz.toArray().map((v) => v.toFixed(3)).join('x'));
       if (b.max.y > topY) { topY = b.max.y; topOwner = key; }
       if (b.min.y < botY) { botY = b.min.y; botOwner = key; }
@@ -362,35 +343,6 @@ function buildWheel() {
     const gsz = gb.getSize(new THREE.Vector3());
     console.log('WHEEL boxes world: group ' + gsz.toArray().map((v) => v.toFixed(3)).join('x') +
       ' | top from ' + topOwner + ', bottom from ' + botOwner + ' | ' + rows.join(' | '));
-  }
-  // IS THE WHEEL ROUND IN THE WORLD, AND WHAT IS THE SPAN ACTUALLY COUNTING? The two numbers the
-  // lane has been reading are a box, 0.632 x 0.712, and a vertex span, 489 x 567 px over 8592
-  // verts. Neither can be our wheel. 0.632 m at this frame's own measured 847 px per metre is
-  // 531 px, not the 489 the frame shows; and our three wheel meshes do not hold 8592 verts.
-  // wheelRig.spin still contains the MODEL'S OWN wheel - we hide it, we do not remove it - so any
-  // traversal of spin measures it too, and an invisible mesh still projects. So:
-  //   (1) measure the wheel's own plane, not its box: take the two in-plane axes through the world
-  //       matrix and print their lengths and the angle between them. Equal lengths and a right
-  //       angle means the rim is a circle in the world and the box was lying. Different lengths is
-  //       a stretch; a wrong angle is a SHEAR, and only a shear needs the full world-space inverse
-  //       rather than a per-axis number.
-  //   (2) count the vertices on each side of that line, so the 8592 is accounted for and the next
-  //       reader does not have to guess whether the span included the hidden wheel.
-  {
-    kitWheel.updateWorldMatrix(true, true);
-    const A = new THREE.Matrix3().setFromMatrix4(kitWheel.matrixWorld);
-    const ax = new THREE.Vector3(1, 0, 0).applyMatrix3(A);
-    const ay = new THREE.Vector3(0, 1, 0).applyMatrix3(A);
-    const lx = ax.length(), ly = ay.length();
-    const ang = Math.acos(Math.min(1, Math.max(-1, ax.dot(ay) / (lx * ly || 1)))) * 180 / Math.PI;
-    let kv = 0, sv = 0;
-    kitWheel.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.attributes.position) kv += o.geometry.attributes.position.count; });
-    wheelRig.spin.traverse((o) => { if (o.isMesh && o.geometry && o.geometry.attributes.position) sv += o.geometry.attributes.position.count; });
-    console.log('WHEEL roundness: |x| ' + lx.toFixed(4) + ' |y| ' + ly.toFixed(4) +
-      ' ratio y/x ' + (ly / lx).toFixed(4) + ' in-plane angle ' + ang.toFixed(2) + ' deg (90.00 = no shear)' +
-      ' | wheel scale ' + kitWheel.scale.toArray().map((v) => v.toFixed(3)).join(','));
-    console.log('WHEEL verts: ours ' + kv + ' | everything under spin ' + sv +
-      (sv > kv ? ' -> the span includes ' + (sv - kv) + ' verts that are not the kit wheel' : ' -> spin holds the kit wheel only'));
   }
   return g;
 }
@@ -494,13 +446,8 @@ function dressCabInner(holder, wheelRig, setStage) {
   g.position.z = ZOFF * UNIT;
   const col = collector();
 
-  // ---- THE KIT'S ROOF CUT IS DELETED, NOT FIXED (integrator, ruled 2026-12-31) -----------------
-  // It never worked and it could not: it looked for a cab shell inside `holder`, where NO MESH IS
-  // CAB-SIZED (the three largest are 0.155 x 0.036 x 0.081, 0.155 x 0.081 x 0.065 and
-  // 0.109 x 0.147 x 0.105 m), and it then removed every triangle of a 0.11 m part because the
-  // 0.165 m cut is taller than the mesh. The roof is already cut in truck.js at 3.2 m world on
-  // every build: `CAB roof Object_13: 1380 of 3815 verts above 3.2 m, top 4.233 -> 3.980`.
-  // bodyMesh stays declared and null so clearAround reads it and correctly does nothing.
+  // ---- THE KIT'S ROOF CUT IS DELETED (r24 rolled back: `DRESS failed at add: kitWheel is not
+  // defined`, so the cab never dressed at all). truck.js cuts the roof at 3.2 m world.
   const roofCut = 0;
   const bodyMesh = null;
   holder.traverse((o) => {

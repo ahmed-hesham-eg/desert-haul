@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v96';   // v96: cabkit r24 whole (md5 9b988314) - T-bar wheel with button clusters, chrome badge and one lower spoke; roof cut deleted again after the handoff reinstated it; post-install gate in build.sh
+const CACHE = 'desert-haul-v97';   // v97: r24 ROLLED BACK - it threw 'DRESS failed at add: kitWheel is not defined' and the cab did not dress at all; this is v95's cabkit (r22, md5 29ab03bb) with the roof cut deleted
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
