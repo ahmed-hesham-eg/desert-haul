@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v107';   // v107: v101 cockpit (cabkit r32) + EYWALK instrumentation - logs pivot world/local x and eyeRig x on every change
+const CACHE = 'desert-haul-v111';   // v111: the model's cabin shell Object_17 (6,281 verts, 6 m wide) no longer kept - it was the brown wall; CABRAY diagnostic removed
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

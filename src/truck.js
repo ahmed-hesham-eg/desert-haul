@@ -243,6 +243,24 @@ export class Truck {
   constructor() {
     this.root = new THREE.Group();
     this.pos = new THREE.Vector3(0, 0, 6);
+    // WHO WRITES THE TRUCK'S X. QA measured __truck.pos.x stepping 0.0525, 0.2725 and 0.0245 m at
+    // 6.1, 13.8 and 39.7 s with speed, steer, yaw, roll and every contact flag at zero, and the
+    // camera following it exactly. A stack trace on the write names the author in one line.
+    {
+      const p0 = this.pos; let xv = p0.x; let n0 = 0;
+      Object.defineProperty(p0, 'x', {
+        configurable: true, enumerable: true,
+        get() { return xv; },
+        set(v) {
+          if (Math.abs(v - xv) > 1e-6 && n0 < 10) {
+            n0++;
+            const st = (new Error()).stack.split('\n').slice(1, 4).map((l) => l.trim().replace(/\(.*\//, '(')).join(' <- ');
+            console.log('POSX ' + xv.toFixed(4) + ' -> ' + v.toFixed(4) + ' | ' + st);
+          }
+          xv = v;
+        }
+      });
+    }
     this.yaw = 0;
     this.speed = 0;
     this.steer = 0;
@@ -648,7 +666,12 @@ export class Truck {
       // the model's Gauge_Faces was sitting in front of it - which is why the kit's cluster never
       // appeared in any frame and the instrument kept reading as a placeholder. Keeping them was
       // right while the kit had no cluster. Revert by putting the three names back in this array.
-      const KEEP = ['Object_17', 'Object_18', 'Object_6', 'SteeringWheel', 'SteeringColumn'];
+      // Object_17 IS NOT KEPT ANY MORE. It is the model's cabin shell - 6,281 verts, 6.05 x 3.17 x
+      // 2.53 m, world (0, 1.78, 8.31) - and it is the brown wall: hiding that one mesh alone turns
+      // the binnacle region from mean 46.8 / stdev 0.7 (a flat wash) to 20.3 / 10.0, which is the
+      // good cockpit. The kit builds the interior now, so the shell has nothing left to do except
+      // sit between the eye and the work.
+      const KEEP = ['Object_18', 'Object_6', 'SteeringWheel', 'SteeringColumn'];
       let kept = 0, hidden = 0;
       root.traverse((o2) => {
         if (!o2.isMesh) return;
@@ -1111,35 +1134,13 @@ export class Truck {
           const m4 = o4.material || {};
           let nm = o4.name || ''; let q4 = o4.parent;
           while (!nm && q4) { nm = q4.name || ''; q4 = q4.parent; }
-          seen.push(nm + '|mat:' + (m4.name || m4.uuid.slice(0, 6)) + '|map:' + (m4.map ? 1 : 0)
+          const vtx = (o4.geometry && o4.geometry.attributes && o4.geometry.attributes.position)
+            ? o4.geometry.attributes.position.count : 0;
+          seen.push('v' + vtx + ' c#' + (m4.color ? m4.color.getHexString() : '------') + ' ' + nm + '|mat:' + (m4.name || m4.uuid.slice(0, 6)) + '|map:' + (m4.map ? 1 : 0)
             + '|emap:' + (m4.emissiveMap ? 1 : 0) + '|emi:' + (m4.emissive ? m4.emissive.getHexString() : 'x')
             + '|ei:' + (m4.emissiveIntensity === undefined ? 'x' : m4.emissiveIntensity));
         });
         console.log('CABVISIBLE ' + seen.length + ' :: ' + seen.join(' ; '));
-      }
-      // WHAT IS ACTUALLY IN FRONT OF THE EYE AT THE CLUSTER. A surface emitting white at 0.92
-      // through its own texture cannot render at a mean of 24 if it is on screen at all, so the
-      // question is not the material any more, it is what the eye's ray hits first. Ray origins
-      // are the eye's world position; directions are rebuilt from the same 31 degree vertical fov
-      // the camera uses, so the sample points are the pixels named on each line.
-      if (kit) {
-        const eyeW4 = new THREE.Vector3(); this.eye.getWorldPosition(eyeW4);
-        const tgtW4 = new THREE.Vector3(); this.eyeTarget.getWorldPosition(tgtW4);
-        const f4 = tgtW4.clone().sub(eyeW4).normalize();
-        const r4 = new THREE.Vector3().crossVectors(f4, new THREE.Vector3(0, 1, 0)).normalize();
-        const u4 = new THREE.Vector3().crossVectors(r4, f4).normalize();
-        const tv = Math.tan((31 / 2) * Math.PI / 180), th = tv * (1600 / 720);
-        const rc4 = new THREE.Raycaster();
-        for (const pt of [[750, 490, 'binnacle centre'], [680, 480, 'left dial'], [820, 480, 'right dial'], [770, 435, 'bracket top'], [640, 470, 'bracket left']]) {
-          const ndx = (pt[0] / 1600) * 2 - 1, ndy = -((pt[1] / 720) * 2 - 1);
-          const d4 = f4.clone().addScaledVector(r4, th * ndx).addScaledVector(u4, tv * ndy).normalize();
-          rc4.set(eyeW4, d4);
-          const hits4 = rc4.intersectObject(holder, true).filter((h5) => h5.object.visible);
-          const h0 = hits4[0];
-          console.log('CABRAY ' + pt[2] + ' px ' + pt[0] + ',' + pt[1] + ' -> ' + (h0
-            ? (h0.object.name || '(unnamed)') + ' mat ' + String((h0.object.material && h0.object.material.uuid) || '').slice(0, 8) + ' at ' + h0.distance.toFixed(3) + ' m'
-            : 'NOTHING'));
-        }
       }
       // RE-POINT: the inline wheel this file used to build created a node named `steeringRim`, and
       // two blocks below this one look that name up - the cluster shift and the cluster cowl. The
@@ -1320,6 +1321,16 @@ export class Truck {
       };
       cab.rpmNeedle = mkNeedle(0.395, 0.795, 0.448, 0xff3b2f);
       cab.spdNeedle = mkNeedle(0.585, 0.795, 0.448, 0xffb347);
+      // THE MODEL'S FACE AND NEEDLES STAY OFF. The keep list hides them by name earlier, but the
+      // gauge-redraw block below looks the face up BY MATERIAL NAME and re-materialises it, and in
+      // the running page the object is visible again: measured 7 s into the cockpit, Gauge_Faces
+      // visible at 0.882 m from the eye and Needle_Tacho/Speedo at 0.879/0.915 m - a 0.9 m sheet
+      // in front of the driver, which is the brown wall that filled the frame. The kit draws the
+      // whole cluster now, so hide by identity here, after every other block has had its turn.
+      for (const nmHide of ['Gauge_Faces', 'Needle_Speedo', 'Needle_Tacho']) {
+        const oHide = root.getObjectByName(nmHide);
+        if (oHide) { oHide.visible = false; console.log('CABFACE off ' + nmHide); }
+      }
 
       // --- cluster face and the live centre display ------------------------------
       // The GLB's own face sheet is near black, but its material carries a full white
