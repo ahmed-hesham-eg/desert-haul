@@ -75,6 +75,7 @@ function collector() {
     for (const [key, list] of buckets) {
       const merged = mergeGeometries(list, false);
       if (!merged) continue;
+      if (!M[key]) { console.warn('PART skipped: no material "' + key + '"'); continue; }
       const mesh = new THREE.Mesh(merged, M[key]);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
@@ -97,6 +98,13 @@ function clusterTexture() {
   c.fillRect(0, 0, W, H);
 
   const dial = (cx, cy, r, o) => {
+    // A dial built with no spec used to throw on `o.max`, and the throw took the whole cab down
+    // from a console WARNING - three builds spent finding it. A missing spec now skips the dial
+    // and says so, because a dial that silently does not exist is the same class of fault.
+    if (!o || o.max == null || o.step == null) {
+      console.warn('DIAL skipped: no spec at ' + cx + ',' + cy);
+      return;
+    }
     const b = c.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
     b.addColorStop(0, '#b9c0c9'); b.addColorStop(0.4, '#4a5058');
     b.addColorStop(0.65, '#9aa2ad'); b.addColorStop(1, '#2a2f36');
@@ -281,7 +289,24 @@ function filterTris(mesh, drop) {
   return total / 3 - keep.length / 3;
 }
 
+// THE STAGE WRAPPER. Every failure inside dressCab used to cost a bisect: the cab died from a
+// WARNING, the console stopped mid-function, and nothing said where. This runs the real body with
+// a stage label that advances as it goes, so any throw prints `DRESS failed at <stage>` and the
+// cab survives with a bare interior instead of vanishing silently. A cockpit that disappears
+// should say so.
 export function dressCab(holder, wheelRig) {
+  let stage = 'start';
+  const setStage = (v) => { stage = v; };
+  try {
+    return dressCabInner(holder, wheelRig, setStage);
+  } catch (e) {
+    console.warn('DRESS failed at ' + stage + ': ' + (e && e.message));
+    return null;
+  }
+}
+
+function dressCabInner(holder, wheelRig, setStage) {
+  setStage('units');
   const g = new THREE.Group();
   g.name = 'cabDressing';
   // ---- UNITS CONTRACT ---------------------------------------------------------------------
@@ -330,81 +355,24 @@ export function dressCab(holder, wheelRig) {
   g.position.z = ZOFF * UNIT;
   const col = collector();
 
-  // ---- take the model's own roof off, and its old cluster glow with it ----
-  let roofCut = 0;
-  let bodyMesh = null;
-  // THE MATCH, and why it is geometry rather than a name. This traverse used to test `/body/i`
-  // against the mesh name. THIS MODEL HAS NO SUCH NAME - QA listed the whole cab: Object_2 through
-  // Object_32, Gauge_Faces, Needle_Speedo, Needle_Tacho, wheel_FL/FR/RL/RR, Interior_Details - so
-  // bodyMesh stayed null on every build, and BOTH the roof cut and clearAround have been no-ops
-  // since the kit landed. `roof cut 0` was never "nothing to cut"; it was "nothing was ever found".
-  // Matching by name would fix today and break on the next re-export, so the match is by GEOMETRY,
-  // which is what the cut actually means: the largest mesh in the cab that is not an instrument,
-  // a needle or a wheel. Ties go to the mesh whose top is highest, because the shell is what has
-  // a roof. The candidates are logged by triangle count so the choice is visible on the console.
-  {
-    const skip = /gauge|needle|wheel_|interior_details|cluster_glow/i;
-    const cands = [];
-    holder.traverse((o) => {
-      if (!o.isMesh || !o.geometry) return;
-      const nm = o.name || '';
-      if (/cluster_glow/.test(nm)) { o.visible = false; return; }
-      if (skip.test(nm)) return;
-      o.geometry.computeBoundingBox();
-      // computeBoundingBox leaves it NULL when the geometry has no position attribute, and the
-      // read below then throws - which on v86 aborted the whole cab from a console WARNING, with
-      // no CABKIT dressed and no kit at all. A mesh that cannot be measured is skipped, not fatal.
-      const bb = o.geometry.boundingBox;
-      if (!bb) return;
-      const tris = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
-      cands.push({ o, nm, tris, top: bb.max.y, size: bb.getSize(new THREE.Vector3()) });
-    });
-    // "LARGEST non-instrument mesh" picked a component: on the first run it chose Object_16, a
-    // 2.00 x 0.47 x 1.05 part with its top at 0.24, over Object_14 at 1.41 x 1.90 x 1.36 with its
-    // top at 1.00 - more triangles, but not a shell. A shell is big in at least TWO axes and its
-    // top is near the roof, so the rule now requires both before triangle count decides.
-    const shell = cands.filter((c) => {
-      const axes = [c.size.x, c.size.y, c.size.z].filter((v) => v >= 1.2).length;
-      return axes >= 2 && c.top >= 0.8;
-    });
-    const pool = shell.length ? shell : cands;
-    pool.sort((a, b) => (b.tris - a.tris) || (b.top - a.top));
-    cands.slice(0, 3).forEach((c) => console.log('ROOFCUT candidate "' + c.nm + '" ' + Math.round(c.tris) +
-      ' tris top ' + c.top.toFixed(2) + ' size ' + c.size.toArray().map((v) => v.toFixed(2)).join(' x ') +
-      (shell.includes(c) ? ' [shell-shaped]' : '')));
-    if (pool.length) bodyMesh = pool[0].o;
-    console.log('ROOFCUT scan: ' + cands.length + ' meshes considered, ' + shell.length +
-      ' shell-shaped (>=1.2 in two axes, top >=0.8), bodyMesh ' +
-      (bodyMesh ? 'SET to "' + (bodyMesh.name || '(unnamed)') + '"' : 'NULL') +
-      (shell.length ? '' : ' - NO shell-shaped mesh, fell back to largest overall'));
-  }
-  if (bodyMesh) {
-    // The whole cut in a try/catch. A single bad mesh must never be able to abort the cab again:
-    // on v86 this block threw on the first mesh it touched and took the entire interior with it,
-    // reported as `cab glb failed` at WARNING level, which is why nothing looked like an error.
-    // Assume every block in this kit that has never executed has the same property.
-    try {
-    bodyMesh.geometry.computeBoundingBox();
-    if (!bodyMesh.geometry.boundingBox) throw new Error('no boundingBox on ' + (bodyMesh.name || '?'));
-    // 0.165 METRES, expressed in bodyMesh's own units. The bare 0.165 was metres against
-    // model-unit geometry - about 13 mm - so this cut removed almost nothing in any build.
-    // NEXT SUSPECT IF THE HEADLINING STILL SITS WRONG: P.roofY = 1.72, the kit's assumed interior
-    // height, which every headlining part is placed relative to and which has never been checked
-    // against this model.
-    const cut = bodyMesh.geometry.boundingBox.max.y - 0.165 * UNIT;
-    const before = bodyMesh.geometry.index ? bodyMesh.geometry.index.count : bodyMesh.geometry.attributes.position.count;
-    filterTris(bodyMesh, (pos, a, b, c) => pos.getY(a) > cut && pos.getY(b) > cut && pos.getY(c) > cut);
-    const after = bodyMesh.geometry.index ? bodyMesh.geometry.index.count : bodyMesh.geometry.attributes.position.count;
-    // ACCUMULATED, not assigned: the old `roofCut = ...` sat inside a traverse and every matching
-    // mesh overwrote the count, so a later mesh with nothing above the cut printed 0.
-    roofCut += (before - after) / 3;
-    console.log('ROOFCUT body mesh "' + (bodyMesh.name || '(unnamed)') + '" maxY ' +
-      bodyMesh.geometry.boundingBox.max.y.toFixed(2) + ' cut at ' + cut.toFixed(2) + ' units (UNIT ' +
-      UNIT.toFixed(3) + ') removed ' + roofCut + ' tris');
-    } catch (e) {
-      console.warn('ROOFCUT failed, cab continues: ' + (e && e.message));
-    }
-  }
+  // ---- THE KIT'S ROOF CUT IS DELETED, NOT FIXED ----------------------------------------------
+  // It never worked and it could not work. It looked for a shell in `holder` first by name
+  // (/body/i - no mesh in this model carries that name) and then by size, and NO MESH IN THE
+  // HOLDER IS CAB-SIZED: the three largest are 0.155 x 0.036 x 0.081, 0.155 x 0.081 x 0.065 and
+  // 0.109 x 0.147 x 0.105 m. The roof is already cut, in truck.js, in world space at 3.2 m, on
+  // every build:
+  //   CAB roof Object_13: 1380 of 3815 verts above 3.2 m, top 4.233 -> 3.980
+  // so this was a redundant second cut aimed at a part. On v89 it removed all 3259 triangles of
+  // Object_14 - a 0.11 m part, because the 0.165 m cut is larger than the whole mesh - and then
+  // threw reading the boundingBox three.js had nulled on the rebuild, which killed the cab from a
+  // console WARNING. bodyMesh stays declared and null on purpose: clearAround reads it and
+  // correctly does nothing, which is what it has done on every build that shipped.
+  const roofCut = 0;
+  const bodyMesh = null;
+  holder.traverse((o) => {
+    if (!o.isMesh) return;
+    if (/cluster_glow/.test(o.name || '')) o.visible = false;
+  });
 
   // ---- roof lining, header, visors, interior mirror ----
   // up against the shell and pulled back, with a shallow crown at the front so
@@ -567,6 +535,7 @@ export function dressCab(holder, wheelRig) {
   scr.add(screen);
   g.add(scr);
 
+  setStage('add');
   holder.add(g);
   g.updateWorldMatrix(true, false);
   {
@@ -583,7 +552,7 @@ export function dressCab(holder, wheelRig) {
   // ---- the wheel: hide the cabin model's own, use ours on the same pivot ----
   let wheelSpin = null;
   let kitWheel = null;
-  if (wheelRig) {
+  if (wheelRig && wheelRig.spin) {
     wheelRig.spin.traverse((o) => { if (o.isMesh) o.visible = false; });
     kitWheel = buildWheel();
     wheelRig.spin.add(kitWheel);
@@ -613,9 +582,11 @@ export function dressCab(holder, wheelRig) {
     // they do not port: applied to the live rig they would drag the wheel 0.39 m. Neutralised for
     // the port, which leaves the kit's wheel exactly where the model's own wheel sits - a known
     // good place. Re-derive them from the first live frame, once, not twice from arithmetic.
-    wheelRig.mount.position.x -= 0;
-    wheelRig.mount.position.y -= 0;
-    wheelRig.mount.position.z -= 0;
+    if (wheelRig.mount) {
+      wheelRig.mount.position.x -= 0;
+      wheelRig.mount.position.y -= 0;
+      wheelRig.mount.position.z -= 0;
+    }
   }
 
   // ---- warm cab light so the dash reads ----
@@ -670,6 +641,7 @@ export function dressCab(holder, wheelRig) {
   // wheelNode is returned BY REFERENCE because a name lookup is not safe here: the model's own
   // GLB carries a node called wheelMesh too, and naming by traversal renamed the model's wheel
   // instead of this one - which is why the first port build still showed the old 0.214 m wheel.
+  setStage('mirror');
   // the mirror's own placement, printed by the kit so a build can be read without a screenshot
   {
     const mg = holder.getObjectByName('interiorMirrorGlass');
