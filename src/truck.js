@@ -1059,6 +1059,7 @@ export class Truck {
       // that later.
       const kit = dressCab(holder, wheelRig);
       this.cabKit = kit;
+
       if (kit) console.log('CABKIT dressed: ' + kit.calls + ' parts, roof cut ' + kit.roofCut);
       // RE-POINT: the inline wheel this file used to build created a node named `steeringRim`, and
       // two blocks below this one look that name up - the cluster shift and the cluster cowl. The
@@ -1440,13 +1441,22 @@ export class Truck {
     // the eye moved back 0.31 m, which is the direction that walks the camera into the seat back.
     // Clear the geometry around the eye's WORLD position - the local (0,0,0) it carries would
     // clear around the cab's origin and look exactly like a seat-clipping bug.
-    const kit = this.cabKit;
-    if (kit && kit.clearAround) {
+    this.clearAroundEye = () => {
+      const kit = this.cabKit;
+      if (!kit || !kit.clearAround) return false;
       this.eyeRig.updateWorldMatrix(true, true);
       const eyeW = this.eye.getWorldPosition(new THREE.Vector3());
       kit.clearAround(eyeW);
       console.log('CLEARAROUND at eye world ' + eyeW.toArray().map((v) => v.toFixed(3)).join(','));
-    }
+      return true;
+    };
+    // The kit and the eye are built in different methods, so whichever runs second clears. If
+    // neither does, this says so: a silent skip here means the camera sits inside the seat back.
+    // Do NOT clear here: at construction the cab is not under the scene yet, so the eye's world
+    // position is really its local offset (z 5.735 instead of 11.955) and clearing there would
+    // shift geometry around a point 6 m behind the driver - then shift it again on the first
+    // update. It runs once, from update(), where the chain is real.
+    console.log('CLEARAROUND deferred to the first update');
     this.eyeTarget = new THREE.Object3D();
     this.eyeTarget.position.set(eyeFit.tx - eyeFit.x, eyeFit.ty - eyeFit.y, eyeFit.tz - eyeFit.z);
     this.eyeRig.add(this.eyeTarget);
@@ -1563,6 +1573,11 @@ export class Truck {
   }
 
   update(dt, input) {
+    // clearAround needs the eye's WORLD position, and at construction time the cab is not yet
+    // under the scene, so getWorldPosition() returns the local offset (z 5.735 instead of the
+    // real 11.955) and the clearance is computed around a point 6 m behind the driver. Do it
+    // once, on the first update, when the chain is real. Guarded so it never runs twice.
+    if (!this.__clearedAround && typeof this.clearAroundEye === 'function' && this.clearAroundEye()) this.__clearedAround = true;
     this.time += dt;
     // where every vehicle is, once for the whole frame: the world rewrites its instance
     // matrices once per frame, so reading them per substep would only re-read the same numbers

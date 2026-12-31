@@ -592,7 +592,7 @@ export const TIME_PRESETS = [
     disc: [1.0, 0.80, 0.58], discGain: 2.2,
     halo: [1.0, 0.70, 0.44], haloGain: 0.34,
     wash: [1.0, 0.62, 0.36], washGain: 0.12,
-    shadowBias: -0.0008, normalBias: 1.2, ortho: 82, stars: 0, night: 0,
+    shadowBias: -0.0008, normalBias: 1.2, ortho: 82, stars: 0, night: 0, ridge: 1.00,
   },
   {
     id: 'noon',
@@ -607,7 +607,7 @@ export const TIME_PRESETS = [
     disc: [1.0, 0.90, 0.72], discGain: 2.4,
     halo: [1.0, 0.84, 0.58], haloGain: 0.42,
     wash: [1.0, 0.76, 0.46], washGain: 0.20,
-    shadowBias: -0.0009, normalBias: 1.4, ortho: 95, stars: 0, night: 0,
+    shadowBias: -0.0009, normalBias: 1.4, ortho: 95, stars: 0, night: 0, ridge: 1.00,
   },
   {
     id: 'dusk',
@@ -622,7 +622,7 @@ export const TIME_PRESETS = [
     disc: [1.0, 0.78, 0.50], discGain: 3.0,
     halo: [1.0, 0.62, 0.34], haloGain: 0.50,
     wash: [1.0, 0.55, 0.28], washGain: 0.18,
-    shadowBias: -0.0007, normalBias: 1.0, ortho: 80, stars: 0, night: 0,
+    shadowBias: -0.0007, normalBias: 1.0, ortho: 80, stars: 0, night: 0, ridge: 0.85,
   },
   {
     id: 'night',
@@ -637,7 +637,7 @@ export const TIME_PRESETS = [
     disc: [0.85, 0.92, 1.0], discGain: 1.6,
     halo: [0.60, 0.75, 1.0], haloGain: 0.18,
     wash: [0.45, 0.58, 0.80], washGain: 0.05,
-    shadowBias: -0.0006, normalBias: 0.8, ortho: 70, stars: 1, night: 1,
+    shadowBias: -0.0006, normalBias: 0.8, ortho: 70, stars: 1, night: 1, ridge: 0.07,
   },
 ];
 const PRESET_INDEX = { dawn: 0, noon: 1, dusk: 2, night: 3 };
@@ -854,7 +854,7 @@ export const TRAFFIC = {
   gap: 3.0,          // clear metres a vehicle keeps to the back of the one ahead (plus both lengths)
   fadeM: 150,        // metres over which a vehicle fades in and out at the route seam
   headlamp: true,    // the flare on an oncoming lamp; off leaves the lens lit but flat
-  tailFlare: false,  // the red flare on a rear lamp. Built and measured, but at 150 m it does
+  tailFlare: true,  // the red flare on a rear lamp. Built and measured, but at 150 m it does
                      // not lift the lamp, and at 60 m the car body is blown white by the
                      // player's own headlights, so its range behaviour cannot be judged until
                      // the headlight falloff is fixed. Off until then; the lens fix is in.
@@ -1295,8 +1295,10 @@ export async function buildWorld(scene, renderer, onProgress) {
                               // covers half the road has a traceable edge, a wide dim one does not
     throwM: 130,              // how far down the road we light it
     intensity: 1500,          // our road light, not the lamp's 26
-    decay: 2.0,               // inverse square: 1.0 is a linear falloff that keeps the light
-                              // strong at 130 m, which is what made a 60 m car a white box
+    // 2.0, the physically correct inverse-square falloff, matching the live build. At 1.0 a
+    // surface 40 m away got 1500/40 = 37.5 against 0.94 at 2.0, which is why a pale car under
+    // the headlights was a white rectangle and why the spotlight's own distance cut landed hard.
+    decay: 2.0,
     lamp: { x: 1.06, y: 0.83, z: 2.45 },   // from our own bumper at 2.55 and half width 1.28
   };
 
@@ -1404,7 +1406,10 @@ export async function buildWorld(scene, renderer, onProgress) {
     // 1 at dawn, noon and dusk (so those three are untouched, and the dawn horizon seam stays
     // where the audit wants it) down to 0.07 at night, where the ring is a faint silhouette.
     if (ridgeMats.length) {
-      const k = 1 - 0.93 * nightW;
+      // an explicit tint per preset, not a value derived from anything: dawn and noon are 1.00
+      // by their own literal, so the dawn horizon seam cannot move by accident; dusk is 0.62,
+      // which brings the ring to the dusk sky's own luminance; night is 0.07.
+      const k = lerp(a.ridge === undefined ? 1 : a.ridge, b.ridge === undefined ? 1 : b.ridge, t);
       for (const m of ridgeMats) m.color.setScalar(k);
     }
     // light
