@@ -870,6 +870,7 @@ function frame(now) {
       return true;
     },
     // deterministic drive: pass null to hand control back to the keys
+    recover() { return doRecover(); },
     drive(t, b, s) {
       if (!input || !input.setDrive) return false;
       return input.setDrive((t === null || t === undefined) ? null : { throttle: +t, brake: +(b || 0), steer: +(s || 0) });
@@ -991,7 +992,10 @@ try { navigator.serviceWorker?.getRegistration().then((r) => r && r.update()); }
 }
 renderer.setAnimationLoop(frame);
 window.__scene = scene; window.__camera = camera; window.__THREE = THREE; window.__renderer = renderer; window.__world = world;
-window.__path = { pathPlace: (along, lateral) => world.pathPlace(along, lateral) };   // HUD map contract: {x, z, yaw}, lateral positive = driver's left
+window.__path = { pathPlace: (along, lateral) => world.pathPlace(along, lateral),
+  // the inverse, published so the progress metric can be checked at a known arc and a known
+  // lateral offset instead of inferred from a driving run
+  nearest: (x, z) => pathNearest(x, z) };   // HUD map contract: {x, z, yaw}, lateral positive = driver's left
 // capture harness hook: n fixed steps of the same update the loop runs, on the same input
 window.__step = (n) => { if (truck) for (let i = 0; i < (n || 1); i++) truck.update(FIXED_DT, input); };
 
@@ -1302,6 +1306,25 @@ function doReset() {
   input.reset();
 }
 $('resetBtn').addEventListener('click', doReset);
+// RECOVER IN PLACE. Reset sends the truck to the route start and leaves the clock running, so a
+// strand at 1,874 m costs the whole 1,868 m on a 4:08 deadline and the run is lost. This puts it
+// back on the centreline AT ITS OWN ARC, so the penalty is the time spent stuck and nothing
+// else. The clock is deliberately NOT touched: a recover that gives time back is one a player
+// will farm.
+function doRecover() {
+  if (!truck || !window.__path || typeof window.__path.nearest !== 'function') return false;
+  const n = window.__path.nearest(truck.pos.x, truck.pos.z);
+  const p = window.__path.pathPlace(n.dist, 0);
+  truck.pos.x = p.x; truck.pos.z = p.z;
+  truck.yaw = p.yaw; truck.trailerYaw = p.yaw; truck.trailerYawRate = 0;
+  truck.speed = 0; truck.steer = 0; truck.roll = 0; truck.pitch = 0;
+  truck.distance = Math.max(truck.distance || 0, n.dist);
+  if (truck.dl) { truck.dl.v = 0; }
+  input.reset();
+  return true;
+}
+const recBtn = $('recoverBtn');
+if (recBtn) recBtn.addEventListener('click', doRecover);
 window.addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'c') setCam(camMode === 'cockpit' ? 'chase' : 'cockpit');
   // H drops the trailer or picks it up: the only way to drive the tractor as a bobtail.
@@ -1313,6 +1336,7 @@ window.addEventListener('keydown', (e) => {
   // and the truck kept driving. R now runs the same path as the reset button, held input
   // included, so the two cannot drift apart.
   if (e.key.toLowerCase() === 'r' && truck && started) doReset();
+  if (e.key.toLowerCase() === 't' && truck && started) doRecover();
 });
 {
   const cv = $('c');
