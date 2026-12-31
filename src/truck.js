@@ -1289,21 +1289,12 @@ export class Truck {
           tags.push('E6');
 
           console.log('DASHSTACK built: ' + tags.join(',') + ' on ' + (host.name || 'host') + ' hostScale ' + HS);
-          // THE RIM'S PEAK LANDS ON THE CLUSTER'S CENTRE, NOT ITS RIGHT EDGE.
-          // Measured through the cockpit camera at 1598x719: rim peak x 0.6721, dials centre 0.5633.
-          // Screen scale at the wheel's depth is 2*tan(fov/2)*aspect = 1.2324 and the wheel sits
-          // 1.197 m ahead of the eye, so 0.1088 of frame width is 0.1088 * 1.2324 * 1.197 = 0.160 m.
-          // Larger world x is further LEFT on screen, so the offset is +x in world.
-          const wm = holder.getObjectByName('wheelMount');
-          if (wm && wm.parent) {
-            holder.updateMatrixWorld(true);
-            const p0 = wm.getWorldPosition(new THREE.Vector3());
-            const p1 = p0.clone().add(new THREE.Vector3(0.160, 0, 0));
-            wm.parent.worldToLocal(p1);
-            wm.position.copy(p1);
-            holder.updateMatrixWorld(true);
-            console.log('WHEELSHIFT rim moved +0.160 m world x');
-          }
+          // THE WHEEL IS NOT MOVED. A single-extremum target ("the rim's apex on the cluster's
+          // horizontal centre") was met exactly and made the wheel worse: the rim box centre was
+          // already 8 px from the cluster centre, and the shift moved it 171 px off. The target is
+          // now a relationship - the rim's box centre within 5 percent of the cluster's width of
+          // the cluster's centre, and the rim's inner opening at the cluster's mid-height at least
+          // 1.15 times the cluster's width. Both are measurable and neither is an extremum.
         } catch (e) {
           console.log('DASHSTACK skipped: ' + (e && e.message));
         }
