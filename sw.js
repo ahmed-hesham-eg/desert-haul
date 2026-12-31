@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v97';   // v97: r24 ROLLED BACK - it threw 'DRESS failed at add: kitWheel is not defined' and the cab did not dress at all; this is v95's cabkit (r22, md5 29ab03bb) with the roof cut deleted
+const CACHE = 'desert-haul-v99';   // v99: cabkit r30 whole (md5 ed635a2d) - kitWheel fixed, T-bar wheel, 72 deg rake, six-gauge cluster, dash skin, left-side window surround
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
