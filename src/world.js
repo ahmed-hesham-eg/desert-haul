@@ -1205,15 +1205,52 @@ export async function buildWorld(scene, renderer, onProgress) {
   };
 
   const skyTexes = [], envTexes = [], skyLuma = [];
-  for (const pr of TIME_PRESETS) {
-    const tex = makeSkyTexture(false, pr);
-    skyTexes.push(tex);
-    skyLuma.push(canvasLuma(tex.image));
-    const envCanvas = makeSkyTexture(true, pr);
-    envTexes.push(pmrem.fromEquirectangular(envCanvas).texture);
+  // ONE ENVIRONMENT MAP AT LOAD, THE REST IN IDLE TIME. Four PMREM bakes were 5,849 ms of the
+  // cold boot on a software rasteriser and a real cost on a phone: `fromEquirectangular` is a
+  // full prefilter chain per preset. The player needs exactly one of them to drive, so bake the
+  // preset the game starts on, and bake the other three in idle slices AFTER the game is
+  // playable. Baking them lazily on the time-of-day switch instead would put seconds of work in
+  // the middle of a button press, which reads as a bug.
+  const ACTIVE_PRESET = 1;                     // the preset aimSun() below starts the game on
+  for (let i = 0; i < TIME_PRESETS.length; i++) { skyTexes.push(null); skyLuma.push(null); envTexes.push(null); }
+  // ONE PRESET AT LOAD, THE OTHER THREE IN IDLE TIME - canvas AND environment map together, so a
+  // switch never has to build anything and the boot only pays for what the player is looking at.
+  const bakeEnv = (i) => {
+    if (skyTexes[i] === null) {
+      const tex = makeSkyTexture(false, TIME_PRESETS[i]);
+      skyTexes[i] = tex;
+      skyLuma[i] = canvasLuma(tex.image);
+    }
+    if (envTexes[i]) return envTexes[i];
+    const envCanvas = makeSkyTexture(true, TIME_PRESETS[i]);
+    envTexes[i] = pmrem.fromEquirectangular(envCanvas).texture;
     envCanvas.dispose();
-  }
-  const NOON_LUMA = skyLuma[1] || 1;
+    return envTexes[i];
+  };
+  // a switch to a preset that is not baked yet must not put a null in a uniform: fall back to
+  // whatever is baked and let the idle pass fill it in
+  const skyOf = (i) => skyTexes[i] || skyTexes[ACTIVE_PRESET];
+  const __env0 = performance.now();
+  bakeEnv(ACTIVE_PRESET);
+  if (typeof window !== 'undefined' && window.__BOOT) window.__BOOT.envBakeMs = +(performance.now() - __env0).toFixed(0);
+  // the rest, after the player can drive
+  const bakeRest = () => {
+    let i = 0;
+    const step = () => {
+      while (i < TIME_PRESETS.length) {
+        if (i !== ACTIVE_PRESET && !envTexes[i]) { bakeEnv(i); i++; break; }
+        i++;
+      }
+      if (i < TIME_PRESETS.length) {
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(step, { timeout: 4000 });
+        else setTimeout(step, 400);
+      }
+    };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(step, { timeout: 4000 });
+    else setTimeout(step, 400);
+  };
+  if (typeof window !== 'undefined') window.__bakeRestEnv = bakeRest;
+  const NOON_LUMA = skyLuma[ACTIVE_PRESET] || 1;
 
   const sunDir = new THREE.Vector3(0, 1, 0);
   const aimSun = (p) => {
@@ -1229,8 +1266,8 @@ export async function buildWorld(scene, renderer, onProgress) {
     depthWrite: false,
     fog: false,
     uniforms: {
-      skyMap: { value: skyTexes[1] },
-      skyMap2: { value: skyTexes[1] },
+      skyMap: { value: skyOf(ACTIVE_PRESET) },
+      skyMap2: { value: skyOf(ACTIVE_PRESET) },
       mixF: { value: 0 },
       hazeCol: { value: new THREE.Color(TIME_PRESETS[1].haze) },
       sunDir: { value: sunDir },
@@ -1422,8 +1459,8 @@ export async function buildWorld(scene, renderer, onProgress) {
     const a = TIME_PRESETS[fromI], b = TIME_PRESETS[toI];
     const t = smoothstep(m, 0, 1);
     const u = skyMat.uniforms;
-    u.skyMap.value = skyTexes[fromI];
-    u.skyMap2.value = skyTexes[toI];
+    u.skyMap.value = skyOf(fromI);
+    u.skyMap2.value = skyOf(toI);
     u.mixF.value = t;
     // haze, fog and the sky's own horizon are one value by design: swap them together or
     // the horizon seams
@@ -1470,7 +1507,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     if (landmarkMat) landmarkMat.color.setScalar(landmarkTint(daylightNow));
     // the two expensive swaps happen at the midpoint, where the light change covers them
     const at = t >= 0.5 ? toI : fromI;
-    if (scene.environment !== envTexes[at]) scene.environment = envTexes[at];
+    if (envTexes[at] && scene.environment !== envTexes[at]) scene.environment = envTexes[at];
     if (shadowFor !== at) { applyShadow(TIME_PRESETS[at]); shadowFor = at; }
   }
 
@@ -1579,6 +1616,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     const uv = new Float32Array(NC * NR * 2);
     const c = new THREE.Color();
     let p = 0, q = 0, r = 0;
+    const __g0 = performance.now();
     for (let j = 0; j < NR; j++) {
       const z = zs[j];
       for (let i = 0; i < NC; i++) {
@@ -1591,6 +1629,7 @@ export async function buildWorld(scene, renderer, onProgress) {
         p += 3; q += 2;
       }
     }
+    const __g1 = performance.now();
     const idx = [];
     for (let j = 0; j < NR - 1; j++) {
       for (let i = 0; i < NC - 1; i++) {
@@ -1598,6 +1637,7 @@ export async function buildWorld(scene, renderer, onProgress) {
         idx.push(a, d, b, b, d, e);
       }
     }
+    const __g2 = performance.now();
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -1608,12 +1648,34 @@ export async function buildWorld(scene, renderer, onProgress) {
       map: sandD, normalMap: sandN,
       vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.18,
     });
+    const __g3 = performance.now();
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     group.add(mesh);
+    // WHICH PART OF THE GROUND IS SLOW: the vertex loop, the index build, the normals, or the
+    // material and mesh. Three numbers, printed once, so the 385-microseconds-per-vertex claim
+    // gets an owner instead of a hypothesis.
+    {
+      const d = { verts: NC * NR, cols: NC, rows: NR,
+        vertexLoop: Math.round(__g1 - __g0), indexBuild: Math.round(__g2 - __g1),
+        normals: Math.round(__g3 - __g2), meshAndMat: Math.round(performance.now() - __g3) };
+      if (typeof window !== 'undefined' && window.__BOOT) window.__BOOT.groundDetail = d;
+      console.log('GROUND detail ' + JSON.stringify(d) + ' | per vertex '
+        + ((d.vertexLoop * 1000) / d.verts).toFixed(1) + ' us');
+    }
     return mesh;
   })();
-  step();
+  // bracket the progress tick separately: the stage marks bracket this line too, and if the
+  // 5.9 s is here it is the DOM write, not the geometry.
+  {
+    const __s0 = performance.now();
+    step();
+    const __s1 = performance.now();
+    if (typeof window !== 'undefined' && window.__BOOT) {
+      window.__BOOT.stepMs = +((window.__BOOT.stepMs || 0) + (__s1 - __s0)).toFixed(1);
+      window.__BOOT.stepLast = +(__s1 - __s0).toFixed(1);
+    }
+  }
 
   mark('far_ridges');
   // ---- far ridges: unlit, haze-faded silhouettes that break the horizon ----
@@ -3094,7 +3156,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       sunI: sun.intensity, sunCol: '#' + sun.color.getHexString(),
       sunEl: Math.asin(clamp(sunDir.y, -1, 1)), fog: '#' + scene.fog.color.getHexString(),
       fogD: scene.fog.density, hemiI: hemi.intensity, exposure: renderer.toneMappingExposure,
-      envIsTarget: scene.environment === envTexes[toI], nightW,
+      envIsTarget: !!envTexes[toI] && scene.environment === envTexes[toI], nightW,
       headlights: [hlL.intensity, hlR.intensity], hlNoseClamped,
       sunElevation: daylightNow, skyLuma: skyLuma.slice(),
     });
@@ -3213,7 +3275,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     dispose() {
       pmrem.dispose();
       for (const t of skyTexes) t.dispose();
-      for (const t of envTexes) t.dispose();
+      for (const t of envTexes) if (t) t.dispose();
       ground.geometry.dispose();
     },
   };

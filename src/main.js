@@ -121,6 +121,7 @@ function barFraction() {
   return Math.min(0.995, (codeDone * W_CODE + Math.min(1, texSteps / 8) * W_TEX + md) / W_TOTAL);
 }
 function bump(what) {
+  const __b0 = performance.now();
   if (window.__noteProgress) window.__noteProgress();
   if (what === 'code') codeDone = 1;
   else if (what === 'tex') texSteps++;
@@ -131,6 +132,12 @@ function bump(what) {
   // and a finished-looking screen with no start button is what a lost tap feels like
   $('pct').textContent = pct >= 100 ? 'starting\u2026' : pct + '%';
   if (window.__BOOT && window.__BOOT.tex) $('pct').textContent = pct + '% \u00b7 ' + String(window.__BOOT.tex).split('/').pop();
+  if (window.__BOOT) {
+    const dt = performance.now() - __b0;
+    window.__BOOT.bumpMs = +((window.__BOOT.bumpMs || 0) + dt).toFixed(1);
+    window.__BOOT.bumpMax = Math.max(window.__BOOT.bumpMax || 0, +dt.toFixed(1));
+    window.__BOOT.bumpCount = (window.__BOOT.bumpCount || 0) + 1;
+  }
 }
 
 // a URL flag keeps the test track out of the way of the game itself
@@ -249,6 +256,7 @@ async function boot() {
     window.__READY = true;
     window.__BOOT.stage = 'ready';
     window.__truck = truck;
+    if (window.__bakeRestEnv) { try { window.__bakeRestEnv(); } catch (e) {} }   // the other three sky environment maps, in idle time
     if (pendingStart || window.__earlyTap) {   // __earlyTap is set by the inline script in
       pendingStart = false; window.__earlyTap = false;   // index.html, before the bundle exists
       startGame();
