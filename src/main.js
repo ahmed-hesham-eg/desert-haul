@@ -674,7 +674,17 @@ function frame(now) {
     if (!window.__MANUAL) {
       simAcc = Math.min(0.30, simAcc + dtRaw);
       let n = 0;
-      while (simAcc >= FIXED_DT && n < 15) { truck.update(FIXED_DT, input); if (window.__csvRow) window.__csvRow(); simAcc -= FIXED_DT; n++; simSeconds += FIXED_DT; }
+      // A COLLISION IS A SUB-STEP EVENT. collideTraffic() zeroes trafficImpact at the top of every
+      // call, so a once-per-frame run.tick() saw only the last sub-step and a contact in any other
+      // one was overwritten before it was read - which is why trafficCrashTotal accumulated 25.94
+      // m/s inside the physics while the per-frame snapshot showed nothing, and why barrier
+      // contacts were lost the same way. Sample per step.
+      while (simAcc >= FIXED_DT && n < 15) {
+        truck.update(FIXED_DT, input);
+        if (window.__csvRow) window.__csvRow();
+        simAcc -= FIXED_DT; n++; simSeconds += FIXED_DT;
+        tickRun(FIXED_DT);
+      }
       if (n >= 15) simAcc = 0;
       // draw between the last two steps: on a 90 or 120 Hz display most frames run no step at
       // all, and without this they would show the truck exactly where it already was

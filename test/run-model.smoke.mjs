@@ -103,19 +103,19 @@ for (const j of offers) {
     '  pay/t ' + j.payPerTonne);
 }
 eq('gravel deadline (2000 m @ 30 km/h + standing start)', offers[0].deadlineSec, 248);
-eq('water deadline (2000 m @ 36 km/h + standing start)', offers[1].deadlineSec, 210);
-eq('cement deadline (2000 m @ 44 km/h + standing start)', offers[2].deadlineSec, 176);
-eq('deadline helper is the same sum', deadlineFor(ROUTE, 36), 210);
-eq('the standing start is in the deadline', deadlineFor(ROUTE, 36) - Math.round(ROUTE / 10), 10);
-eq('and it scales with the target speed', deadlineFor(ROUTE, 44) - Math.round(ROUTE / (44 / 3.6)), 12);
+eq('water deadline (2000 m @ 34 km/h + standing start)', offers[1].deadlineSec, 221);
+eq('cement deadline (2000 m @ 38 km/h + standing start)', offers[2].deadlineSec, 200);
+eq('deadline helper is the same sum', deadlineFor(ROUTE, 34), 221);
+eq('the standing start is in the deadline', deadlineFor(ROUTE, 34) - Math.round(ROUTE / (34 / 3.6)), 9);
+eq('and it scales with the target speed', deadlineFor(ROUTE, 38) - Math.round(ROUTE / (38 / 3.6)), 11);
 eq('unknown id accepts nothing', board.accept('nope'), null);
 ok('accept returns the described job', board.accept('water') !== null && board.current.id === 'water');
 
 /* ---- A: a clean run, on time ------------------------------------------- */
-console.log('\n=== A. CLEAN RUN (water tanks, 210 s = its deadline, no contact) ===');
+console.log('\n=== A. CLEAN RUN (water tanks, 221 s = its deadline, no contact) ===');
 const clean = new Run(fresh('water')).start({ t: 0, litresUsed: 0, odometer: 0 });
-for (const s of drive({ metres: ROUTE, seconds: 210, litres: 2.1 })) clean.tick(s);
-const A = clean.finish({ t: 210, odometer: ROUTE, litresUsed: 2.1 });
+for (const s of drive({ metres: ROUTE, seconds: 221, litres: 2.1 })) clean.tick(s);
+const A = clean.finish({ t: 221, odometer: ROUTE, litresUsed: 2.1 });
 console.log('  score ' + A.score + '  condition ' + A.condition + '%  payout ' + A.payout +
   '  fuel ' + A.fuelUsedL + ' L = ' + A.fuelCost + ' (' + A.fuelSharePct + '% of pay)  net ' + A.net);
 console.log('  faults (' + A.faults.length + '):\n' + clean.faultLogText().split('\n').map((l) => '    ' + l).join('\n'));
@@ -134,21 +134,21 @@ ok('clean log has no impact', !A.faults.some((f) => f.kind === 'impact'));
 console.log('\n=== B. CRASH RUN (same job: rail at 58 km/h + a car + late) ===');
 const crash = new Run(fresh('water')).start({ t: 0, litresUsed: 0, odometer: 0 });
 for (const s of drive({
-  metres: ROUTE, seconds: 240, litres: 2.4,
+  metres: ROUTE, seconds: 260, litres: 2.4,
   hits: [
     { kind: 'barrier', from: 60, to: 60.5, depth: 0.42, speedKmh: 58 },
     { kind: 'traffic', from: 110, to: 110.2, dv: 0.9 },
   ],
 })) crash.tick(s);
-const B = crash.finish({ t: 240, odometer: ROUTE, litresUsed: 2.4 });
+const B = crash.finish({ t: 260, odometer: ROUTE, litresUsed: 2.4 });
 console.log('  score ' + B.score + '  condition ' + B.condition + '%  payout ' + B.payout +
   '  (time ' + B.timeFactor + 'x, cargo ' + B.conditionFactor + 'x)  net ' + B.net);
 console.log('  faults (' + B.faults.length + '):\n' + crash.faultLogText().split('\n').map((l) => '    ' + l).join('\n'));
 eq('two impacts scored, one each', B.impacts.barrier + '/' + B.impacts.traffic, '1/1');
 eq('rail 16 + car 9 with the decay', 100 - B.condition, 25);
 eq('crash condition', B.condition, 75);
-eq('crash score', B.score, 789);
-eq('late 30 s of 210 = 14 percent -> 0.6x pay', B.timeFactor, 0.6);
+eq('crash score', B.score, 769);
+eq('late 39 s of 221 = 18 percent -> 0.6x pay', B.timeFactor, 0.6);
 eq('cargo at 75 percent -> 0.85x pay', B.conditionFactor, 0.85);
 eq('crash payout', B.payout, 97);
 near('crash net', B.net, 88.36, 0.001);
@@ -195,7 +195,7 @@ ok('the countdown is measured from that same deadline', (() => {
   const r = new Run(fresh('cement')).start({ t: 0, litresUsed: 0 });
   r.tick({ t: 100, odometer: 800, speedKmh: 50, litresUsed: 1 });
   const m = r.mission();
-  return m.status.includes('0:76') === false && m.status.includes('1:16');   // 176 - 100
+  return m.status.includes('1:40');   // 200 - 100
 })(), (() => { const r = new Run(fresh('cement')).start({ t: 0, litresUsed: 0 }); r.tick({ t: 100, odometer: 800, speedKmh: 50, litresUsed: 1 }); return r.mission().status; })());
 ok('a raw JOBS entry is refused rather than given an invented deadline', (() => {
   try { new Run({ id: 'gravel', pay: 145, routeM: ROUTE }); return false; } catch (e) { return /deadlineSec/.test(e.message); }
@@ -231,6 +231,47 @@ eq('with it, 1 s of rail is one impact', newWay.impacts.barrier, 1);
 eq('and it costs one impact worth of damage, not thirty', 100 - newWay.condition, 7);
 ok('the hold window is what fixed it, not a change of coefficients', newWay.condition > oldWay.condition);
 
+/* ---- D2: THE TRAFFIC PATH -------------------------------------------------
+   362 m driven, 25.94 m/s lost to traffic, cargo at 100.00 percent. Three ways a
+   contact can fail to reach the condition model, and one test for each. */
+console.log('\n=== D2. THE TRAFFIC PATH (why 25.94 m/s of loss cost the cargo nothing) ===');
+function trafficRun(opts) {
+  const r = new Run(fresh('gravel'), opts.runOpts || {}).start({ t: 0, litresUsed: 0 });
+  for (let i = 0; i <= 60 * 60; i++) {
+    const t = i / 60;
+    const s = {
+      t, odometer: ROUTE * (t / 60), speedKmh: opts.speedKmh || 60, litresUsed: 2,
+      barrierContact: false, trafficContact: false,
+    };
+    if (t >= 20 && (opts.never || t < 20.2)) {
+      s.trafficContact = true;
+      s.trafficImpact = t - 20 < 1 / 60 ? (opts.dv || 6) : 0;
+      if (opts.closing !== undefined) s.trafficClosing = t - 20 < 1 / 60 ? opts.closing : 0;
+    }
+    r.tick(s);
+  }
+  return r;
+}
+// (a) a contact that never clears used to score nothing until finish
+const never = trafficRun({ never: true, dv: 6 });
+eq('a contact that never clears is still charged', never.impacts.traffic, 1);
+ok('and it costs the cargo', never.condition < 100, 'condition ' + never.condition);
+// (b) the rig loss alone, with no closing speed supplied
+const byDv = trafficRun({ dv: 6 });
+eq('the rig own loss is charged when no closing speed arrives', byDv.impacts.traffic, 1);
+eq('6 m/s of rig loss costs 12 x 6 x 0.8', 100 - byDv.condition, 58);
+// (c) the closing speed, which is what the cargo actually feels
+const rearEnd = trafficRun({ dv: 0.07, closing: 5.56 });   // 67 into 60: a 20 km/h closing
+eq('a rear-end into moving traffic is charged on its CLOSING speed', rearEnd.impacts.traffic, 1);
+eq('20 km/h closing = 5.56 m/s, less the 2 m/s nudge floor, x 12 x 0.8', 100 - rearEnd.condition, 34);
+const nudge = trafficRun({ dv: 0.02, closing: 1.4 });      // a 5 km/h touch
+eq('a touch under the nudge floor costs nothing', nudge.impacts.traffic, 0);
+eq('and the cargo is untouched', nudge.condition, 100);
+ok('a car hit with no closing speed is nearly free, which is the bug in one line', (() => {
+  const carNoClosing = trafficRun({ dv: 0.07 });            // the rig's loss against a 1.5 t car
+  return carNoClosing.condition >= 99;
+})(), 'condition ' + trafficRun({ dv: 0.07 }).condition);
+
 /* ---- E: the curve, at 0, 3 and 14 impacts ------------------------------ */
 console.log('\n=== E. THE CURVE (gravel, on time, same 0.22 m contact each time) ===');
 function impactRun(n) {
@@ -257,6 +298,17 @@ ok('damage per impact falls as the count rises', (() => {
   return d3 > d14 * 1.9;                    // 6.0 per impact over three, 3.0 over fourteen
 })(), 'first three ' + ((100 - runs[1].condition) / 3).toFixed(1) + '/impact, fourteen ' +
      ((100 - runs[2].condition) / 14).toFixed(1) + '/impact');
+ok('a delivered load always pays at least half its base', (() => {
+  const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (const s of drive({ metres: ROUTE, seconds: 300, litres: 3, hits: episodes(12, 12, 10, 0.3, 70) })) r.tick(s);
+  const rep = r.finish({ t: 300, odometer: ROUTE, litresUsed: 3 });
+  return rep.delivered && rep.payout >= Math.round(rep.payBase * 0.5) && rep.floored;
+})(), (() => {
+  const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (const s of drive({ metres: ROUTE, seconds: 300, litres: 3, hits: episodes(12, 12, 10, 0.3, 70) })) r.tick(s);
+  const rep = r.finish({ t: 300, odometer: ROUTE, litresUsed: 3 });
+  return 'cargo ' + rep.condition + '%, time ' + rep.timeFactor + 'x, cargo ' + rep.conditionFactor + 'x -> pays ' + rep.payout + ' of ' + rep.payBase;
+})());
 ok('one catastrophic hit still takes most of the cargo', (() => {
   const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
   for (const s of drive({ metres: ROUTE, seconds: 200, litres: 3, hits: [{ kind: 'traffic', from: 40, to: 40.3, dv: 8 }] })) r.tick(s);
@@ -274,9 +326,9 @@ function driveJob(id, seconds, litres) {
 const IDS = ['gravel', 'water', 'cement'];
 const paces = [
   // the three paces are the three deadlines now, plus the measured flat-out run
-  { name: 'fast   176 s (cement deadline)', seconds: 176, want: ['cement', 'water', 'gravel'] },
-  { name: 'middle 210 s (water deadline) ', seconds: 210, want: ['water', 'gravel', 'cement'] },
-  { name: 'slow   237 s (the measured run)', seconds: 237, want: ['gravel', 'water', 'cement'] },
+  { name: 'fast   200 s (cement deadline)', seconds: 200, want: ['cement', 'water', 'gravel'] },
+  { name: 'middle 221 s (water deadline) ', seconds: 221, want: ['water', 'gravel', 'cement'] },
+  { name: 'slow   265 s (well over all)', seconds: 265, want: ['gravel', 'water', 'cement'] },
 ];
 const atPace = {};
 for (const pace of paces) {
@@ -292,13 +344,13 @@ for (const pace of paces) {
   }
   ok('ranking at ' + pace.name, order.join(',') === pace.want.join(','), order.join(' > '));
 }
-const fast = atPace['fast   176 s (cement deadline)'];
-const middle = atPace['middle 210 s (water deadline) '];
+const fast = atPace['fast   200 s (cement deadline)'];
+const middle = atPace['middle 221 s (water deadline) '];
 ok('the tolled job wins when it is driven to its deadline', fast[2].net > fast[1].net,
   fast[2].net + ' vs ' + fast[1].net);
-ok('and it loses when driven at the middle pace', middle[2].net < middle[1].net,
+ok('and it loses to water when driven at the middle pace', middle[2].net < middle[1].net,
   middle[2].net + ' vs ' + middle[1].net);
-ok('and it costs money when it is driven slowly', atPace['slow   237 s (the measured run)'][2].net < 0);
+ok('and it costs money when it is driven slowly', atPace['slow   265 s (well over all)'][2].net < 0);
 eq('no two paces rank the three jobs the same', new Set(paces.map((p) => p.want.join(','))).size, 3);
 near('the toll is 15 percent of the cement pay', fast[2].tolls / fast[2].payBase * 100, 14.9, 0.2);
 ok('the toll takes most of what the cement job speed earns', (() => {
@@ -354,6 +406,21 @@ ok('the report is plain JSON and survives a round trip', (() => {
   return back.condition === C.condition && back.faults.length === C.faults.length && back.faults[1].cause.includes('rail');
 })());
 ok('the fault log is readable as text after the run', C.faults.length > 0 && qa.faultLogText().startsWith('[0:00] START'));
+
+/* ---- I: the first honest cement run, on the re-anchored numbers -------- */
+// Measured on the pre-ramp build: 2.1 km, 3:25 (205 s), 8 impacts, cargo 63%, 5.76 L.
+console.log('\n=== I. THE MEASURED CEMENT RUN, RE-ANCHORED (205 s, 8 impacts, 5.76 L) ===');
+{
+  const r = new Run(fresh('cement')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (const s of drive({ metres: ROUTE, seconds: 205, litres: 5.76, speedKmh: 37.1, hits: episodes(8, 24, 12, 0.16, 60) })) r.tick(s);
+  const rep = r.finish({ t: 205, odometer: ROUTE, litresUsed: 5.76 });
+  console.log('  score ' + rep.score + '  cargo ' + rep.condition + '%  ' + rep.lateSec + ' s late  time ' + rep.timeFactor +
+    'x  cargo ' + rep.conditionFactor + 'x  pays ' + rep.payout + ' of ' + rep.payBase +
+    (rep.floored ? ' (floor)' : '') + '  fuel ' + rep.fuelCost.toFixed(2) + '  toll ' + rep.tolls + '  NET ' + rep.net);
+  ok('a delivered run pays more than a third of its base', rep.payout / rep.payBase >= 0.5, Math.round(rep.payout / rep.payBase * 100) + '%');
+  ok('and it is worth doing', rep.net > 0, 'net ' + rep.net);
+  ok('the advertised average is one the truck reached', rep.lateSec <= 10, rep.lateSec + ' s late on a 3:20 deadline');
+}
 
 console.log('\n' + (failures ? failures + ' FAILURE(S)' : 'ALL CHECKS PASS') + '\n');
 process.exit(failures ? 1 : 0);

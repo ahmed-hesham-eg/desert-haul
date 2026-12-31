@@ -66,6 +66,24 @@ export const RUN_DEFAULTS = {
   barrierSpeedCeil: 1.5,     // a 90 km/h hit costs at most 1.5x, never a runaway
   trafficDamagePerDv: 12,    // per m/s of speed lost to a traffic contact
   trafficMinDv: 0.05,        // below this a contact is a nudge, not a scored event
+  // THE JOLT THE CARGO FEELS IS THE CLOSING SPEED, NOT THE RIG'S SPEED LOSS. A 40 t
+  // rig rear-ending a car at 67 into 60 loses 0.25 km/h and the cargo feels almost
+  // nothing - true, and it is why traffic could cost a whole run in time and cost the
+  // cargo nothing at all. What the load feels is how fast the two bodies came together,
+  // which truck.js already knows: vAlong is the vehicle's own speed, so closing is
+  // pv - vAlong. Pass it as `trafficClosing` and this charges the jolt; leave it out
+  // and the rig's own loss is used, which under-charges every light vehicle.
+  trafficCloseMin: 2.0,      // m/s of closing (7 km/h) that costs nothing: a nudge
+  trafficDamagePerClose: 12, // per m/s of closing above that floor
+  // A CONTACT THAT NEVER CLEARS STILL HAS TO BE CHARGED. A rig that ends the run resting
+  // against a vehicle never closes its episode, and an episode that never closes never
+  // scores - measured: 362 m, 25.94 m/s lost to traffic, cargo at 100 percent. So a
+  // traffic loss is scored on the frame it is reported, and a barrier episode that stays
+  // open longer than this is scored and restarted.
+  episodeMaxSec: 1.5,
+  // A DELIVERED LOAD PAYS AT LEAST THIS MUCH OF ITS BASE. 78 of 235 is 33 percent, and a
+  // delivery that pays a third reads as a failure even when the net is positive.
+  deliveryFloor: 0.5,
   minScoredDamage: 1,        // a rounded damage below 1 point is not worth a log line
 
   // HOW LONG SILENCE ENDS A CONTACT. Both resolvers in truck.js push the rig back to exactly
@@ -212,16 +230,35 @@ export class Run {
       (ep.lastT - ep.t0).toFixed(2) + ' s in contact');
   }
 
-  // Score a closed traffic episode: the largest speed loss it contained.
-  _closeTraffic() {
+  // Charge a traffic contact the frame it is reported. Severity is the CLOSING speed when
+  // the caller supplies it, and the rig's own speed loss otherwise.
+  _scoreTraffic(sample) {
     const ep = this._traffic;
-    this._traffic = null;
-    if (!ep || !(ep.maxDv >= this.o.trafficMinDv)) return 0;
+    if (!ep || ep.scored) return 0;
+    const dv = num(sample.trafficImpact, 0);
+    const closingRaw = num(sample.trafficClosing, null);
+    // a zero or absent closing is not a measurement, it is a frame without one: fall back
+    // to the rig's loss rather than charging a nudge and locking the episode
+    const hasClosing = closingRaw !== null && closingRaw > 0;
+    let severity, detail;
+    if (hasClosing) {
+      severity = Math.max(0, closingRaw - this.o.trafficCloseMin);
+      detail = 'closed at ' + (closingRaw * 3.6).toFixed(0) + ' km/h';
+    } else {
+      if (!(dv >= this.o.trafficMinDv)) return 0;   // nothing to charge yet; a later frame may
+      severity = dv;
+      detail = 'rig lost ' + dv.toFixed(2) + ' m/s (closing speed not supplied)';
+    }
+    if (!(severity > 0)) { ep.scored = true; return 0; }   // a nudge, charged as nothing
+    ep.scored = true;
     this.impacts.traffic++;
-    return this._damage(this.o.trafficDamagePerDv * ep.maxDv * this.fragility,
-      'Hit traffic at ' + Math.round(ep.vAt) + ' km/h',
-      'lost ' + ep.maxDv.toFixed(2) + ' m/s, ' + Math.round(ep.maxPen * 100) + ' cm overlap');
+    return this._damage((hasClosing ? this.o.trafficDamagePerClose : this.o.trafficDamagePerDv) * severity * this.fragility,
+      'Hit traffic at ' + Math.round(ep.vAt) + ' km/h', detail);
   }
+
+  // A traffic episode that is still open at the end of the run is already scored; nothing
+  // to do but forget it, so the next run does not inherit it.
+  _closeTraffic() { this._traffic = null; }
 
   /* ---- lifecycle ------------------------------------------------------- */
   // sample: the truck snapshot at the start. Only litresUsed matters here.
@@ -288,18 +325,29 @@ export class Run {
     } else if (this._barrier && this.t - this._barrier.lastT >= this.o.contactHoldSec) {
       this._closeBarrier();
     }
+    // a rail contact that never clears is scored and restarted rather than held forever
+    if (this._barrier && this.t - this._barrier.t0 >= this.o.episodeMaxSec) {
+      this._closeBarrier();
+      this._barrier = { t0: this.t, lastT: this.t, vEntry: kmh, maxPen: 0 };
+    }
 
     // --- traffic contact: severity is the speed the rig lost, already reported ---
     const tc = !!s.trafficContact;
     if (tc) {
-      if (!this._traffic) this._traffic = { t0: this.t, lastT: this.t, maxDv: 0, maxPen: 0, vAt: kmh };
+      if (!this._traffic) {
+        this._traffic = { t0: this.t, lastT: this.t, maxDv: 0, maxPen: 0, vAt: kmh, scored: false };
+      }
       this._traffic.lastT = this.t;
       const dv = num(s.trafficImpact, 0);
       if (dv > this._traffic.maxDv) this._traffic.maxDv = dv;
       const pen = num(s.trafficPenetration, 0);
       if (pen > this._traffic.maxPen) this._traffic.maxPen = pen;
+      // SCORED HERE, ON THE FRAME THE LOSS IS REPORTED, not when the contact ends.
+      // The resolver reports the loss once per contact, so there is nothing to gain by
+      // waiting, and a contact that never clears would never be charged at all.
+      if (!this._traffic.scored) this._scoreTraffic(s);
     } else if (this._traffic && this.t - this._traffic.lastT >= this.o.contactHoldSec) {
-      this._closeTraffic();
+      this._traffic = null;          // the episode is over; the damage was already charged
     }
 
     // --- the deadline is a moment, so it gets one log line, not one per frame ---
@@ -343,14 +391,22 @@ export class Run {
     const timeFactor = lateFactor(lateness, this.o.timeTiers);
     const condFactor = conditionFactor(this.condition, this.o.conditionTiers);
     const payBase = num(this.job.pay, 0);
-    const payout = delivered ? Math.round(payBase * timeFactor * condFactor) : 0;
+    // THE FLOOR PROTECTS A DELIVERY THE CUSTOMER ACCEPTED, not one they refused. A load
+    // that is late past the last tier pays nothing - the tiers say the load is not wanted
+    // any more - but a load that arrives late or damaged, and is taken, always pays at
+    // least half. 78 of 235 read as a failure; 0 of 235 on a refused load is a decision.
+    const accepted = delivered && timeFactor > 0;
+    const earned = payBase * timeFactor * condFactor;
+    const payout = accepted ? Math.round(Math.max(payBase * this.o.deliveryFloor, earned)) : 0;
     const fuelUsedL = this.fuelUsedL;
     const fuelCost = Math.round(fuelUsedL * this.o.fuelPricePerL * 100) / 100;
     const tolls = this.tolls;
     const net = Math.round((payout - fuelCost - tolls) * 100) / 100;
 
     if (delivered) {
-      this._log('delivery', 'Delivered ' + Math.round(this.distanceM) + ' m in ' + formatClock(this.t),
+      this._log(accepted ? 'delivery' : 'refused', accepted
+        ? 'Delivered ' + Math.round(this.distanceM) + ' m in ' + formatClock(this.t)
+        : 'Delivered ' + Math.round(this.distanceM) + ' m in ' + formatClock(this.t) + ' but the load was refused',
         'condition ' + Math.round(this.condition) + '%, ' +
         (timeFactor === 1 ? 'on time' : 'late') + ', paid ' + payout + ' of ' + payBase, 0);
     } else {
@@ -379,6 +435,8 @@ export class Run {
       payBase,
       timeFactor,
       conditionFactor: condFactor,
+      deliveryFloor: this.o.deliveryFloor,
+      floored: accepted && earned < payBase * this.o.deliveryFloor,
       payout,
       fuelUsedL: Math.round(fuelUsedL * 100) / 100,
       fuelPricePerL: this.o.fuelPricePerL,

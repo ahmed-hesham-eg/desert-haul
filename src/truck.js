@@ -2433,6 +2433,10 @@ export class Truck {
     // changes speed; two 40 t rigs meeting head-on stop. Nothing reverses the player - a contact
     // may stop him, never send him backwards - so there is no bounce to take out afterwards.
     const vAlong = bo.vx * fx + bo.vz * fz;      // the vehicle's own velocity along the rig's heading
+    // THE JOLT THE CARGO FEELS IS THE CLOSING SPEED, not the rig's own speed loss: at 67 km/h
+    // into 60 the rig loses 0.25 km/h, so a damage scale driven by rig loss charged one point for
+    // a 30 km/h closing. Exposed for the run to read.
+    this.trafficClosing = Math.max(0, this.speed - vAlong);
     const pv = this.speed;
     this.trafficImpact = 0;
     // One impact per contact, not one per frame: the sideways shove takes several frames to
