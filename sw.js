@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v95';   // v95: cabkit r22 whole (md5 29ab03bb) - OD 0.577, 0.28 m world wheel drop, dark strip at z 0.030, chrome recentre, WHEEL boxes world; plus bundle.js?v=<stamp> cache busting in index.html
+const CACHE = 'desert-haul-v96';   // v96: cabkit r24 whole (md5 9b988314) - T-bar wheel with button clusters, chrome badge and one lower spoke; roof cut deleted again after the handoff reinstated it; post-install gate in build.sh
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
