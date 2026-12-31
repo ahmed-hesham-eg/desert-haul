@@ -121,6 +121,7 @@ function barFraction() {
   return Math.min(0.995, (codeDone * W_CODE + Math.min(1, texSteps / 8) * W_TEX + md) / W_TOTAL);
 }
 function bump(what) {
+  const __b0 = performance.now();
   if (window.__noteProgress) window.__noteProgress();
   if (what === 'code') codeDone = 1;
   else if (what === 'tex') texSteps++;
@@ -131,6 +132,12 @@ function bump(what) {
   // and a finished-looking screen with no start button is what a lost tap feels like
   $('pct').textContent = pct >= 100 ? 'starting\u2026' : pct + '%';
   if (window.__BOOT && window.__BOOT.tex) $('pct').textContent = pct + '% \u00b7 ' + String(window.__BOOT.tex).split('/').pop();
+  if (window.__BOOT) {
+    const dt = performance.now() - __b0;
+    window.__BOOT.bumpMs = +((window.__BOOT.bumpMs || 0) + dt).toFixed(1);
+    window.__BOOT.bumpMax = Math.max(window.__BOOT.bumpMax || 0, +dt.toFixed(1));
+    window.__BOOT.bumpCount = (window.__BOOT.bumpCount || 0) + 1;
+  }
 }
 
 // a URL flag keeps the test track out of the way of the game itself
@@ -190,6 +197,12 @@ async function boot() {
   window.__BOOT.stage = 'world'; window.__BOOT.t0 = performance.now();
   bump('code'); // bundle itself
   world = await buildWorld(scene, renderer, () => bump('tex'));
+  // the world build is one unbroken task: print where its time went, so the yield work has a target
+  if (window.__BOOT.stages && window.__BOOT.stages.length) {
+    let prev = 0;
+    const parts = window.__BOOT.stages.map(([n, t]) => { const d = t - prev; prev = t; return n + ' ' + d + 'ms'; });
+    console.log('BOOT stages ' + parts.join(' | ') + ' | total ' + prev + 'ms');
+  }
   window.__BOOT.stage = 'truck';
   truck = new Truck();
   window.__truck = truck;                 // the harness reads this the moment it exists
@@ -243,7 +256,11 @@ async function boot() {
     window.__READY = true;
     window.__BOOT.stage = 'ready';
     window.__truck = truck;
-    if (pendingStart) { pendingStart = false; startGame(); }
+    if (window.__bakeRestEnv) { try { window.__bakeRestEnv(); } catch (e) {} }   // the other three sky environment maps, in idle time
+    if (pendingStart || window.__earlyTap) {   // __earlyTap is set by the inline script in
+      pendingStart = false; window.__earlyTap = false;   // index.html, before the bundle exists
+      startGame();
+    }
   }, wait);
 }
 
@@ -779,7 +796,12 @@ document.querySelectorAll('#loadMode button').forEach((b) => b.addEventListener(
 }));
 window.__LOAD_MODE = loadMode;
 $('doneAgain')?.addEventListener('click', () => { driveAgain(); });
+// The inline script in index.html can reach this before the truck exists. Starting then sets
+// `started` with no truck, and the ready handler's startGame() returns early - the cab never
+// dresses. So the exported entry point refuses until the game is actually ready.
+window.__startGame = function () { if (window.__READY && truck) startGame(); };
 $('go').addEventListener('click', () => {
+  window.__earlyTap = false;
   if (!window.__READY || !truck) {
     // the tap is real and the player is waiting: hold it and say so
     pendingStart = true;
@@ -834,6 +856,22 @@ window.__driveAgain = driveAgain;
 function startGame() {
   if (started) return;                       // the page-level tap and the button both land
   started = true;
+  // A start that throws halfway is the worst state in the game: the start screen is gone, the
+  // HUD never came up, and the truck idles with nothing on screen - which reads as a slow load
+  // rather than a failure. Catch it, say so on the page, and put the start screen back so the
+  // player can try again instead of waiting for something that will never come.
+  try {
+    startGameBody();
+  } catch (e) {
+    started = false;
+    window.__BOOT.startErr = String((e && e.message) || e);
+    console.error('START failed: ' + window.__BOOT.startErr);
+    const st = $('start'); if (st) st.classList.add('on');
+    const hd = $('hud'); if (hd) hd.classList.remove('on');
+  }
+}
+
+function startGameBody() {
   if (truck) {
     // the rig is 13.7 m of trailer: at 22 m back and 6.6 m up the chase camera sat just
     // behind the tail and the player saw a box, not a truck. Pull back and up so the

@@ -306,8 +306,25 @@
 
 <div id="rotate"><div class="ph"></div><p>Turn your phone sideways to drive.</p></div>
 
-<script src="./bundle.js?v=2026-12-31T04:21:16Z"></script>
+<script src="./bundle.js?v=2026-12-31T07:16:02Z"></script>
 <script src="./assets/ui/hud.js" defer></script>
 <script src="./assets/ui/garage.js" defer></script>
+<script>
+/* THE BUTTON MUST NEVER BE DEAD. Before the bundle evaluates there is no listener on #go at all -
+   no queue, no feedback, nothing - and on a cold phone that window is 8 to 10 seconds. These few
+   lines attach at parse time, record the tap, and say so on the button. main.js honours the flag
+   the moment it is ready, so a tap at 2 s starts the game at 9 s instead of being lost. */
+(function () {
+  var go = document.getElementById('go');
+  if (!go) return;
+  window.__earlyTap = false;
+  go.addEventListener('click', function () {
+    if (window.__READY && window.__startGame) { window.__startGame(); return; }  // ready: start now
+    window.__earlyTap = true;
+    go.classList.add('waiting');
+    go.textContent = 'Loading\u2026';
+  }, true);
+})();
+</script>
 </body>
 </html>

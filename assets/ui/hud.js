@@ -235,30 +235,12 @@
      window.__DH_GARAGE = false to remove it. */
   const GARAGE_FALLBACK = {
     trucks: {
-      balance: 45177, index: 0,
+      index: 0,
       trucks: [
-        { brand: 'Moon', badge: 'MOON', code: 'THA', model: 'THA', chassis: '4x2', engine: '310 hp', torque: '1550 Nm', base: 9000, total: 9000 },
-        { brand: 'Stream', badge: 'STREAM', code: 'ST', model: 'ST', chassis: '4x2', engine: '370 hp', torque: '1900 Nm', base: 36000, total: 36000 },
-        { brand: 'Moon', badge: 'MOON', code: 'M2', model: 'M2', chassis: '6x4', engine: '420 hp', torque: '2100 Nm', base: 27500, total: 27500 },
-        { brand: 'Stream', badge: 'STREAM', code: 'S3', model: 'S3', chassis: '6x4', engine: '500 hp', torque: '2100 Nm', base: 48500, total: 48500 }
+        { brand: 'Moon', badge: 'MOON', model: 'THA 620', engineLabel: '620 hp', engineId: 'heavy' },
+        { brand: 'Moon', badge: 'MOON', model: 'THA 440', engineLabel: '440 hp', engineId: 'stock' }
       ]
     },
-    trailers: {
-      balance: 45177, index: 0, page: 1,
-      trailers: [
-        { name: 'Lowbed - 6x0', kind: 'lowbed', axles: 6, weight: '23,000 kg', driver: 'CourteousAres103', garage: 'Milano', total: 42000 },
-        { name: 'Curtain Side', kind: 'curtain', axles: 3, weight: '18,400 kg', driver: '-', garage: 'Nancy', total: 4000 },
-        { name: 'Double Open', kind: 'open', axles: 3, weight: '19,200 kg', driver: '-', garage: 'Stuttgart', total: 6500 },
-        { name: 'Oversize - 2x0', kind: 'oversize', axles: 4, weight: '26,800 kg', driver: '-', garage: 'Milano', total: 11200 }
-      ]
-    },
-    trailer: {
-      balance: 45177, index: 0,
-      trailers: [
-        { name: 'Curtain Side', kind: 'curtain', axles: 3, weight: '18,400 kg', total: 4000 },
-        { name: 'Double Open', kind: 'open', axles: 3, weight: '19,200 kg', total: 6500 }
-      ]
-    }
   };
 
   function garageData(mode) {
@@ -269,7 +251,7 @@
   function openGarage(mode) {
     const g = window.DesertGarage;
     if (!g || typeof g.open !== 'function') return false;
-    const m = (mode === 'trailers' || mode === 'trailer') ? mode : 'trucks';
+    const m = 'trucks';
     g.open(m, garageData(m));
     return true;
   }

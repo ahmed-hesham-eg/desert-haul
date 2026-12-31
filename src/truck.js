@@ -78,6 +78,7 @@ const TRAILER_SCRUB = (() => {
 // 2.71 final drive, 40 t. The two numbers below are game rules, not vehicle figures.
 const DRIVE_TOP = 40.0;        // m/s = 144 km/h, above the model's own 138 km/h top, so the
                                // old 33.333 clamp can no longer stop the truck short of 120
+const TANK_L = 400;   // litres: a real tractor tank for this wheelbase
 const REV_TOP = 9.3 / 3.6;     // m/s, the crawler's governed reverse speed
 
 // ---- shift feel ----------------------------------------------------------
@@ -378,6 +379,19 @@ export class Truck {
   }
 
   async load(renderer, onProgress) {
+    // WARM THE OTHER TWO MODELS BEFORE THE FIRST ONE IS PARSED. The three GLBs are independent
+    // files, but the loader awaits them in series, so the next request is not even issued until
+    // the previous model has been fetched, decoded and added - measured on the waterfall,
+    // scania-v8.glb was not asked for until 21 s into a 28 s load although its URL is a constant
+    // in the bundle. These two prefetches start the transfer now; the later loadGLB calls then
+    // read the same URLs out of the HTTP/service-worker cache and only pay the parse. The parse
+    // order is unchanged, so nothing about what the game builds has moved.
+    {
+      const warm = (u) => { if (!u) return; try { fetch(u).catch(() => {}); } catch (_) {} };
+      warm('./assets/semi_trailer_v2.glb');
+      warm((typeof window !== 'undefined' && window.__TRUCK_CAB_URL) || './assets/scania-v8.glb');
+      if (typeof window !== 'undefined') { window.__BOOT = window.__BOOT || {}; window.__BOOT.glbWarm = true; }
+    }
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
     const ktx2 = new KTX2Loader().setTranscoderPath('./assets/basis/');
@@ -1135,6 +1149,52 @@ export class Truck {
       // that later.
       const kit = dressCab(holder, wheelRig);
       this.cabKit = kit;
+      // THE BLACK SLAB IN THE LEFT WINDOW. Measured on a cockpit frame at 1598x719: a raycast
+      // through the slab hits a mesh named Object_9 at 0.96-1.07 m from the eye, in front of
+      // mirrors_arm at 1.23-1.30 m. Two meshes carry that name, both 2.34 x 0.87 x 1.19 m and
+      // 88 vertices: one teal (#225565) further forward, one near-black (#242426) with its
+      // centre 1 m ahead of the eye at head height. The near-black one is what reads as a hard
+      // slab of night sitting over open desert at eye level - geometry 1 m from the eye crosses
+      // the frustum edge on a couple of degrees of yaw, which is why it appeared in some frames
+      // and not others and looked like a bake artefact for an hour.
+      // Hidden rather than moved: on a frame with it hidden the left window is clean desert and
+      // the roof band above the windscreen is unchanged (rows 140-165 still measure 17-23 mean),
+      // so nothing is left open. If the roof band ever needs this mesh, move it up and back
+      // instead and re-measure both.
+      // THE ROOF BAND IS A WHITE MeshBasicMaterial PANEL FROM THE MODEL, NOT THE KIT'S `head`
+      // MATERIAL. Measured at dusk (preset 2, sunElevation 0.434) on a 1598x719 cockpit frame,
+      // rect x560-1400 y10-120: mean 13.1, p95 16.0, edge 0.00. His is mean 4.9, p95 5.7 - a
+      // near-black band with no feature in it, which is what makes a roof read as a silhouette
+      // against the sky. Patched in-page to 0x3a3a3a the same rect measured 2.8, so the response
+      // is linear in the colour: 0x5f5f5f lands at about 4.9, his number.
+      // The mesh is unnamed, carries 50 vertices and a white MeshBasicMaterial; that signature is
+      // what identifies it, and it is checked here rather than assumed.
+      if (kit) {
+        const band = [];
+        // the panel is NOT under `holder` - it belongs to the cab-interior model, which hangs off
+        // the same root - so climb to the root and sweep that
+        let root6 = holder; while (root6.parent) root6 = root6.parent;
+        root6.traverse((o6) => {
+          if (!o6.isMesh || !o6.visible || o6.name) return;
+          const m6 = o6.material;
+          if (!m6 || m6.type !== 'MeshBasicMaterial' || !m6.color || m6.color.getHexString() !== 'ffffff') return;
+          const pos6 = o6.geometry && o6.geometry.attributes && o6.geometry.attributes.position;
+          if (!pos6 || pos6.count !== 50) return;
+          o6.material = m6.clone();
+          o6.material.color.setHex(0x5f5f5f);
+          band.push(pos6.count);
+        });
+        if (band.length) console.log('ROOFBAND darkened: ' + band.length + ' mesh(es), ' + band.join(',') + ' verts');
+      }
+      if (kit) {
+        holder.traverse((o5) => {
+          // BOTH of them: the near-black #242426 shell and the tinted #225565 panel. Neither is
+          // doing a job - a 2.34 m wide block one metre from the driver's face is not a mirror,
+          // and dressing a mystery object until it looks intentional is how the invented
+          // trailers happened. A real wing mirror is a separate job under the door-card item.
+          if (o5.isMesh && o5.name === 'Object_9') o5.visible = false;
+        });
+      }
       // (The Object_6 re-hide that used to sit here is gone: the kit's own pass already hides the
       // model's rim - it traverses wheelRig.spin and Object_6 is under it - so the line only ever
       // reported `Object_6 x0`, a count of zero that reads as a failure and is not one.)
@@ -2305,6 +2365,62 @@ export class Truck {
     const engineBrake = this.dl.engTorque < 0 ? -this.dl.engTorque * this.dl.ratio()
       * GEARBOX.efficiency / VEHICLE.wheelR : 0;
     const brakeForce = brake * VEHICLE.brakeDecel * this.mass * Math.sign(this.speed);
+    // --- fuel and coolant: REAL STATE, so the two small dials have something behind them ---
+    // A gauge whose needle does not move is a lie in the instrument panel, the same way a Buy
+    // button that fires into nothing is. These two are physical, they are integrated from the
+    // engine's own output, and they are what the fuel and temperature needles will read.
+    //
+    // FUEL. Burn rate from shaft work at a brake-specific consumption of 210 g/kWh (a DC13's
+    // published island sits at 195-215) and diesel at 840 g/L:
+    //   210 g/kWh / 3.6e6 J/kWh = 5.833e-5 g/J; / 840 g/L = 6.944e-8 L/J.
+    // A 400 L tank is the real capacity of a tractor with this wheelbase. At full power the
+    // engine burns 75 L/h; at a cruise of 150 kW it burns 37 L/h, and over this 2,003 m route
+    // that is about 1.2 L, or 0.3 percent of the gauge - which is why the CENTRE COLUMN carries
+    // the range readout: the needle is honest and slow, the number is visibly alive.
+    if (this.fuelL === undefined) {
+      this.fuelL = TANK_L;
+      this.coolantC = 20;          // ambient at a cold start
+      this.l100 = 35;              // seed consumption, replaced by the running average
+      this.rangeKm = this.fuelL / this.l100 * 100;
+    }
+    {
+      const shaftW = Math.max(0, this.dl.engTorque) * Math.max(0, this.we || (this.rpm * Math.PI / 30));
+      const lPerS = shaftW * 6.944e-8;
+      this.fuelL = Math.max(0, this.fuelL - lPerS * h);
+      // CONSUMPTION OVER A WINDOW, NOT INSTANTLY. Litres per hour divided by current speed
+      // reads 96.8 L/100 km during acceleration and halved the range in one minute - a number
+      // that looks plausible and is wrong. Integrate the litres actually burned and the metres
+      // actually travelled, and divide those: the same lesson as the edge-density operator,
+      // the number has to be measured over the right interval or it measures the wrong thing.
+      this._usedL = (this._usedL || 0) + lPerS * h;
+      this._winL = (this._winL || 0) + lPerS * h;
+      this._winM = (this._winM || 0) + Math.abs(this.speed) * h;
+      this._winT = (this._winT || 0) + h;
+      if (this._winT >= 20) {                       // 20 s window, then roll it
+        if (this._winM > 60) this.l100 = this._winL * 100 / (this._winM / 1000);
+        this._winL = 0; this._winM = 0; this._winT = 0;
+      }
+      this.litresUsed = this._usedL;
+      this.rangeKm = this.fuelL / Math.max(8, this.l100) * 100;
+      this.fuelFrac = this.fuelL / TANK_L;
+      // COOLANT. First-order lag toward a thermostat: cold at 20 C, 90 C when warm, and load
+      // sets how fast it gets there. A needle that climbs over the first minute and then settles
+      // is alive in a way a player notices; a needle pinned at the middle is not.
+      const load = Math.min(1, shaftW / 320000);
+      const target = 20 + 72 * (0.30 + 0.70 * load) - Math.min(12, Math.abs(this.speed) * 0.35);
+      const tau = this.coolantC < target ? 55 : 140;
+      this.coolantC += (target - this.coolantC) * Math.min(1, h / tau);
+      this.coolantFrac = Math.min(1, Math.max(0, (this.coolantC - 20) / 70));
+      this.fuelFrac = Math.min(1, Math.max(0, this.fuelFrac));
+      if (!this._fuelLogged || this.fuelL < this._fuelLogged - 0.25) {
+        this._fuelLogged = this.fuelL;
+        console.log('FUEL ' + this.fuelL.toFixed(2) + ' L of ' + TANK_L + ' | used ' + (TANK_L - this.fuelL).toFixed(2)
+          + ' L | used ' + this._usedL.toFixed(2) + ' | ' + this.l100.toFixed(1) + ' L/100km | range ' + this.rangeKm.toFixed(0) + ' km | needle '
+          + this.fuelFrac.toFixed(4) + ' | COOLANT ' + this.coolantC.toFixed(1) + ' C target ' + target.toFixed(1)
+          + ' load ' + load.toFixed(2));
+      }
+    }
+
     this.dbg = { drive: Math.round(drive), drag: Math.round(drag), roll: Math.round(rollRes),
       eb: Math.round(engineBrake), bf: Math.round(brakeForce), acc: +this.accel.toFixed(3),
       h: +h.toFixed(4), thr: +throttle.toFixed(2), shiftT: +this.shiftT.toFixed(2),
