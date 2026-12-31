@@ -1216,10 +1216,29 @@ export class Truck {
           // item added to this hierarchy must use the same factor.
           const HS = Math.abs(host.getWorldScale(new THREE.Vector3()).x) || 1;
           const P = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(inv);
-          // measured world corners of the stack rect (larger world x = further LEFT on screen)
-          const xL = 0.279, xR = -0.204, yT = 2.310, yB = 2.110;
-          const ZF = 13.075;
-          const at = (fx, fy, dz) => P(xL + (xR - xL) * fx, yT + (yB - yT) * fy, ZF + (dz || 0));
+          // THE STACK RECT COMES FROM THE DASH MESH, NOT FROM A CAMERA PROBE. The old corners were
+          // measured on a build whose camera had moved, which put the whole stack in the middle of
+          // the dash. Object_17 is the dash surface itself: take its world box and place the stack
+          // in the right-hand third of it. Larger world x is further LEFT on screen, so the
+          // screen-right end of the dash is the box's MINIMUM x.
+          const dashMesh = holder.getObjectByName('Object_17');
+          const db = new THREE.Box3().setFromObject(dashMesh || host);
+          const dw = Math.max(1e-4, db.max.x - db.min.x);
+          const dh = Math.max(1e-4, db.max.y - db.min.y);
+          const xR = db.min.x + 0.05 * dw;   // screen-right edge of the stack
+          const xL = db.min.x + 0.34 * dw;   // screen-left edge
+          const yT = db.max.y - 0.28 * dh;   // top of the stack
+          const yB = db.max.y - 0.74 * dh;   // bottom
+          const ZF = db.max.z + 0.004;
+          // SCREEN-ALIGNED. The cab's local axes are not the screen's axes - an element built in
+          // the host's local XY came out rotated 90 degrees - so the stack lives in a world-aligned
+          // group on the scene root: planes in world XY, sizes in metres, no host scale, no host
+          // rotation. The cockpit camera has no roll, so world XY is the screen plane.
+          let root = host; while (root.parent) root = root.parent;
+          const grp = new THREE.Group();
+          grp.name = 'dashStack';
+          root.add(grp);
+          const at = (fx, fy, dz) => new THREE.Vector3(xL + (xR - xL) * fx, yT + (yB - yT) * fy, ZF + (dz || 0));
           const mStd = (hex, emis, rough) => new THREE.MeshStandardMaterial({
             color: hex, emissive: emis || 0x000000, emissiveIntensity: 1,
             roughness: rough === undefined ? 0.62 : rough, metalness: 0.18,
@@ -1229,9 +1248,8 @@ export class Truck {
           const add = (geo, mat, cx, cy, dz) => {
             const m = new THREE.Mesh(geo, mat);
             m.position.copy(at(cx, cy, dz));
-            m.scale.setScalar(1 / HS);
             m.renderOrder = 3;
-            host.add(m);
+            grp.add(m);
             return m;
           };
           const W = Math.abs(xR - xL), H = Math.abs(yT - yB);
@@ -1288,7 +1306,7 @@ export class Truck {
           seam.rotation.z = -0.21;
           tags.push('E6');
 
-          console.log('DASHSTACK built: ' + tags.join(',') + ' on ' + (host.name || 'host') + ' hostScale ' + HS);
+          console.log('DASHSTACK built: ' + tags.join(',') + ' hostScale ' + HS + ' dashBox ' + [db.min.x,db.max.x,db.min.y,db.max.y,db.min.z,db.max.z].map(function(n){return n.toFixed(3);}).join(','));
           // THE WHEEL IS NOT MOVED. A single-extremum target ("the rim's apex on the cluster's
           // horizontal centre") was met exactly and made the wheel worse: the rim box centre was
           // already 8 px from the cluster centre, and the shift moved it 171 px off. The target is
