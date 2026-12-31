@@ -1,0 +1,376 @@
+/* ==========================================================================
+   Desert Haul — the run model (game loop 3.2, H3 and 3.4)
+
+   One run, one object. It is fed a snapshot of the truck once per frame and it
+   keeps the four things the build did not have: cargo condition, a score, a
+   fault log, and an end-of-run money report.
+
+   WHAT IT GRADES, AND WHY THOSE NUMBERS ARE NOT INVENTED PHYSICS
+   The physics lane already resolves every contact and leaves the result on the
+   truck. There is no event bus in this build, so this file reads the state the
+   resolvers already write and turns a contact into one scored event:
+
+     truck.barrierContact / barrierHits / barrierPenetration
+       collideBarriers() sets contact for as long as any rig corner is past a
+       rail, and penetration is the depth of the worst corner in metres before
+       the push-out. So a scrape (a few millimetres, held) and a crash (half a
+       metre, entered fast) are already different numbers on the truck; this
+       file multiplies that depth by the speed the rig entered the contact at.
+       One contact episode = one event, not one per frame.
+
+     truck.trafficContact / trafficImpact / trafficPenetration
+       collideTraffic() is mass-weighted and reports the speed the rig lost to
+       the contact in m/s, already once per contact rather than once per frame.
+       That figure IS the severity, so it is used as-is.
+
+   The coefficients below (condition points per metre, per m/s) are authored
+   grading, not physics, and they sit in RUN_DEFAULTS where they can be tuned
+   in one line.
+
+   WHAT IS A NAMED INPUT WITH A STATED DEFAULT, because the build has no such
+   figure and inventing one would be the garage bug again:
+     - fuelPricePerL: the build burns real litres (truck.litresUsed, a 400 L
+       tank) and prices nothing. Default 1.45 credits per litre, a placeholder.
+     - tollsPaid: the build has no toll gates. Defaults to the job's own toll
+       field (0 for two of the three jobs).
+   Fuel USED is measured, never modelled here: the run takes the litres the
+   truck reports at the start and at the finish and subtracts them.
+
+   No imports, no DOM, no THREE.
+   ========================================================================== */
+
+export const RUN_DEFAULTS = {
+  routeLengthM: 2003,        // pass ROAD_LEN from world.js
+  fuelPricePerL: 1.45,       // AUTHORED placeholder: the build prices no fuel
+  tollsPaid: null,           // null = take the job's own toll
+
+  // --- grading: condition points per unit of severity ---
+  barrierDamagePerM: 40,     // per metre of deepest rail penetration, at the reference speed
+  barrierRefSpeedKmh: 60,    // the speed the 40/m figure is quoted at
+  barrierSpeedFloor: 0.25,   // a contact at walking pace still costs a quarter rate
+  barrierSpeedCeil: 1.5,     // a 90 km/h hit costs at most 1.5x, never a runaway
+  trafficDamagePerDv: 12,    // per m/s of speed lost to a traffic contact
+  trafficMinDv: 0.05,        // below this a contact is a nudge, not a scored event
+  minScoredDamage: 1,        // a rounded damage below 1 point is not worth a log line
+
+  // --- score weights, out of 1,000 ---
+  scoreCondition: 500,
+  scoreTime: 300,
+  scoreDistance: 200,
+
+  // --- payout tiers ---
+  // lateness as a fraction of the deadline -> share of the pay
+  timeTiers: [[0, 1.0], [0.10, 0.85], [0.25, 0.6]],
+  // condition -> share of the pay. Below the last tier the cargo is refused.
+  conditionTiers: [[80, 1.0], [50, 0.85], [25, 0.5]],
+};
+
+export function formatClock(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m + ':' + (r < 10 ? '0' + r : r);
+}
+
+// lateness fraction -> the tier that applies. Tiers are ordered low bound to
+// high, and the FIRST tier whose bound covers the fraction wins: 5 percent late
+// is inside the 10 percent tier, not the 25 percent one.
+function lateFactor(fraction, tiers) {
+  const f = Number(fraction);
+  for (let i = 0; i < tiers.length; i++) {
+    if (f <= tiers[i][0] + 1e-9) return tiers[i][1];
+  }
+  return 0;
+}
+
+// condition -> the share of the pay the cargo is worth. Tiers are ordered high
+// condition to low, so the first threshold the cargo still meets wins; under
+// the last threshold the cargo is refused outright.
+function conditionFactor(condition, tiers) {
+  const c = Number(condition);
+  for (let i = 0; i < tiers.length; i++) {
+    if (c >= tiers[i][0] - 1e-9) return tiers[i][1];
+  }
+  return 0;
+}
+
+const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : d);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+export class Run {
+  /* job: the object JobBoard.accept() returned (id, title, cargo, weightT, pay,
+     toll, fragility, routeM, deadlineSec). opts: any RUN_DEFAULTS override. */
+  constructor(job, opts = {}) {
+    if (!job || !job.id) throw new Error('Run needs a job');
+    this.job = job;
+    this.o = Object.assign({}, RUN_DEFAULTS, opts || {});
+    this.routeM = Number(job.routeM) > 0 ? Number(job.routeM) : this.o.routeLengthM;
+    this.deadlineSec = num(job.deadlineSec, null);
+    this.fragility = num(job.fragility, 1);
+    this.tolls = this.o.tollsPaid === null || this.o.tollsPaid === undefined
+      ? num(job.toll, 0) : num(this.o.tollsPaid, 0);
+
+    this.state = 'ready';          // ready -> running -> done
+    this.t = 0;                    // the run's own clock, seconds
+    this.distanceM = 0;
+    this.speedKmh = 0;
+    this.maxSpeedKmh = 0;
+    this.condition = 100;          // cargo condition, percent
+    this.faults = [];              // H3: every scored event, timestamped, with a cause
+    this.impacts = { barrier: 0, traffic: 0 };
+    this.damageTotal = 0;
+
+    this._barrier = null;          // open barrier contact episode
+    this._traffic = null;          // open traffic contact episode
+    this.fuelUsedL = 0;            // litres burnt on THIS run, accumulated from the truck
+    this._litreLast = null;
+    this._deadlineLogged = false;
+    this._lastT = null;
+    this.report = null;
+  }
+
+  /* ---- log ------------------------------------------------------------- */
+  // One entry per scored event. `cause` is the plain sentence a player reads;
+  // `detail` carries the numbers behind it so the log can be audited later.
+  _log(kind, cause, detail, cost) {
+    const e = {
+      t: +this.t.toFixed(2),
+      at: formatClock(this.t),
+      kind,
+      cause,
+      detail: detail || '',
+      cost: num(cost, 0),
+    };
+    this.faults.push(e);
+    return e;
+  }
+
+  _damage(points, cause, detail) {
+    const pts = Math.max(0, Math.round(points));
+    if (pts < this.o.minScoredDamage) return 0;
+    const before = this.condition;
+    this.condition = Math.max(0, this.condition - pts);
+    this.damageTotal += before - this.condition;
+    this._log('impact', cause, detail, before - this.condition);
+    return before - this.condition;
+  }
+
+  /* ---- lifecycle ------------------------------------------------------- */
+  // sample: the truck snapshot at the start. Only litresUsed matters here.
+  start(sample) {
+    const s = sample || {};
+    this.state = 'running';
+    this.t = num(s.t, 0);
+    this._lastT = this.t;
+    this._litreLast = num(s.litresUsed, null);
+    this.distanceM = num(s.odometer, 0);
+    this._log('start', 'Run started: ' + (this.job.title || this.job.id) + ', ' +
+      num(this.job.weightT, 0) + ' t of ' + (this.job.cargo || 'cargo'),
+      'deadline ' + formatClock(this.deadlineSec) + ' for ' + Math.round(this.routeM) + ' m', 0);
+    return this;
+  }
+
+  /* Feed the truck once per frame. Fields are all optional except a clock:
+     { t, dt, speedKmh, odometer, litresUsed,
+       barrierContact, barrierHits, barrierPenetration,
+       trafficContact, trafficImpact, trafficPenetration }
+     `t` is the run's own clock (main.js's simSeconds). If it is absent the run
+     accumulates `dt` instead, so a caller that only has a frame delta still
+     gets a correct deadline. */
+  tick(sample) {
+    if (this.state !== 'running') return this;
+    const s = sample || {};
+
+    // --- clock ---
+    if (isFinite(s.t)) {
+      this.t = s.t;
+      this._lastT = s.t;
+    } else {
+      this.t += Math.max(0, num(s.dt, 0));
+    }
+
+    // --- distance and speed ---
+    const odo = num(s.odometer, null);
+    if (odo !== null) this.distanceM = odo;
+    const kmh = num(s.speedKmh, this.speedKmh);
+    this.speedKmh = kmh;
+    if (kmh > this.maxSpeedKmh) this.maxSpeedKmh = kmh;
+
+    // --- fuel: the truck's own litres, differenced between frames ---
+    // `litresUsed` is cumulative on the truck and a reset can move it either way
+    // (back to 0, or back to a full 400 L tank). A frame's burn is a fraction of
+    // a litre, so a jump of a litre or more between two frames is a discontinuity
+    // and is skipped rather than counted as fuel this run never burnt.
+    const lit = num(s.litresUsed, null);
+    if (lit !== null) {
+      if (this._litreLast !== null) {
+        const d = lit - this._litreLast;
+        if (d >= 0 && d < 1) this.fuelUsedL += d;
+      }
+      this._litreLast = lit;
+    }
+
+    // --- barrier contact: one episode, not one event per frame ---
+    const bc = !!s.barrierContact;
+    if (bc && !this._barrier) {
+      this._barrier = { t0: this.t, vEntry: kmh, maxPen: 0, n: 0 };
+    }
+    if (bc && this._barrier) {
+      this._barrier.n++;
+      const pen = num(s.barrierPenetration, 0);
+      if (pen > this._barrier.maxPen) this._barrier.maxPen = pen;
+    } else if (!bc && this._barrier) {
+      const ep = this._barrier;
+      this._barrier = null;
+      const speedFrac = clamp(ep.vEntry / this.o.barrierRefSpeedKmh,
+        this.o.barrierSpeedFloor, this.o.barrierSpeedCeil);
+      const dmg = this.o.barrierDamagePerM * ep.maxPen * speedFrac * this.fragility;
+      if (dmg >= this.o.minScoredDamage) {
+        this.impacts.barrier++;
+        this._damage(dmg, 'Hit the rail at ' + Math.round(ep.vEntry) + ' km/h',
+          Math.round(ep.maxPen * 100) + ' cm past the rail, ' +
+          (this.t - ep.t0).toFixed(2) + ' s in contact');
+      }
+    }
+
+    // --- traffic contact: severity is the speed the rig lost, already reported ---
+    const tc = !!s.trafficContact;
+    if (tc && !this._traffic) {
+      this._traffic = { t0: this.t, maxDv: 0, maxPen: 0 };
+    }
+    if (tc && this._traffic) {
+      const dv = num(s.trafficImpact, 0);
+      if (dv > this._traffic.maxDv) this._traffic.maxDv = dv;
+      const pen = num(s.trafficPenetration, 0);
+      if (pen > this._traffic.maxPen) this._traffic.maxPen = pen;
+    } else if (!tc && this._traffic) {
+      const ep = this._traffic;
+      this._traffic = null;
+      if (ep.maxDv >= this.o.trafficMinDv) {
+        this.impacts.traffic++;
+        this._damage(this.o.trafficDamagePerDv * ep.maxDv * this.fragility,
+          'Hit traffic at ' + Math.round(this.speedKmh) + ' km/h',
+          'lost ' + ep.maxDv.toFixed(2) + ' m/s, ' + Math.round(ep.maxPen * 100) + ' cm overlap');
+      }
+    }
+
+    // --- the deadline is a moment, so it gets one log line, not one per frame ---
+    if (!this._deadlineLogged && this.deadlineSec !== null && this.t > this.deadlineSec) {
+      this._deadlineLogged = true;
+      this._log('deadline', 'Crossed the deadline',
+        'clock ' + formatClock(this.t) + ', deadline was ' + formatClock(this.deadlineSec), 0);
+    }
+    return this;
+  }
+
+  /* Close the run and score it. Call it from the build's own finish path.
+     Optional sample so the final litres and odometer are the ones on the
+     truck at the moment it stopped. */
+  finish(sample) {
+    if (this.state === 'done') return this.report;
+    const s = sample || {};
+    if (s && (isFinite(s.t) || isFinite(s.odometer) || isFinite(s.litresUsed))) {
+      // a final tick so a contact open at the moment of delivery still counts
+      const tail = Object.assign({}, s);
+      if (tail.barrierContact === undefined) tail.barrierContact = false;
+      if (tail.trafficContact === undefined) tail.trafficContact = false;
+      this.tick(tail);
+    }
+    this.state = 'done';
+
+    const delivered = this.distanceM >= this.routeM - 1;
+    const lateSec = this.deadlineSec === null ? 0 : Math.max(0, this.t - this.deadlineSec);
+    const lateness = this.deadlineSec ? lateSec / this.deadlineSec : 0;
+
+    // --- score: condition, time against the deadline, distance ---
+    const condPts = this.o.scoreCondition * (this.condition / 100);
+    const timePts = this.o.scoreTime * (1 - Math.min(1, lateness / 0.5));
+    const distPts = this.o.scoreDistance * Math.min(1, this.distanceM / this.routeM);
+    const score = Math.round(condPts + timePts + distPts);
+
+    // --- money (3.4) ---
+    const timeFactor = lateFactor(lateness, this.o.timeTiers);
+    const condFactor = conditionFactor(this.condition, this.o.conditionTiers);
+    const payBase = num(this.job.pay, 0);
+    const payout = delivered ? Math.round(payBase * timeFactor * condFactor) : 0;
+    const fuelUsedL = this.fuelUsedL;
+    const fuelCost = Math.round(fuelUsedL * this.o.fuelPricePerL * 100) / 100;
+    const tolls = this.tolls;
+    const net = Math.round((payout - fuelCost - tolls) * 100) / 100;
+
+    if (delivered) {
+      this._log('delivery', 'Delivered ' + Math.round(this.distanceM) + ' m in ' + formatClock(this.t),
+        'condition ' + Math.round(this.condition) + '%, ' +
+        (timeFactor === 1 ? 'on time' : 'late') + ', paid ' + payout + ' of ' + payBase, 0);
+    } else {
+      this._log('refused', 'Run ended ' + Math.round(this.routeM - this.distanceM) + ' m short of the drop',
+        'no delivery, no pay', 0);
+    }
+
+    this.report = {
+      job: this.job.id,
+      title: this.job.title,
+      cargo: this.job.cargo,
+      weightT: num(this.job.weightT, 0),
+      delivered,
+      t: +this.t.toFixed(2),
+      clock: formatClock(this.t),
+      deadlineSec: this.deadlineSec,
+      lateSec: Math.round(lateSec),
+      distanceM: Math.round(this.distanceM),
+      routeM: Math.round(this.routeM),
+      maxSpeedKmh: Math.round(this.maxSpeedKmh),
+      condition: Math.round(this.condition),
+      damage: Math.round(this.damageTotal),
+      impacts: { barrier: this.impacts.barrier, traffic: this.impacts.traffic },
+      score,
+      breakdown: { condition: Math.round(condPts), time: Math.round(timePts), distance: Math.round(distPts) },
+      payBase,
+      timeFactor,
+      conditionFactor: condFactor,
+      payout,
+      fuelUsedL: Math.round(fuelUsedL * 100) / 100,
+      fuelPricePerL: this.o.fuelPricePerL,
+      fuelCost,
+      tolls,
+      net,
+      faults: this.faults.slice(),
+    };
+    return this.report;
+  }
+
+  /* ---- what the HUD and the end screen read ---------------------------- */
+  // mission card: the same three strings DesertHud.setMission() already takes
+  mission() {
+    const left = this.deadlineSec === null ? null : this.deadlineSec - this.t;
+    return {
+      job: this.job.title || this.job.id,
+      objective: 'Deliver ' + num(this.job.weightT, 0) + ' t of ' + (this.job.cargo || 'cargo') +
+        ' by ' + formatClock(this.deadlineSec),
+      status: 'COND ' + Math.round(this.condition) + '% \u00b7 ' +
+        (left === null ? formatClock(this.t) : (left >= 0 ? formatClock(left) + ' left' : '+' + formatClock(-left) + ' late')),
+    };
+  }
+
+  // end screen: the 3.4 report as lines. Call after finish().
+  reportLines() {
+    const r = this.report;
+    if (!r) return [];
+    return [
+      r.delivered ? 'DELIVERED' : 'NOT DELIVERED',
+      'score ' + r.score + '  (condition ' + r.breakdown.condition + ', time ' + r.breakdown.time + ', distance ' + r.breakdown.distance + ')',
+      'cargo ' + r.condition + '%  ' + (r.impacts.barrier + r.impacts.traffic) + ' impacts',
+      'pay ' + r.payout + ' of ' + r.payBase + '  (time ' + r.timeFactor + 'x, cargo ' + r.conditionFactor + 'x)',
+      'fuel ' + r.fuelUsedL + ' L  =  ' + r.fuelCost + '   tolls ' + r.tolls,
+      'NET ' + r.net,
+    ];
+  }
+
+  // H3: the fault log as text. Plain lines, so it survives in a save file, a
+  // copyable bug report or the console without any of this code running.
+  faultLogText() {
+    if (!this.faults.length) return '(no entries)';
+    return this.faults.map((e) => '[' + e.at + '] ' + e.kind.toUpperCase() + '  ' + e.cause +
+      (e.detail ? '  (' + e.detail + ')' : '') + (e.cost ? '  -' + e.cost : '')).join('\n');
+  }
+}

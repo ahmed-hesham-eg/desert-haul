@@ -647,3 +647,33 @@ body.route-done .dh-mission, body.route-done #dhStrip { display: none !important
    live-looking control that does nothing. The chevrons become the steering. */
 body.ctrl-buttons #wheel { opacity: 0; pointer-events: none; }
 body.ctrl-buttons .dh-steer { opacity: 1; }
+
+/* ==================== steering-angle gauge ==============================
+   A slow-manoeuvring aid, not a control: below 15 km/h the wheel's angle as an
+   arc either side of centre, the lock marked at each end, and the road-wheel
+   angle printed small inside it. Absent above that speed - removed, not dimmed,
+   so it never becomes furniture beside a speed strip, a tacho and a gear stack.
+   Its box derives from the wheel's own clamp, so raising the wheel carries the
+   gauge with it instead of leaving a copied constant behind. Named dh-gauge
+   because .dh-steer is already the wheel's chevrons. */
+.dh-gauge {
+  position: absolute;
+  left: calc(4px + env(safe-area-inset-left));
+  width: clamp(126px, 46vh, 200px);
+  bottom: calc(6px + env(safe-area-inset-bottom) + clamp(126px, 46vh, 200px) + 8px);
+  display: none;
+  justify-content: center;
+  pointer-events: none;
+  font-family: var(--dh-font);
+}
+.dh-gauge.on { display: flex; }
+.dh-gauge svg { display: block; width: clamp(110px, 30vh, 130px); height: auto; overflow: visible; }
+.dh-gauge path { fill: none; stroke-linecap: round; stroke-width: 5.5; }
+.dh-gauge__bg { stroke: var(--dh-line); }
+.dh-gauge__fill { stroke: var(--dh-green); }
+.dh-gauge__lock { stroke: var(--dh-dim); stroke-width: 2.5; stroke-linecap: round; }
+.dh-gauge__needle { stroke: var(--dh-ink); stroke-width: 4; stroke-linecap: round;
+                    filter: drop-shadow(0 0 3px rgba(0, 0, 0, .8)); }
+.dh-gauge__num { fill: var(--dh-dim); font-family: var(--dh-font); font-size: 14px;
+                 font-weight: 800; font-style: italic; letter-spacing: .03em;
+                 text-anchor: middle; }

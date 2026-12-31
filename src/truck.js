@@ -1305,6 +1305,35 @@ export class Truck {
           tags.push('E6');
 
           console.log('DASHSTACK built: ' + tags.join(',') + ' hostScale ' + HS + ' rect ' + [xL,xR,yT,yB].map(function(n){return n.toFixed(3);}).join(','));
+          // CLUSTER SHRINK: the cluster is the model's Gauge_Faces and its two needles plus the
+          // kit's binnacle cowl - three separate meshes and a group, so each is scaled AND its
+          // position is scaled about one shared centre, or the face moves against the cowl.
+          // x * 0.684 (308 -> 211 px) and y * 0.892 (111 -> 99 px) give aspect 2.13 against his
+          // 2.126 and a width ratio 211/432 = 0.49 against his 0.46.
+          {
+            const gFace = holder.getObjectByName('Gauge_Faces');
+            if (gFace) {
+              holder.updateMatrixWorld(true);
+              const C = new THREE.Box3().setFromObject(gFace).getCenter(new THREE.Vector3());
+              const SX = 0.684, SY = 0.892;
+              const shrink = (o) => {
+                if (!o || !o.parent) return;
+                o.scale.x *= SX; o.scale.y *= SY;
+                const wp = o.getWorldPosition(new THREE.Vector3());
+                wp.x = C.x + (wp.x - C.x) * SX;
+                wp.y = C.y + (wp.y - C.y) * SY;
+                o.parent.worldToLocal(wp);
+                o.position.copy(wp);
+                o.updateWorldMatrix(true, false);
+              };
+              for (const nm of ['Gauge_Faces', 'Needle_Speedo', 'Needle_Tacho', 'binnacle']) {
+                shrink(holder.getObjectByName(nm));
+              }
+              holder.updateMatrixWorld(true);
+              const w2 = new THREE.Box3().setFromObject(gFace).getSize(new THREE.Vector3());
+              console.log('CLUSTERSHRINK face now ' + w2.x.toFixed(3) + ' x ' + w2.y.toFixed(3) + ' m');
+            }
+          }
           // CLUSTER SHRINK IS NOT A ONE-LINE SCALE: the cluster is split across two hierarchies.
           // Scaling the `binnacle` group by x 0.684 / y 0.892 shrinks the cowl but leaves
           // `Gauge_Faces` at 310 px (measured after the build), because the dial face and its
