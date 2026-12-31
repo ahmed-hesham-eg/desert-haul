@@ -226,7 +226,7 @@ function buildWheel() {
   // silently did not happen and the report said it had. Read this number back after any edit.
   // 0.377 m at 1.25 m from the eye is 30.0 percent of frame width at hfov 52.7; his frames measure
   // 29.4 to 30.3.
-  const OD = 0.377;                       // outer diameter, metres
+  const OD = 0.577;                       // the wheel's SCALE, not a diameter: r19 patch was cut on r18's 0.611, this tree was at 0.377, so the same 1.53x lands here. 480 px = 30.0 percent of width at the shipped lens
   const tubeR = OD * 0.028;               // tube diameter 5.6 percent of OD
   const R = OD / 2 - tubeR;               // rim centre line
   const bossR = OD * 0.085;               // boss diameter 17 percent of OD

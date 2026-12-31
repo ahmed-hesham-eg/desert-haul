@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v92';   // v92: WHEELDIAG moved after the lens snap so it reads fov 31 and needs no rescaling; first-line BUILD stamp in the bundle; otherwise v91
+const CACHE = 'desert-haul-v93';   // v93: r19 - wheel OD 0.377 -> 0.577 (1.53x, 480 px = 30 percent) and the four-part A-pillar per side from the truck patch; plus v92's WHEELDIAG after the lens snap and the first-line BUILD stamp
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

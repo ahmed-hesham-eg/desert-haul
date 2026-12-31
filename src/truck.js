@@ -889,8 +889,17 @@ export class Truck {
       // Interior mirror: NOT built here any more. dressCab() in src/cabkit.js builds it, along
       // with the wheel, the dash centre stack, the cluster cowl and the door cards. One cab, one
       // builder - two mirrors in one cab is worse than either alone.
-      addPart(matDark, 0.12, 0.95, 0.16, 1.10, 2.29, 2.80);       // left A-pillar
-      addPart(matDark, 0.12, 0.95, 0.16, -1.10, 2.29, 2.80);      // right A-pillar
+      // A-PILLARS: a post, not a slab. A single matDark box reads as a grey rectangle in the
+      // frame because it has no edge, no foot and nothing breaking its face. Four parts a side:
+      // the post, a lighter trim strip down its inner edge so the pillar has a defined line, a
+      // foot that flares where it meets the dash, and a grab handle. The post keeps the original
+      // 0.95 height and its z 2.80 seat - only its section and its dressing change.
+      for (const sd of [1, -1]) {
+        addPart(matDark, 0.11, 0.95, 0.14, sd * 1.10, 2.29, 2.80);            // the post
+        addPart(matSoft, 0.014, 0.90, 0.022, sd * 1.038, 2.29, 2.79);        // inner edge trim
+        addPart(matDark, 0.17, 0.30, 0.26, sd * 1.08, 1.92, 2.72);            // foot into the dash
+        addPart(matDark, 0.032, 0.20, 0.032, sd * 1.015, 2.10, 2.735);        // grab handle
+      }
       addPart(matDark, 0.11, 1.60, 0.11, 1.16, 1.90, 0.80);       // rear corner posts, z 11.4
       // ---- the door top and the sill: they finish the side aperture -----------------------
       // Probed on v57 with a raycast down the left window: above the belt line the first hit is
