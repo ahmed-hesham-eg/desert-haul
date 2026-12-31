@@ -771,3 +771,172 @@ body.ctrl-buttons .dh-steer { opacity: 1; }
   .dh-end__list { max-height: 30vh; }
   .dh-end__row { font-size: 11px; padding: 2px 0; }
 }
+
+/* ========================== job board ===================================
+   Three rows and one detail card, both on screen at once with no scrolling -
+   the same reason the garage is rows plus a card: at 360 px of height three
+   cards of six fields need a scroll, and a menu that scrolls on the device the
+   game is played on hides a job.
+   Self-contained classes rather than garage.css's .dh-row/.dh-card: those live
+   in another file that is loaded for another screen, and a board that opens
+   before the garage has ever loaded would render unstyled. Same look, own rules.
+   Colours are limited to --dh-ink, --dh-dim, --dh-panel, --dh-green, --dh-red,
+   #ffd7a8 and --dh-line. No backdrop-filter: this sits over the canvas. */
+body.dh-jobs-open #hud,
+body.dh-jobs-open #ctl { opacity: 0; pointer-events: none; }
+
+.dh-jobs {
+  position: fixed; inset: 0; z-index: 45;
+  display: none; flex-direction: column;
+  background: radial-gradient(70% 60% at 46% 70%, #262019 0%, #0d0b0a 62%, #080706 100%);
+  font-family: var(--dh-font); color: var(--dh-ink);
+  padding: 0 0 calc(2vh + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+.dh-jobs.on { display: flex; }
+.dh-jobs__head {
+  display: flex; align-items: center; gap: 12px;
+  padding: calc(2.4vh + env(safe-area-inset-top)) clamp(10px, 2.4vh, 22px) 0;
+}
+.dh-jobs__back {
+  min-height: 44px; min-width: 44px; padding: 0 14px;
+  border: 1px solid var(--dh-line); border-radius: 8px;
+  background: rgba(255, 255, 255, .05); color: var(--dh-dim);
+  font-family: var(--dh-font); font-size: 11px; font-weight: 800;
+  letter-spacing: .14em; text-transform: uppercase; cursor: pointer;
+}
+.dh-jobs__back:active { background: rgba(255, 255, 255, .12); color: var(--dh-ink); }
+.dh-jobs__title {
+  margin: 0; font-size: clamp(15px, 3.2vh, 22px); font-style: italic; font-weight: 800;
+  letter-spacing: .06em; text-transform: uppercase;
+}
+.dh-jobs__body {
+  flex: 1; min-height: 0;
+  display: flex; align-items: stretch; gap: clamp(10px, 2vw, 28px);
+  padding: 2vh clamp(14px, 3vw, 40px) 0 clamp(10px, 2.4vh, 22px);
+}
+.dh-jobs__list {
+  flex: 1; min-width: 0; max-width: min(52vw, 600px);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.dh-jobs__row {
+  display: grid; grid-template-columns: 3px 1fr auto auto; align-items: center;
+  gap: 10px; min-height: clamp(56px, 12vh, 76px);
+  padding: 0 14px 0 0;
+  border: 0; border-radius: 10px; background: rgba(255, 255, 255, .045);
+  color: var(--dh-ink); font-family: var(--dh-font); text-align: left;
+  cursor: pointer;
+}
+.dh-jobs__row.on { background: var(--dh-maroon); }
+/* The row's children must not become the pointer target: a tap on the name span
+   delivers pointerdown with e.target = the SPAN, and any document-level gate
+   that tests e.target.tagName === 'BUTTON' (rather than closest('button'))
+   swallows it. The row is the control; its contents are decoration. */
+.dh-jobs__row > * { pointer-events: none; }
+.dh-jobs__back > *, .dh-jobs__go > *, .dh-end__go > * { pointer-events: none; }
+/* Same for every icon control in the HUD: the button holds an SVG, so a tap
+   lands on the <svg> or a <path> inside it, not on the button. */
+.dh-ico > *, .dh-rnd > *, #dhGarage > * { pointer-events: none; }
+/* the wheel's steering chevrons are buttons too, and their icon is an <svg> */
+.dh-steer > * { pointer-events: none; }
+/* The pedals are <div>s from index.html, not mine to turn into buttons, but
+   their icon is still between the finger and the pedal - so the target becomes
+   the pedal itself. They are only used while driving, when the start gate's
+   early branch cannot fire, so this is consistency rather than a live bug. */
+#gas > *, #brake > * { pointer-events: none; }
+
+/* A control you can reach but cannot see is only half there: the browser's
+   default focus ring renders near-black here (outline auto 1px rgb(16,16,16))
+   against a dark screen. Every control in this file gets the accent ring. */
+.dh-ico:focus-visible, .dh-rnd:focus-visible, #dhGarage:focus-visible,
+.dh-steer:focus-visible, .dh-end__go:focus-visible, .dh-jobs__row:focus-visible,
+.dh-jobs__back:focus-visible, .dh-jobs__go:focus-visible, #gearsel button:focus-visible {
+  outline: 2px solid var(--dh-green); outline-offset: 2px;
+}
+.dh-jobs__bar {
+  align-self: stretch; border-radius: 10px 0 0 10px; background: transparent;
+}
+.dh-jobs__row.on .dh-jobs__bar { background: var(--dh-green); }
+.dh-jobs__bar--toll { background: var(--dh-red) !important; opacity: .85; }
+.dh-jobs__name {
+  font-size: clamp(12px, 2.6vh, 16px); font-style: italic; font-weight: 800;
+  letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.dh-jobs__name em {
+  display: block; margin-top: 1px; font-style: normal; font-weight: 700;
+  font-size: clamp(9px, 1.9vh, 11px); letter-spacing: .06em; text-transform: none;
+  color: rgba(255, 255, 255, .55);
+}
+.dh-jobs__pay {
+  font-family: var(--dh-num-font); font-variant-numeric: tabular-nums;
+  font-size: clamp(14px, 3.4vh, 20px); font-weight: 800; font-style: italic;
+  white-space: nowrap;
+}
+.dh-jobs__pay i {
+  margin-left: 3px; font-style: normal; font-size: .62em; font-weight: 700; color: var(--dh-dim);
+}
+.dh-jobs__dl {
+  font-family: var(--dh-num-font); font-variant-numeric: tabular-nums;
+  font-size: clamp(11px, 2.4vh, 15px); font-weight: 700; color: #ffd7a8; white-space: nowrap;
+}
+.dh-jobs__card {
+  width: min(40vw, 420px); flex: none; align-self: center;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 14px 14px;
+  background: var(--dh-panel); border: 1px solid var(--dh-line); border-radius: 10px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, .6);
+}
+.dh-jobs__cname { display: flex; flex-direction: column; gap: 1px; }
+.dh-jobs__cname b {
+  font-size: clamp(13px, 2.8vh, 17px); font-style: italic; font-weight: 800;
+  letter-spacing: .04em; text-transform: uppercase;
+}
+.dh-jobs__cname i {
+  font-style: normal; font-size: 9px; font-weight: 700; letter-spacing: .14em;
+  text-transform: uppercase; color: var(--dh-dim);
+}
+.dh-jobs__fields {
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 6px 0; border-top: 1px solid var(--dh-line); border-bottom: 1px solid var(--dh-line);
+}
+.dh-jobs__field {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  font-size: clamp(10px, 2.1vh, 12px);
+}
+.dh-jobs__field i {
+  font-style: normal; font-size: 9px; font-weight: 700; letter-spacing: .12em;
+  text-transform: uppercase; color: var(--dh-dim); white-space: nowrap;
+}
+.dh-jobs__field b {
+  font-family: var(--dh-num-font); font-variant-numeric: tabular-nums;
+  font-weight: 700; white-space: nowrap;
+}
+.dh-jobs__field b em {
+  margin-left: 6px; font-style: normal; font-family: var(--dh-font);
+  font-size: .82em; font-weight: 700; color: var(--dh-dim);
+}
+.dh-jobs__dim { color: var(--dh-dim) !important; }
+.dh-jobs__toll { color: var(--dh-red) !important; }
+.dh-jobs__note {
+  margin: 0; font-size: clamp(9px, 2vh, 12px); line-height: 1.35; color: var(--dh-dim);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.dh-jobs__go {
+  min-height: 44px; margin-top: 2px;
+  border: 1px solid rgba(51, 209, 122, .5); border-radius: 9px;
+  background: rgba(51, 209, 122, .18); color: var(--dh-ink);
+  font-family: var(--dh-font); font-size: 12px; font-weight: 800;
+  letter-spacing: .14em; text-transform: uppercase; cursor: pointer;
+}
+.dh-jobs__go:active { background: rgba(51, 209, 122, .34); }
+.dh-jobs__empty {
+  margin: 0; padding: 20px 0; font-size: 12px; font-weight: 700;
+  letter-spacing: .12em; color: var(--dh-dim);
+}
+@media (max-height: 620px) {
+  .dh-jobs__body { gap: 14px; padding-top: 1.4vh; }
+  .dh-jobs__list { gap: 6px; }
+  .dh-jobs__card { gap: 6px; padding: 10px 12px 12px; }
+  .dh-jobs__fields { gap: 2px; padding: 4px 0; }
+}

@@ -278,3 +278,15 @@ body.dh-garage-open #ctl { opacity: 0 !important; pointer-events: none !importan
 .dh-panel { background: var(--dh-panel, rgba(42, 9, 20, .86)); border-color: rgba(255, 255, 255, .12); }
 .dh-panel__owner b, .dh-panel__owner span { color: var(--dh-ink, #f3ede3); }
 .dh-nav button { background: rgba(18, 14, 20, .70); }
+
+/* The controls in here are <button data-act>, and their contents are SVG icons
+   and text. A tap on an icon delivers pointerdown with e.target = the SVG, and
+   a document-level gate that tests e.target.tagName === 'BUTTON' (rather than
+   closest('button')) swallows it - which is how the board's rows were being
+   eaten. The button is the control; its contents are decoration. */
+[data-act] > * { pointer-events: none; }
+
+/* visible focus ring - the default one is near-black on this screen */
+.dh-arrow:focus-visible, .dh-btn:focus-visible, .dh-tab:focus-visible, [data-act]:focus-visible {
+  outline: 2px solid var(--dh-green); outline-offset: 2px;
+}

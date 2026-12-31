@@ -1377,7 +1377,9 @@ export async function buildWorld(scene, renderer, onProgress) {
     halfAngle: 0.36,          // wider than the interface's 0.2967: a lit pool that only
                               // covers half the road has a traceable edge, a wide dim one does not
     throwM: 130,              // how far down the road we light it
-    intensity: 1500,          // our road light, not the lamp's 26
+    intensity: 20000,         // our road light, not the lamp's 26. 1500 was measured flat:
+                              // 1.24 lux at 10 m, 0.16 at 20 m, and QA's night road read 10.9/10.3/11.9
+                              // - no gradient at all, which is what too few candela looks like.
     // 2.0, the physically correct inverse-square falloff, matching the live build. At 1.0 a
     // surface 40 m away got 1500/40 = 37.5 against 0.94 at 2.0, which is why a pale car under
     // the headlights was a white rectangle and why the spotlight's own distance cut landed hard.
@@ -1427,8 +1429,8 @@ export async function buildWorld(scene, renderer, onProgress) {
   }
   const beamCookie = makeBeamCookie();
 
-  const hlL = new THREE.SpotLight(0xfff0d4, 0, HL.throwM, HL.halfAngle, 0.92, HL.decay);
-  const hlR = new THREE.SpotLight(0xfff0d4, 0, HL.throwM, HL.halfAngle, 0.92, HL.decay);
+  const hlL = new THREE.SpotLight(0xfff0d4, 0, HL.throwM, HL.halfAngle, 0.55, HL.decay);
+  const hlR = new THREE.SpotLight(0xfff0d4, 0, HL.throwM, HL.halfAngle, 0.55, HL.decay);
   for (const sp of [hlL, hlR]) {
     sp.castShadow = false;                 // two more shadow maps is the one cost we cannot take
     sp.map = beamCookie;
@@ -1561,6 +1563,13 @@ export async function buildWorld(scene, renderer, onProgress) {
     set(i, opts) {
       const k = typeof i === 'string' ? PRESET_INDEX[i] : i;
       if (!(k >= 0 && k < TIME_PRESETS.length)) return;
+      // A PRESET IS A STATE THE PLAYER CHOSE. The idle pass that bakes the other three presets
+      // hard-skips above 5 m/s and never runs while the page is busy, so selecting night on a
+      // parked truck left it at index 3, night 0, settled false twenty seconds later - and the
+      // headlights are driven off nightW, so the lamps were off in the night view. Bake it here.
+      if (!envTexes[k]) {
+        try { bakeEnv(k); } catch (e) { console.warn('preset bake failed: ' + (e && e.message)); }
+      }
       holdStep = Math.floor(travelled / stepMNow());
       if (opts && opts.instant) {
         fromI = toI = k; mix = 1; fadeMode = 0; shadowFor = -1; applyBlend(1);

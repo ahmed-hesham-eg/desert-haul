@@ -1,0 +1,11 @@
+import puppeteer from 'puppeteer-core';
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+const p=await b.newPage(); await p.setViewport({width:1598,height:719,deviceScaleFactor:1});
+await p.goto('http://127.0.0.1:8123/?cb='+Date.now(),{waitUntil:'domcontentloaded'});
+await p.waitForFunction('window.__READY===true',{timeout:60000});
+const api=await p.evaluate(()=>{ const a=window.__timeOfDayApi; return a?{keys:Object.keys(a), presets:a.presets}:null; });
+await p.evaluate(()=>{ window.__timeOfDayApi.set(3); });
+await p.waitForFunction('window.__timeOfDayApi && window.__timeOfDayApi.settled===true',{timeout:20000}).catch(()=>{});
+const s=await p.evaluate(()=>({state:(window.__timeOfDayApi&&{index:window.__timeOfDayApi.index,night:window.__timeOfDayApi.night,settled:window.__timeOfDayApi.settled}), lights:window.__lightStats&&window.__lightStats()}));
+console.log(JSON.stringify({api,s},null,1));
+await b.close();
