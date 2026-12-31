@@ -152,6 +152,19 @@ window.__simSeconds = () => simSeconds;
 // portrait: the rotate hint is up, so the world must stop. It used to keep running
 // underneath - the rig went on at 112 km/h behind the overlay and arrived while nobody drove.
 let portraitPaused = false;
+// Three surfaces take the whole screen and each is owned by a different file: the settings panel
+// (#panel.on, this file), the turn-your-phone overlay (#rotate.on, this file) and the garage
+// (body.dh-garage-open, the HUD lane's contract). While any of them is up the truck must not
+// move and the mission clock must not run: the tester opened settings and the truck rolled
+// 4.85 m in half a second with the speed climbing, because only the portrait flag was wired.
+function uiPaused() {
+  const p = document.getElementById('panel');
+  if (p && p.classList.contains('on')) return true;
+  const r = document.getElementById('rotate');
+  if (r && r.classList.contains('on')) return true;
+  if (document.body && document.body.classList.contains('dh-garage-open')) return true;
+  return false;
+}
 let pendingStart = false;
 // texFailed is always present and null so a tester can tell 'no texture failed' from
 // 'the field does not exist on this build' - the two are indistinguishable otherwise.
@@ -430,7 +443,7 @@ function frame(now) {
   ftBuf[ftIdx++ % ftBuf.length] = raw;
   if (ftIdx % 30 === 0) ftStats = framePercentiles(ftBuf);
 
-  if (started && truck && !routeDone && !portraitPaused) {
+  if (started && truck && !routeDone && !portraitPaused && !uiPaused()) {
     window.__LOOP.playing++;
     input.update(dtRaw, truck.speed);
     if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
@@ -458,7 +471,7 @@ function frame(now) {
     // the cabin's fill follows the sun's own elevation, so dusk and night come for free when
     // the world lane's time of day starts moving it
     truck.setDaylight();
-  } else if (truck && !routeDone && !portraitPaused) {
+  } else if (truck && !routeDone && !portraitPaused && !uiPaused()) {
     truck.update(dt, { throttle: 0, brake: 0, steer: 0 });
   }
   shadowT += dtRaw;
