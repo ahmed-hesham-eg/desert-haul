@@ -1235,7 +1235,21 @@ export class Truck {
           let root = host; while (root.parent) root = root.parent;
           const grp = new THREE.Group();
           grp.name = 'dashStack';
-          root.add(grp);
+          // PARENTED TO THE TRUCK ROOT, NOT THE SCENE ROOT. The elements are built from world
+          // corners measured through the cockpit camera, so on the scene root the truck's own
+          // position offset them - the 6.000 m that has cost three builds. Bake the truck root's
+          // world transform into each element here, then parent to the truck: the stack keeps the
+          // world position it was measured at and now moves with the cab.
+          const truckRoot = (this && this.root) ? this.root : root;
+          truckRoot.updateMatrixWorld(true);
+          const invT = truckRoot.matrixWorld.clone().invert();
+          grp.updateMatrixWorld(true);
+          for (const ch of grp.children) {
+            ch.position.applyMatrix4(invT);
+          }
+          truckRoot.add(grp);
+          const twp = truckRoot.getWorldPosition(new THREE.Vector3());
+          console.log('DASHSTACK parented to the truck root; root world ' + twp.x.toFixed(3) + ',' + twp.y.toFixed(3) + ',' + twp.z.toFixed(3));
           const at = (fx, fy, dz) => new THREE.Vector3(xL + (xR - xL) * fx, yT + (yB - yT) * fy, zAt(fx) + (dz || 0));
           const mStd = (hex, emis, rough) => new THREE.MeshStandardMaterial({
             color: hex, emissive: emis || 0x000000, emissiveIntensity: 1,
