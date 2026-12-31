@@ -327,9 +327,16 @@ export function installMirrors(model, cabNode, opts) {
           if (o.isLight && (o.isDirectionalLight || o.isHemisphereLight || o.isAmbientLight)) { interior.lights.push(o); screenLights.push(o); }
         });
       }
-      let lvl = 0;
-      for (const l of interior.lights) lvl = Math.max(lvl, l.intensity);
-      const k = Math.max(0, Math.min(1, lvl / interior.ref));
+      // THE GLASS'S LEVEL COMES FROM THE SUN, NOT FROM A LIGHT'S INTENSITY. Driving it from the
+      // brightest scene light pinned it: the headlight SpotLights are intensity 1500, so
+      // lvl/ref clamped to 1 and the glass sat at the DAY colour at every preset - a flat panel
+      // that never darkened. sunElevation is 0..1 of daylight and is what the night interior
+      // below already reads, so both now agree.
+      const seI = (typeof window !== 'undefined' && window.__world && typeof window.__world.sunElevation === 'number')
+        ? window.__world.sunElevation : null;
+      let k;
+      if (seI !== null) k = Math.max(0, Math.min(1, seI));
+      else { let lvl = 0; for (const l of interior.lights) lvl = Math.max(lvl, l.intensity); k = Math.max(0, Math.min(1, lvl / interior.ref)); }
       interior.mat.color.copy(interior.night).lerp(interior.day, k);
     }
     // ---- night interior: cluster spill and a faint ambient -----------------

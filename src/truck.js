@@ -1305,6 +1305,12 @@ export class Truck {
           tags.push('E6');
 
           console.log('DASHSTACK built: ' + tags.join(',') + ' hostScale ' + HS + ' rect ' + [xL,xR,yT,yB].map(function(n){return n.toFixed(3);}).join(','));
+          // CLUSTER SHRINK IS NOT A ONE-LINE SCALE: the cluster is split across two hierarchies.
+          // Scaling the `binnacle` group by x 0.684 / y 0.892 shrinks the cowl but leaves
+          // `Gauge_Faces` at 310 px (measured after the build), because the dial face and its
+          // needles are not children of `binnacle`. A partial scale misaligns the face against the
+          // cowl, so it is reverted here and the real fix has to scale the common ancestor of
+          // Gauge_Faces, the needles and the cowl together, about the face's centre.
           // THE WHEEL IS NOT MOVED. A single-extremum target ("the rim's apex on the cluster's
           // horizontal centre") was met exactly and made the wheel worse: the rim box centre was
           // already 8 px from the cluster centre, and the shift moved it 171 px off. The target is
