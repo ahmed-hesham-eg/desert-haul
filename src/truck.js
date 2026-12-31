@@ -7,6 +7,7 @@ import { installWheelSpin } from './wheel.js';
 import { splitWheelSpin } from './wheelsplit.js';
 import { installLamps } from './lamps.js';
 import { installMirrors } from './mirrors.js';
+import { dressCab } from './cabkit.js';
 import { Drivetrain, GEARBOX, ENGINE, ENGINES, DEFAULT_ENGINE, VEHICLE } from './driveline.js';
 import { OFFROAD_X } from './road.js';
 
@@ -816,7 +817,6 @@ export class Truck {
       // cabin had no roof at all in world space. They now live in an unscaled group at the
       // holder's world position, sized and placed in metres.
       trim = new THREE.Group();
-      trim.name = 'cabTrim';   // named so a harness can read its origin instead of assuming it
       trim.position.copy(holder.position);
       trim.rotation.y = holder.rotation.y;
       (fullBody ? cabPivot : model).add(trim);
@@ -863,32 +863,9 @@ export class Truck {
         hdr.rotation.z = 0.0091;   // the RIGHT side is the thicker one: his edge rises 18.1 -> 19.6
         trim.add(hdr);
       }
-      // Interior mirror: a stalk off the header and a housing with a dark face. His frames show
-      // something hanging into the top of the windscreen, and the eye lane's note is that mirrors
-      // are most of what tells you that you are inside something. Cockpit-only geometry: it lives
-      // in the trim group, which the camera switch hides outside the cockpit.
-      // x is in the trim group's frame, whose centre sits 0.69 m LEFT of the driver's eye - so the
-      // mirror that reads as "straight ahead" from the driver is at +0.47, not 0.
-      // Sits just under the header's lower edge (y 2.709) so it reads at the top of the glass, the
-      // way his does, rather than hanging across the road: at 1.55 m ahead, 0.08 m below the header
-      // is 23 percent of frame height against his 10 to 20.
-      addPart(matDark, 0.035, 0.10, 0.035, 0.47, 2.700, 3.02);     // stalk down from the header
-      addPart(matDark, 0.22, 0.070, 0.035, 0.47, 2.632, 2.96);     // housing
-      // the face is a painted reflection, not a black plate: a mirror showing nothing reads as a
-      // hole in the windscreen. A canvas the size of the glass with the sky above, the horizon at
-      // the same height as the one outside, the road below and the trailer's flank to the right.
-      {
-        const mc = document.createElement('canvas'); mc.width = 128; mc.height = 32;
-        const g2 = mc.getContext('2d');
-        const sky = g2.createLinearGradient(0, 0, 0, 14);
-        sky.addColorStop(0, '#7d90a8'); sky.addColorStop(1, '#c9c2ae');
-        g2.fillStyle = sky; g2.fillRect(0, 0, 128, 14);
-        g2.fillStyle = '#3a352c'; g2.fillRect(0, 14, 128, 18);       // road and verge
-        g2.fillStyle = '#6a6459'; g2.fillRect(0, 14, 128, 2);        // horizon line
-        g2.fillStyle = '#2b2f33'; g2.fillRect(96, 4, 32, 28);        // the trailer's flank, behind
-        const mt = new THREE.CanvasTexture(mc); mt.colorSpace = THREE.SRGBColorSpace;
-        addPart(new THREE.MeshBasicMaterial({ map: mt }), 0.198, 0.050, 0.006, 0.47, 2.632, 2.940);
-      }
+      // Interior mirror: NOT built here any more. dressCab() in src/cabkit.js builds it, along
+      // with the wheel, the dash centre stack, the cluster cowl and the door cards. One cab, one
+      // builder - two mirrors in one cab is worse than either alone.
       addPart(matDark, 0.12, 0.95, 0.16, 1.10, 2.29, 2.80);       // left A-pillar
       addPart(matDark, 0.12, 0.95, 0.16, -1.10, 2.29, 2.80);      // right A-pillar
       addPart(matDark, 0.11, 1.60, 0.11, 1.16, 1.90, 0.80);       // rear corner posts, z 11.4
@@ -1072,172 +1049,50 @@ export class Truck {
         try { console.log('WHEEL split ' + JSON.stringify(splitWheelSpin(wheelRig.spin))); }
         catch (e) { console.warn('wheel split failed: ' + (e && e.message)); }
       }
-      // ---- the rim, as its own surface -------------------------------------------------------
-      // His wheel reads as a dark hole with a lit ring because the ring and the hole are separate
-      // surfaces: rim 34 against an interior of 10. Ours has ONE material for rim, spokes and face,
-      // so lifting the material lifted the interior with it (0.24 -> 0.62 against his 0.28) and the
-      // rim did not move at all. So the ring gets its own surface. Radius and centre are measured
-      // off the rim geometry that turns (after the split, wheelNode holds nothing but the rim),
-      // in wheelNode's own frame, whose +Z is WHEEL_AXIS - the axis the steering rotation uses at
-      // update time. Parented to wheelNode, so it turns with the wheel and cannot drift from it.
-      if (wheelRig) {
-        const wnode = wheelRig.spin;
-        let rimNode = null;
-        wnode.traverse((o) => { if (!rimNode && o.name === 'SteeringWheel') rimNode = o; });
-        if (rimNode) {
-          rimNode.updateMatrixWorld(true);
-          const inv = new THREE.Matrix4().copy(rimNode.matrixWorld).invert();
-          const pts = [];
-          const v = new THREE.Vector3();
-          rimNode.traverse((o) => {
-            if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
-            const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
-            const pos = o.geometry.attributes.position;
-            for (let i = 0; i < pos.count; i++) pts.push(v.fromBufferAttribute(pos, i).applyMatrix4(m).clone());
-          });
-          if (pts.length > 32) {
-            const c = new THREE.Vector3();
-            for (const q of pts) c.add(q);
-            c.multiplyScalar(1 / pts.length);
-            // the RING, not the average: the turning geometry's mean radius is 1.94 local units
-            // because it includes the spokes and hub, and a ring built there sits inside the
-            // model's own rim and is hidden by it (measured: 18 visible pixels, not 830).
-            // The ring itself is the 95th percentile: 3.074 local = 0.281 m at the wheel's scale.
-            const rr = pts.map((q) => Math.hypot(q.x - c.x, q.y - c.y)).sort((a, b) => a - b);
-            const rOut = rr[Math.min(rr.length - 1, Math.floor(0.95 * rr.length))];
-            // The ring's OWN centre, not the centroid of everything that turns: the spokes and hub
-            // pull the centroid off the hub, and a torus built on it sits off-centre over the model's
-            // rim (visible at 2x: the bright ring hung down and to the left of the spokes). Take the
-            // vertices in the outer band only - their centroid is the hub - and the band's own mean
-            // radius as the ring radius.
-            const band = pts.filter((q) => Math.hypot(q.x - c.x, q.y - c.y) >= rOut * 0.90);
-            const cRing = new THREE.Vector3();
-            for (const q of band) cRing.add(q);
-            if (band.length) cRing.multiplyScalar(1 / band.length);
-            let rSum = 0;
-            for (const q of band) rSum += Math.hypot(q.x - cRing.x, q.y - cRing.y);
-            const r = band.length ? rSum / band.length : rOut;
-            // colour 0.055 is the measured one: swept in place, it puts the ring at 0.94 of the
-            // dash (0.02 -> 0.51, 0.035 -> 0.71, 0.05 -> 0.89, 0.07 -> 1.11, 0.09 -> 1.31)
-            const rimMat = new THREE.MeshStandardMaterial({ color: 0x0e0e0e, roughness: 0.50, metalness: 0.08 });
-            rimMat.color.setScalar(0.041);
-            const rim = new THREE.Mesh(new THREE.TorusGeometry(r, Math.max(r * 0.11, 0.010), 12, 48), rimMat);
-            rim.name = 'steeringRim';
-            rim.position.copy(cRing);
-            rimNode.add(rim);
-            // ---- build the wheel instead of cutting it ---------------------------------------
-            // The model's turning face is one continuous mass - no depth discontinuity from the
-            // hub centre out to the rim - so there is no hub to scale and no gap to widen, and the
-            // dials sat 71 percent occluded behind it. Cutting opened the face but left a bar and
-            // could not build spokes, so the face is hidden and the wheel is assembled here:
-            // rim (the torus above), three spokes 120 degrees apart with one pointing down, and a
-            // small hub. Proportions off his dusk frame: hub diameter 0.15 of the wheel's, spoke
-            // width 0.07 of it. One material for rim, spokes and hub, because his are one value
-            // (rim 33.8, spokes 33.3/38.0, hub 35.4 at dusk) and that is why his reads as one object.
-            {
-              const R = rim.geometry.parameters.radius;
-              const cLocal = cRing.clone();
-              // hide the model's face; the column stays
-              rimNode.traverse((o) => { if (o.isMesh && o !== rim && /Object_18|Object_6/.test(o.name || '')) o.visible = false; });
-              const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0e0e0e, roughness: 0.62, metalness: 0.06 });
-              wheelMat.color.setScalar(0.041);
-              // hub: 0.15 of the wheel's diameter
-              const hub = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.12, R * 0.12, R * 0.22, 24), wheelMat);
-              hub.name = 'wheelHub';
-              // the hub is a flat disc facing the driver and catches far more of the fill than the
-              // torus does: at the rim's own albedo it rendered 52.5 against the rim's 32, where his
-              // are 35.4 and 33.8. Its own material, a third darker, keeps them one value.
-              hub.material = wheelMat.clone();
-              hub.material.color.setScalar(0.032);
-              hub.rotation.x = Math.PI / 2;
-              hub.position.copy(cLocal);
-              rimNode.add(hub);
-              // three spokes from the hub to the rim, one pointing down
-              const qn = new THREE.Quaternion(); rimNode.getWorldQuaternion(qn);
-              const downL = new THREE.Vector3(0, -1, 0).applyQuaternion(qn.clone().invert());
-              // +90 degrees: measured on the first built frame, the projection of world down through
-              // the node's quaternion landed the spokes 90 degrees off the screen's vertical
-              const aDown = Math.atan2(downL.y, downL.x) + Math.PI / 2 + Math.PI / 6;   // spokes at 2, 6 and 10 o'clock: the gaps land at 12, where the cluster is
-              const spokeLen = R * (1.0 - 0.12);
-              // 0.12R, measured off his dusk frame: the arm reads 30 px thick on a 505 px wheel
-              // outer diameter, i.e. 0.06 of the diameter = 0.12R. It was 0.05R, set from the
-              // occlusion count rather than from his picture, and that was half his thickness.
-              const spokeW = R * 0.12;
-              // A box reads as a flat bar because its edges are hard: three of them meet the light
-              // at the same angle and the silhouette is a rectangle. This is a rounded, tapered
-              // arm instead - a rounded rectangle extruded with a bevel (so every edge catches a
-              // highlight), then narrowed toward the rim by 30 percent along its length.
-              const spokeGeo = (w, len, depth) => {
-                const hw = w / 2, hl = len / 2, rad = w * 0.34;
-                const sh = new THREE.Shape();
-                sh.moveTo(-hw + rad, -hl);
-                sh.lineTo(hw - rad, -hl);
-                sh.quadraticCurveTo(hw, -hl, hw, -hl + rad);
-                sh.lineTo(hw, hl - rad);
-                sh.quadraticCurveTo(hw, hl, hw - rad, hl);
-                sh.lineTo(-hw + rad, hl);
-                sh.quadraticCurveTo(-hw, hl, -hw, hl - rad);
-                sh.lineTo(-hw, -hl + rad);
-                sh.quadraticCurveTo(-hw, -hl, -hw + rad, -hl);
-                const g = new THREE.ExtrudeGeometry(sh, { depth: depth * 0.52, bevelEnabled: true,
-                  bevelThickness: depth * 0.24, bevelSize: Math.min(w * 0.30, depth * 0.24), bevelSegments: 3, curveSegments: 5 });
-                g.translate(0, 0, -(depth * 0.52) / 2);
-                const pa = g.attributes.position;
-                for (let k = 0; k < pa.count; k++) {
-                  const yy = pa.getY(k);
-                  const t = Math.max(0, Math.min(1, (yy + hl) / (2 * hl)));   // 0 at the hub end, 1 at the rim
-                  pa.setX(k, pa.getX(k) * (1.15 - 0.30 * t));
-                }
-                pa.needsUpdate = true; g.computeVertexNormals();
-                return g;
-              };
-              for (let i = 0; i < 3; i++) {
-                const a = aDown + i * 2 * Math.PI / 3;
-                const sp = new THREE.Mesh(spokeGeo(spokeW, spokeLen, R * 0.14), wheelMat);
-                sp.name = 'wheelSpoke' + i;
-                sp.position.set(cLocal.x + Math.cos(a) * R * 0.56, cLocal.y + Math.sin(a) * R * 0.56, cLocal.z);
-                sp.rotation.z = a - Math.PI / 2;
-                rimNode.add(sp);
-                // button faces: the only specular point on the wheel
-                for (const off of [-0.30, 0.30]) {
-                  const bm = new THREE.MeshBasicMaterial({ color: 0x000000 });
-                  bm.color.setScalar(0.25);
-                  const bt = new THREE.Mesh(new THREE.BoxGeometry(spokeW * 0.55, R * 0.10, R * 0.03), bm);
-                  bt.name = 'wheelButton';
-                  const rr2 = R * (0.60 + off * 0.20);
-                  bt.position.set(cLocal.x + Math.cos(a) * rr2, cLocal.y + Math.sin(a) * rr2, cLocal.z + R * 0.08);
-                  bt.rotation.z = a - Math.PI / 2;
-                  rimNode.add(bt);
-                }
-              }
-              // ---- the second light ------------------------------------------------------
-              // The cluster's point light sits on the near side, so the rim came out bright at the
-              // left and dark at the right - a crescent. His rim is even: 33.8 across the top band,
-              // 33.3 and 38.0 on the spokes. A second light on the screen-right of the wheel, at the
-              // rim's own height and just in front of its plane, lights the side the cluster light
-              // cannot reach. world -x is screen right (measured on the cluster move: +0.155 m of
-              // world x moved it 383 -> 293, i.e. left).
-              if (trim) {
-                trim.updateMatrixWorld(true);
-                const rw = rim.getWorldPosition(new THREE.Vector3());
-                const lp = rw.clone().add(new THREE.Vector3(-0.30, 0.03, -0.16));
-                trim.worldToLocal(lp);
-                const wheelLight = new THREE.PointLight(0xffe9cc, 0.90, 1.7, 2);
-                wheelLight.name = 'wheelLight';
-                wheelLight.position.copy(lp);
-                trim.add(wheelLight);
-                console.log('WHEEL light at trim-local ' + lp.toArray().map((v) => v.toFixed(3)).join(','));
-              }
-              console.log('WHEEL built: rim r ' + R.toFixed(3) + ', hub ' + (R * 0.30).toFixed(3) + ' dia, 3 spokes, 6 buttons');
-            }
-            const ws2 = new THREE.Vector3(); rimNode.getWorldScale(ws2);
-            console.log('STEERING RIM r=' + r.toFixed(4) + ' local (' + (r * ws2.x).toFixed(3) + ' m) tube ' + (Math.max(r * 0.11, 0.010) * ws2.x).toFixed(3) + ' m at '
-              + c.toArray().map((x) => x.toFixed(3)).join(',') + ' verts ' + pts.length);
-          } else {
-            console.log('STEERING RIM skipped: ' + pts.length + ' rim verts');
-          }
+      // ---- the cab interior, built by src/cabkit.js ------------------------------------------
+      // dressCab replaces this file's own interior work: the wheel, the dash centre stack, the
+      // cluster cowl, the door cards, the roof lining and the interior mirror. What this file
+      // keeps is the cab's own trim group - the mirror card it used to build here is gone, but
+      // the door tops, sills and A-pillars are still in `trim`, and they stay.
+      // cab.trim must keep pointing at THIS trim group, not at anything the kit returns: the kit
+      // builds into `holder`, and `trim` carries parts the kit does not know about. Do not "tidy"
+      // that later.
+      const kit = dressCab(holder, wheelRig);
+      this.cabKit = kit;
+      if (kit) console.log('CABKIT dressed: ' + kit.calls + ' parts, roof cut ' + kit.roofCut);
+      // RE-POINT: the inline wheel this file used to build created a node named `steeringRim`, and
+      // two blocks below this one look that name up - the cluster shift and the cluster cowl. The
+      // inline build is gone, so the kit's own wheel takes the name. Without this the lookups match
+      // nothing, the cluster quietly stops moving into the wheel opening, and nothing errors.
+      {
+        let kitRim = null;
+        holder.traverse((o) => { if (!kitRim && o.name === 'wheelMesh') kitRim = o; });
+        if (kitRim) { kitRim.name = 'steeringRim'; }
+        console.log('STEERINGRIM re-pointed: ' + (kitRim ? 'kit wheelMesh -> steeringRim' : 'NOT FOUND - cluster shift and cowl will match nothing'));
+      }
+      // ---- the wheel's second light, MOVED VERBATIM -------------------------------------------
+      // This is the same light the deleted inline build created, at the same intensity, colour,
+      // range and offset; the only changes are that it now sits outside the deleted block and
+      // anchors on the re-pointed kit wheel instead of the inline torus. It exists because the
+      // cluster's point light sits on the near side, so the rim came out bright at the left and
+      // dark at the right - a crescent. His rim is even: 33.8 across the top band, 33.3 and 38.0
+      // on the spokes. world -x is screen right (measured on the cluster move: +0.155 m of world
+      // x moved it 383 -> 293, i.e. left).
+      if (trim) {
+        trim.updateMatrixWorld(true);
+        let wlNode = null;
+        holder.traverse((o) => { if (!wlNode && o.name === 'steeringRim') wlNode = o; });
+        if (wlNode) {
+          const rw = wlNode.getWorldPosition(new THREE.Vector3());
+          const lp = rw.clone().add(new THREE.Vector3(-0.30, 0.03, -0.16));
+          trim.worldToLocal(lp);
+          const wheelLight = new THREE.PointLight(0xffe9cc, 0.90, 1.7, 2);
+          wheelLight.name = 'wheelLight';
+          wheelLight.position.copy(lp);
+          trim.add(wheelLight);
+          console.log('WHEEL light at trim-local ' + lp.toArray().map((v) => v.toFixed(3)).join(','));
         } else {
-          console.log('STEERING RIM skipped: no wheel node');
+          console.log('WHEEL light SKIPPED: no steeringRim to anchor on');
         }
       }
       // ---- the wheel's frame size -------------------------------------------------------------
@@ -1309,7 +1164,8 @@ export class Truck {
           const after = o.getWorldPosition(new THREE.Vector3());
           console.log('CLUSTER ' + nm + ' ' + before.toArray().map(v=>v.toFixed(3)).join(',') + ' -> ' + after.toArray().map(v=>v.toFixed(3)).join(','));
         });
-        console.log('CLUSTER moved +0.155 m x, -0.014 m y into the wheel opening, matched ' + nMatch);
+        console.log('CLUSTER moved +0.155 m x, -0.014 m y into the wheel opening, matched ' + nMatch +
+          ' gauge-face meshes (searched names Gauge_Faces|Needle_Speedo|Needle_Tacho; matched 0 means the re-point or the model name changed)');
       }
       // ---- cluster cowl: an arch around the binnacle -----------------------------------------
       // The gauges sit in a recess and a recess with no edge reads as a hole. This derives the arch
@@ -1557,9 +1413,11 @@ export class Truck {
     // old eye; the horizon is set by the pitch alone at any FOV. With vFOV 31 held, a 2.00 deg
     // down pitch puts the horizon at 43.7 percent, and lowering the eye to 2.437 puts that dash
     // top at 56.8 percent, a 13.1 percent band. Both are his figures, not estimates.
-    // EZ 6.045 -> 5.735 on 31 Dec: the eye moves back 0.31 m so the dash has room to be read and
-    // the wheel lands at 29 percent of frame width with a 0.360 m rim at 1.25 m. window.__CAB_EYE
-    // (set from ?eyey= query params in main.js) overrides this whole object.
+    // EZ 6.045 -> 5.735: the eye moves back 0.31 m, from world z 12.265 to 11.955, so the wheel
+    // at 0.360 m reads 29.0 percent of frame width at hfov 52.7 and the dash top goes from 1.046 m
+    // to 1.356 m ahead of it. In cabPivot space, so the cab's absolute position does not matter.
+    // window.__CAB_EYE (set from URL params in main.js) overrides this whole object - a build that
+    // "did not move" may simply have been overridden.
     const EY = 2.461, EZ = 5.735, TILT = 2.00;
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.568, y: EY, z: EZ, tx: 0.568, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
@@ -1579,6 +1437,16 @@ export class Truck {
     this.eye = new THREE.Object3D();
     this.eye.position.set(0, 0, 0);
     this.eyeRig.add(this.eye);
+    // the eye moved back 0.31 m, which is the direction that walks the camera into the seat back.
+    // Clear the geometry around the eye's WORLD position - the local (0,0,0) it carries would
+    // clear around the cab's origin and look exactly like a seat-clipping bug.
+    const kit = this.cabKit;
+    if (kit && kit.clearAround) {
+      this.eyeRig.updateWorldMatrix(true, true);
+      const eyeW = this.eye.getWorldPosition(new THREE.Vector3());
+      kit.clearAround(eyeW);
+      console.log('CLEARAROUND at eye world ' + eyeW.toArray().map((v) => v.toFixed(3)).join(','));
+    }
     this.eyeTarget = new THREE.Object3D();
     this.eyeTarget.position.set(eyeFit.tx - eyeFit.x, eyeFit.ty - eyeFit.y, eyeFit.tz - eyeFit.z);
     this.eyeRig.add(this.eyeTarget);
