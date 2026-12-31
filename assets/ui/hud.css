@@ -734,6 +734,7 @@ body.ctrl-buttons .dh-steer { opacity: 1; }
   font-size: 9px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--dh-dim);
 }
 .dh-end__fh b { color: var(--dh-ink); font-size: 10px; }
+.dh-end__fhcost { margin-left: 6px; color: var(--dh-dim); }
 .dh-end__list {
   list-style: none; margin: 0; padding: 0;
   display: flex; flex-direction: column; gap: 2px;

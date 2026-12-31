@@ -289,6 +289,14 @@ export class Truck {
     this.wheels = [];
     this.time = 0;
     this.mass = MASS_LOADED;
+    // THE TRUCK'S OWN EMPTY MASS, before any job's payload. Loaded = tare + cargo, and a job
+    // must never be added to a mass a previous job already set: measured, cement applied twice
+    // put the rig at 92,000 kg.
+    // The tare is NOT MASS_LOADED and NOT the garage's 38/40 t card. MASS_LOADED is 40 t WITH a
+    // 26 t cement load, so the coupled tare is 40,000 - 26,000 = 14,000 kg and the bobtail is
+    // 7,677. A 26 t job on a 14 t tare lands back on 40 t, which is the mass every number in the
+    // loop was measured at; taking the garage's 40 t as the tare would put cement at 64 t.
+    this.tareMass = MASS_LOADED - 26000;
     this.coupled = true;           // the trailer is on the fifth wheel
     this.gearRepick = false;       // a coupling change made while rolling defers the pick
     this.parkedTrailer = null;     // world pose the trailer keeps when it is dropped
@@ -1227,7 +1235,13 @@ export class Truck {
           // so "proud of the surface" is a SMALLER z, not a larger one.
           // The stack starts at screen x 1150 because the wheel rim crosses 1100-1145 at 1.0-1.15 m.
           const xL = 0.179, xR = -0.191, yT = 2.278, yB = 2.070;
-          const zAt = (fx) => 13.16 - 0.20 * fx - 0.006;
+          // THE SURFACE, FITTED THROUGH 128 RAY HITS ON THE LIVE BUILD: z = 0.5929x + 0.2697y +
+          // 12.4832, residual RMS 3.96 mm. The old zAt() interpolated z in x alone and put every
+          // element between 4 and 19 mm BEHIND the surface - E5, the switch bank, was 0 percent
+          // visible, all 25 rays in its rect hitting the dash. Each element is now placed on the
+          // plane and pushed out along its normal by its own standoff.
+          const NRM = new THREE.Vector3(-0.4993, -0.2271, 0.8421).normalize();
+          const planeZ = (x, y) => 0.5929 * x + 0.2697 * y + 12.4832;
           // SCREEN-ALIGNED. The cab's local axes are not the screen's axes - an element built in
           // the host's local XY came out rotated 90 degrees - so the stack lives in a world-aligned
           // group on the scene root: planes in world XY, sizes in metres, no host scale, no host
@@ -1242,7 +1256,10 @@ export class Truck {
           // world position it was measured at and now moves with the cab.
           const truckRoot = (this && this.root) ? this.root : root;
           truckRoot.add(grp);
-          const at = (fx, fy, dz) => new THREE.Vector3(xL + (xR - xL) * fx, yT + (yB - yT) * fy, zAt(fx) + (dz || 0));
+          const at = (fx, fy, proud) => {
+            const x = xL + (xR - xL) * fx, y = yT + (yB - yT) * fy;
+            return new THREE.Vector3(x, y, planeZ(x, y)).addScaledVector(NRM, (proud === undefined ? 0.004 : proud));
+          };
           const mStd = (hex, emis, rough) => new THREE.MeshStandardMaterial({
             color: hex, emissive: emis || 0x000000, emissiveIntensity: 1,
             roughness: rough === undefined ? 0.62 : rough, metalness: 0.18,
@@ -1322,11 +1339,21 @@ export class Truck {
             for (const ch of grp.children) ch.position.applyMatrix4(invT);
             truckRoot.updateMatrixWorld(true);
             const wb = new THREE.Box3().setFromObject(grp);
-            const okZ = wb.min.z > 12.5 && wb.max.z < 13.6;
+            // THE NUMBER THAT DECIDES WHETHER THE PLAYER SEES A SWITCH BANK IS CLEARANCE, not the
+            // group's bounding box - the box passed twice while every element was buried.
+            const cp = new THREE.Vector3();
+            let minC = Infinity;
+            for (const ch of grp.children) {
+              ch.getWorldPosition(cp);
+              const d = cp.clone().sub(new THREE.Vector3(cp.x, cp.y, planeZ(cp.x, cp.y))).dot(NRM);
+              if (d < minC) minC = d;
+            }
+            const okZ = minC > 0;
             console.log('DASHSTACK world z ' + wb.min.z.toFixed(3) + '-' + wb.max.z.toFixed(3)
-              + ' (dash is 12.94-13.19) ' + (okZ ? 'OK' : 'WRONG'));
-            if (!okZ) console.error('DASHSTACK PLACEMENT FAILED: world z ' + wb.min.z.toFixed(3) + '-' + wb.max.z.toFixed(3));
+              + ' | min clearance ' + (minC * 1000).toFixed(1) + ' mm ' + (okZ ? 'OK' : 'BURIED'));
+            if (!okZ) console.error('DASHSTACK BURIED: min clearance ' + (minC * 1000).toFixed(1) + ' mm');
             window.__DASHSTACK_Z = [wb.min.z, wb.max.z];
+            window.__DASHSTACK_CLEAR = minC;
           }
           console.log('DASHSTACK built: ' + tags.join(',') + ' hostScale ' + HS + ' rect ' + [xL,xR,yT,yB].map(function(n){return n.toFixed(3);}).join(','));
           // CLUSTER SHRINK: the cluster is the model's Gauge_Faces and its two needles plus the
@@ -1965,6 +1992,7 @@ export class Truck {
       }
       this.coupled = false;
       this.mass = MASS_BOBTAIL;
+      this.tareMass = MASS_BOBTAIL;      // the tractor alone is its own tare
     } else {
       // only from close by and slow: the fifth wheel has to reach the kingpin
       const kx = this.pos.x - Math.sin(this.yaw) * HITCH_BACK;
@@ -1981,6 +2009,7 @@ export class Truck {
       this.hitchRefuse = null;
       this.parkedTrailer = null;
       this.mass = MASS_LOADED;
+      this.tareMass = MASS_LOADED - 26000;   // 14 t: the combination with an empty trailer
       this.trailerYaw = this.yaw;      // pick it up square
       this.trailerYawRate = 0;
       // Snap the trailer onto the fifth wheel. Squaring the heading was only half of it: the
@@ -2014,7 +2043,7 @@ export class Truck {
     this.pos.set(0, 0, 6);
     this.yaw = 0; this.speed = 0; this.steer = 0; this.gear = 1;
     this.trailerYaw = 0; this.trailerYawRate = 0; this.distance = 0; this.roadZ = 0; this.odometer = 0; this.roll = 0; this.pitch = 0;
-    this.coupled = true; this.parkedTrailer = null; this.mass = MASS_LOADED; this.gearRepick = false;
+    this.coupled = true; this.parkedTrailer = null; this.mass = MASS_LOADED; this.tareMass = MASS_LOADED - 26000; this.gearRepick = false;
     if (this.trailerPivot) this.trailerPivot.visible = true;
     this.rpm = ENGINE.RPM_IDLE; this.shiftT = 0;
     this.dl = new Drivetrain({ mass: this.mass, engine: this.engineId });
