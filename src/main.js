@@ -733,6 +733,7 @@ function frame(now) {
       if (window.__STEPS.length > 4000) window.__STEPS.shift();
     }
     audio.update(truck.rpm, input.throttle * truck.shiftLoad, truck.speed, undefined, input.brake, truck.wheelSlip);
+    updateImpacts();
     world.update(truck.pos, camera.position);
     // the cabin's fill follows the sun's own elevation, so dusk and night come for free when
     // the world lane's time of day starts moving it
@@ -1323,6 +1324,34 @@ boot().catch((err) => { console.error(err); fail('Startup failed.\n' + (err && e
 // so the guard now asks how long the whole boot has taken as well as how long since the last
 // movement: a cold load on a phone is 11.4 MB and 45 s of healthy transfer was being called a
 // stall at 21 s, with the failure overlay up before the player ever met the truck.
+// COLLISION AUDIO. The trigger is a RISING EDGE on trafficContact, not trafficCrashes: that
+// counter drops anything under 0.05 m/s of drop, so a 5 km/h nudge made no sound at all.
+// trafficContact flickers through the ten-frame lateral shove, so the edge is re-armed for
+// 250 ms or one collision fires ten sounds. Level is the closing speed against 22 m/s, so an
+// 11 km/h nudge sits ~8 dB under the engine and a 79 km/h hit ~10 dB above it.
+let impPrevTraffic = false, impPrevBarrier = false, impTrafficAt = -1e9, impBarrierAt = -1e9;
+function updateImpacts() {
+  if (!truck || !audio || !audio.impact) return;
+  const now = performance.now();
+  const tc = !!truck.trafficContact;
+  if (tc && !impPrevTraffic && now - impTrafficAt > 250) {
+    const closing = Math.abs(truck.trafficClosing || 0);
+    const kind = (truck._tveh && truck._tveh.body && truck._tveh.body.kind) || 'car';
+    audio.impact(kind, Math.min(1, closing / 22));
+    impTrafficAt = now;
+  }
+  impPrevTraffic = tc;
+  const bc = !!truck.barrierContact;
+  if (bc && !impPrevBarrier && now - impBarrierAt > 250) {
+    const pen = Math.abs(truck.barrierPenetration || 0);
+    const sp = Math.abs(truck.speed || 0);
+    audio.impact('barrier', Math.min(1, 0.25 + pen / 0.35) * Math.min(1, Math.max(0.15, sp / 22)));
+    impBarrierAt = now;
+  }
+  impPrevBarrier = bc;
+}
+if (typeof window !== 'undefined') window.__IMPACTS = () => ({ n: audio && audio.impactCount, last: audio && audio.lastImpact, missing: window.__audioMissing || [] });
+
 const BOOT_IDLE_MS = 45000;
 const BOOT_TOTAL_MS = 180000;
 const bootT0 = performance.now();

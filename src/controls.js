@@ -355,6 +355,8 @@ export function createAudio(opts) {
     // يضيف أي فلتر على أي ملف منها. لو حد حط فلتر تاني بنفس القيم، هيخسر نفس نسبة الطاقة تاني
     // (من 37% لـ 59% حسب الملف) والطبقة هتندفن، وده نفس الغلط اللي حصل مع الكاوتش. اللي محتاج
     // يتحدد في الكود هو الـ gain والـ playbackRate والتوقيت بس.
+    // impacts: three one-shots, the same shape as the air release (no filter, no ducking)
+    const impactBufs = {};
     const LAYERS = [
       // key, url, table gain
       // The brake is three bands, not one broadband sample. Brake noise is two disjoint regimes
@@ -369,6 +371,9 @@ export function createAudio(opts) {
       ['airLeak', './assets/air-leak.ogg', 0.30],
       ['compressor', './assets/air-compressor.ogg', 0.30],
       ['windHiss', './assets/wind-hiss-loop.ogg', 0.35],
+      // A CREEP GROAN, NOT A STALE COPY: 62 Hz spectral centre against the hard file's 2,143 Hz.
+      // It is the only layer that gives a stationary truck with the brakes held any life.
+      ['creep', './assets/brake-friction-light.ogg', 0.50],
     ];
     await Promise.all(LAYERS.map(async ([key, url, gain]) => {
       try {
@@ -390,6 +395,18 @@ export function createAudio(opts) {
       if (res.ok) airRelease = await ctx.decodeAudioData(await res.arrayBuffer());
       else missingAudio.push('./assets/brake-air-release.ogg');
     } catch (e) { missingAudio.push('./assets/brake-air-release.ogg'); }
+    // three impact one-shots, CC0, mono 48 kHz Ogg q5 like the rest
+    await Promise.all([
+      ['impactMetal', './assets/impact-metal.ogg'],
+      ['impactCar', './assets/impact-car.ogg'],
+      ['impactBarrier', './assets/impact-barrier.ogg'],
+    ].map(async ([key, url]) => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(res.status + ' ' + url);
+        impactBufs[key] = await ctx.decodeAudioData(await res.arrayBuffer());
+      } catch (e) { missingAudio.push(url); }
+    }));
     window.__audioMissing = missingAudio;
 
     // air leak: on for 2-4 s on a random 20-40 s timer, not running all the time
@@ -505,6 +522,8 @@ export function createAudio(opts) {
     }
     if (road) road.g.gain.setTargetAtTime(sp * 0.13, t, 0.25);
     if (wind) wind.g.gain.setTargetAtTime(sp * sp * 0.12, t, 0.30);
+    // creep groan: brakes held, truck barely moving. 0.50 sits ~2 dB under the engine at idle.
+    if (L.creep) L.creep.g.gain.setTargetAtTime((press > 0.10 && Math.abs(speed) < 1.5) ? 0.50 : 0, t, 0.15);
     // load gate: 0.05 is SCS's own idle threshold, so the turbo is silent at idle whatever the rpm
     const loadGate = Math.min(1, Math.max(0, (load - 0.05) / 0.20));
     if (turbo && turboGain) {
@@ -599,6 +618,25 @@ export function createAudio(opts) {
   }
 
   // one event, one source: the retired air.ogg is gone, this is the release
+  // one collision, one sound: the caller decides the edge, this decides the file and the level
+  let impactCount = 0, lastImpact = null;
+  function impact(kind, gain) {
+    impactCount++;
+    const key = kind === 'truck' ? 'impactMetal' : kind === 'barrier' ? 'impactBarrier' : 'impactCar';
+    const buf = impactBufs[key];
+    const g0 = Math.max(0, Math.min(1, isFinite(gain) ? gain : 0));
+    lastImpact = { n: impactCount, kind: kind || 'car', key, gain: +g0.toFixed(3), hasBuffer: !!buf, t: ctx ? +ctx.currentTime.toFixed(3) : null };
+    if (!ctx || !buf) return false;
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = g0;
+    src.connect(g).connect(master);
+    src.start(t);
+    return true;
+  }
+
   function airBrake(reason) {
     // counted before the early return: a harness must be able to tell "the decision never fired"
     // from "the decision fired but the asset was missing", and those look identical otherwise
@@ -649,6 +687,9 @@ export function createAudio(opts) {
     start,
     update,
     airBrake,
+    impact,
+    get impactCount() { return impactCount; },
+    get lastImpact() { return lastImpact; },
     // 'stock' is the DC13 straight six, 'heavy' is the DC16 V8; anything else keeps what it had
     setEngineProfile(id) {
       profileId = (id === 'stock') ? 'i6' : 'v8';
