@@ -1280,18 +1280,18 @@ export class Truck {
           tags.push('E1');
 
           // E2 plate: 0.35-0.64 x, 0.22-0.49 y - a shallow raised plate with a lit top edge.
-          add(new THREE.BoxGeometry(0.29 * W, 0.27 * H, 0.010), mStd(0x74797f, 0x3c4046), 0.495, 0.355, 0.004);
-          add(new THREE.BoxGeometry(0.29 * W, 0.012 * H, 0.011), mStd(0xe6eaee, 0x8c9298), 0.495, 0.232, 0.006);
+          add(new THREE.BoxGeometry(0.29 * W, 0.27 * H, 0.010), mStd(0x2a2d31, 0x0e1012, 0.72), 0.495, 0.355, 0.004);
+          add(new THREE.BoxGeometry(0.29 * W, 0.010 * H, 0.011), mStd(0x9aa0a6, 0x2a2e32, 0.55), 0.495, 0.232, 0.006);
           tags.push('E2');
 
           // E3 round vent: 0.56-0.68 x, 0.13-0.36 y - a bright ring with a dark throat.
-          add(new THREE.TorusGeometry(0.024, 0.0045, 10, 28), mStd(0xf0f4f7, 0x9aa0a6, 0.42), 0.62, 0.245, 0.010);
+          add(new THREE.TorusGeometry(0.024, 0.0030, 10, 28), mStd(0x8e9499, 0x24282c, 0.48), 0.62, 0.245, 0.010);
           add(new THREE.CircleGeometry(0.021, 24), mStd(0x0a0b0c, 0x000000, 0.95), 0.62, 0.245, 0.004);
           tags.push('E3');
 
           // E4 louvre: 0.61-0.78 x, 0.35-0.44 y - four slats.
           for (let i = 0; i < 4; i++) {
-            add(new THREE.BoxGeometry(0.17 * W, 0.0035, 0.008), mStd(0xdfe4e8, 0x7c8288, 0.5), 0.695, 0.395 + (i - 1.5) * 0.0075, 0.008);
+            add(new THREE.BoxGeometry(0.17 * W, 0.0030, 0.008), mStd(0x7d8287, 0x1e2226, 0.55), 0.695, 0.395 + (i - 1.5) * 0.0075, 0.008);
           }
           tags.push('E4');
 
@@ -1299,14 +1299,14 @@ export class Truck {
           for (let r5 = 0; r5 < 2; r5++) {
             for (let c5 = 0; c5 < 4; c5++) {
               const fx5 = 0.72 + c5 * 0.062, fy5 = 0.60 + r5 * 0.215;
-              add(new THREE.TorusGeometry(0.0085, 0.0022, 8, 20), mStd(0xf2f6f9, 0xa0a6ac, 0.40), fx5, fy5, 0.011);
+              add(new THREE.TorusGeometry(0.0085, 0.0016, 8, 20), mStd(0xb9bfc4, 0x33383c, 0.45), fx5, fy5, 0.011);
               add(new THREE.CircleGeometry(0.0072, 18), mStd(0x0d0e10, 0x000000, 0.95), fx5, fy5, 0.005);
             }
           }
           tags.push('E5');
 
           // E6 diagonal seam: 0.67-0.81 x, 0.00-0.80 y - a bright parting line, 12 degrees off vertical.
-          const seam = add(new THREE.BoxGeometry(0.0022, 0.80 * H, 0.006), mStd(0xe8ecef, 0x8a9096, 0.5), 0.74, 0.40, 0.009);
+          const seam = add(new THREE.BoxGeometry(0.0012, 0.80 * H, 0.0016), mStd(0x9aa0a6, 0x2e3236, 0.5), 0.74, 0.40, 0.009);
           seam.rotation.z = -0.21;
           tags.push('E6');
 
@@ -2061,6 +2061,16 @@ export class Truck {
         c.simMs = (c.simMs || 0) + dt * 1000;
         c.frames = (c.frames || 0) + 1;
       }
+      this.dl.v = this.speed;
+    }
+    // OFF-ROAD IS NOT FREE. QA drove 1.3 km across open desert at 18-24 m/s - road speed - with
+    // `offroad` true on every sample and no penalty of any kind: leaving the road cost nothing.
+    // Rolling drag plus a ceiling makes the road the fast way without putting a wall in the sand.
+    if (this.offroad && this.dl) {
+      const OFFROAD_CAP = 12, OFFROAD_DRAG = 2.6, OFFROAD_OVER = 6;
+      const sp = this.speed, mag = Math.abs(sp), sgn = sp < 0 ? -1 : 1;
+      if (mag > OFFROAD_CAP) this.speed = sgn * Math.max(OFFROAD_CAP, mag - OFFROAD_OVER * dt);
+      this.speed -= sgn * Math.min(Math.abs(this.speed), OFFROAD_DRAG * dt);
       this.dl.v = this.speed;
     }
     // one token per rendered frame, so the contact resolver below can be idempotent across the
