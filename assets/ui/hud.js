@@ -31,9 +31,10 @@
   function tickRpm() {
     const s = stats();
     if (s && s.dbg && typeof s.dbg.rpm === 'number' && rpmEl) {
-      // the face is a 0-25 dial, so the number under it is rpm/100, not raw rpm:
-      // 600 rpm prints 6, 1540 prints 15. The raw value contradicted the face.
-      const r = Math.round(s.dbg.rpm / 100);
+      // the digital readout shows the actual rpm, rounded to 10: 610 at idle, 1540 under load.
+      // Printing rpm/100 to match the 0-25 dial face was wrong - a driver reading "6" at idle
+      // cannot tell whether that means 600 rpm or 6, and the dial scale is the dial's business.
+      const r = Math.round(s.dbg.rpm / 10) * 10;
       if (r !== shownRpm) { shownRpm = r; rpmEl.textContent = r; }
     }
     setTimeout(tickRpm, 90);
