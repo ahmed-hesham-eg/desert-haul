@@ -325,20 +325,27 @@
       if (!rep || typeof rep !== 'object') return;
       build();
       card.textContent = '';
+      /* Three outcomes, not two. A refused load is a decision; a run that never
+         reached the drop is not a refusal and must not say so. The report says
+         which with booleans, so the screen branches on those and only falls back
+         to the status string. */
+      const refused = rep.refused === true;
+      const notDelivered = !refused && rep.delivered === false;
+      const voidRun = refused || notDelivered;
+      const tag = rep.status || (refused ? 'LOAD REFUSED' : notDelivered ? 'NOT DELIVERED' : 'DELIVERED');
       const head = el('div', 'dh-end__head');
-      head.appendChild(el('span', 'dh-end__tag', rep.status || 'RUN OVER'));
+      head.appendChild(el('span', 'dh-end__tag', String(tag)));
       if (rep.job) head.appendChild(el('span', 'dh-end__job', String(rep.job)));
       card.appendChild(head);
 
-      /* A refused load pays nothing, and that is not the same sentence as "paid
-         0": one is a decision the player made or met, the other is a bad run.
-         The report says which by carrying a refusal; when it does, the net stops
-         leading in green and the line above the faults says what happened. */
-      const refused = rep.refused === true || /refus/i.test(String(rep.status || ''));
+      /* A void run pays nothing, and a ruined load can leave the net negative
+         because the fuel and the toll were still paid. Both read as red, and a
+         negative net is labelled a loss rather than a small payout. */
       const stats = el('div', 'dh-end__stats');
       const money = (n) => (n == null ? null : n.toLocaleString('en-US'));
-      const s1 = stat('net', rep.net != null ? money(rep.net) : null,
-        refused ? 'dh-end__stat--bad' : 'dh-end__stat--lead');
+      const loss = typeof rep.net === 'number' && rep.net < 0;
+      const s1 = stat(loss ? 'loss' : 'net', rep.net != null ? money(rep.net) : null,
+        (voidRun || loss) ? 'dh-end__stat--bad' : 'dh-end__stat--lead');
       const s2 = stat('payout', rep.payout != null ? money(rep.payout) : null);
       /* The condition is the number that explains a short net, so it carries the
          severity: red at zero, amber below half. A run that pays 118 of 235 with
@@ -350,7 +357,15 @@
       const s4 = stat('score', rep.score != null ? num(rep.score) : null);
       [s1, s2, s3, s4].forEach((s) => { if (s) stats.appendChild(s); });
       if (stats.childNodes.length) card.appendChild(stats);
-      if (refused) card.appendChild(el('p', 'dh-end__note', 'Load refused - no payout for this run.'));
+      /* The note says what happened once, not twice: the tag already carries
+         REFUSED / NOT DELIVERED. When the net is negative it says where the
+         money went, because a loss with no payout needs an explanation. */
+      if (voidRun) {
+        const why = loss ? ' - the fuel and the toll were still paid.'
+          : ' - nothing was paid for this run.';
+        card.appendChild(el('p', 'dh-end__note',
+          (refused ? 'Load refused' : 'Not delivered') + why));
+      }
 
       const faults = Array.isArray(rep.faults) ? rep.faults : [];
       const fl = el('div', 'dh-end__faults');
@@ -364,11 +379,18 @@
         const ul = el('ul', 'dh-end__list');
         faults.forEach((f) => {
           const li = el('li', 'dh-end__row');
-          li.appendChild(el('time', null, clock(f.t)));
+          /* The loop's row is { at, kind, cause, detail, cost }; the older shape
+             was { t, kind, desc, delta }. Both are read, so the screen does not
+             have to be edited when the field names settle. */
+          const at = f.at != null ? f.at : f.t;
+          const cause = f.cause != null ? String(f.cause) : String(f.desc || '');
+          const detail = f.detail ? String(f.detail) : '';
+          const cost = f.cost != null ? f.cost : f.delta;
+          li.appendChild(el('time', null, clock(at)));
           li.appendChild(el('i', 'dh-end__kind dh-end__kind--' + String(f.kind || 'x').toLowerCase(), String(f.kind || '')));
-          li.appendChild(el('span', 'dh-end__desc', String(f.desc || '')));
-          if (f.delta != null && f.delta !== '') {
-            const d = typeof f.delta === 'number' ? (f.delta > 0 ? '+' : '') + num(f.delta, 1) : String(f.delta);
+          li.appendChild(el('span', 'dh-end__desc', detail ? cause + ' (' + detail + ')' : cause));
+          if (cost != null && cost !== '') {
+            const d = typeof cost === 'number' ? (cost > 0 ? '+' : '') + num(cost, 1) : String(cost);
             li.appendChild(el('b', 'dh-end__delta', d));
           }
           ul.appendChild(li);
@@ -394,6 +416,11 @@
       api.isEndOpen = () => !!(root && root.classList.contains('on'));
     };
     bindEnd();
+    /* The microtask lands after this whole file has run - including hud.js's own
+       window.DesertHud assignment - and before the next <script> tag, so a page
+       that calls showEnd in its own inline script straight after this one works.
+       The timeout is the belt for anything queued later still. */
+    if (typeof queueMicrotask === 'function') queueMicrotask(bindEnd);
     setTimeout(bindEnd, 0);
     window.addEventListener('dh:run-end', (e) => show(e && e.detail));
   })();
