@@ -1362,8 +1362,16 @@ export class Truck {
         // unlit: a gauge face is lit from behind, and the cab's point lights were what
         // washed the black face to pale blue-grey at cockpit distance
         const faceTex = gaugeFaceTexture();
+        // 0.86, MEASURED, not chosen: on live v116 with the truck at zero and the kit cluster
+        // hidden, the dial box (projected Gauge_Faces + both needles, 0.482-0.647 x 0.593-0.725 at
+        // 1598x719) reads brightest-0.5-percent 243 against his 209, and darkest-20-percent 7.4
+        // against his 2.9-5.0. This material is MeshBasicMaterial with toneMapped false, so ACES
+        // never touches it and `color` multiplies the map directly: 209/243 = 0.86 lands the
+        // markings on his number and takes the faces to about 6.4. One multiplier cannot satisfy
+        // both (0.75 would put the faces at 5.6 and the markings at 182), and the markings are
+        // what the eye reads as lit, so the faces stay 1.4 high rather than the markings 27 low.
         gaugeMesh.material = new THREE.MeshBasicMaterial({
-          map: faceTex, alphaTest: 0.5, side: THREE.DoubleSide, toneMapped: false
+          map: faceTex, color: 0xdbdbdb, alphaTest: 0.5, side: THREE.DoubleSide, toneMapped: false
         });
         // the face sheet is one quad: recover its plane from its own four vertices so the
         // display sits coplanar with it, between the two dials
