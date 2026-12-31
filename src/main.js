@@ -412,7 +412,8 @@ function tickRun(dt) {
       t: simSeconds, odometer: truck.odometer || 0, speedKmh: (truck.speed || 0) * 3.6,
       litresUsed: truck.litresUsed || 0, barrierContact: !!truck.barrierContact,
       barrierPenetration: truck.barrierPenetration || 0, trafficContact: !!truck.trafficContact,
-      trafficImpact: truck.trafficImpact || 0, trafficPenetration: truck.trafficPenetration || 0
+      trafficImpact: truck.trafficImpact || 0, trafficPenetration: truck.trafficPenetration || 0,
+      trafficClosing: truck.trafficClosing || 0
     });
     if (window.DesertHud && window.DesertHud.setMission) window.DesertHud.setMission(currentRun.mission());
   } catch (e) { console.warn('run tick failed: ' + (e && e.message)); currentRun = null; }
@@ -772,7 +773,8 @@ function frame(now) {
     const stripGear = document.getElementById('dhStripGear');
     if (stripGear && hud.gearD) stripGear.textContent = hud.gearD.textContent;
     hitchLabel();
-    tickRun(dt);
+    // tickRun() is called per fixed step inside the while loop above, not once here: a collision
+    // is a sub-step event and collideTraffic() zeroes its impact at the top of every call.
     const d = Math.min(ROAD_LEN, Math.round(truck.distance));
     hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
     hud.lbl.textContent = d + ' / ' + ROAD_LEN + ' M';
