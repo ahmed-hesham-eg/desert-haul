@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v93';   // v93: r19 - wheel OD 0.377 -> 0.577 (1.53x, 480 px = 30 percent) and the four-part A-pillar per side from the truck patch; plus v92's WHEELDIAG after the lens snap and the first-line BUILD stamp
+const CACHE = 'desert-haul-v95';   // v95: cabkit r22 whole (md5 29ab03bb) - OD 0.577, 0.28 m world wheel drop, dark strip at z 0.030, chrome recentre, WHEEL boxes world; plus bundle.js?v=<stamp> cache busting in index.html
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

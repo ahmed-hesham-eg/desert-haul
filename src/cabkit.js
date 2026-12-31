@@ -80,7 +80,6 @@ function collector() {
     for (const [key, list] of buckets) {
       const merged = mergeGeometries(list, false);
       if (!merged) continue;
-      if (!M[key]) { console.warn('PART skipped: no material "' + key + '"'); continue; }
       const mesh = new THREE.Mesh(merged, M[key]);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
@@ -226,7 +225,13 @@ function buildWheel() {
   // silently did not happen and the report said it had. Read this number back after any edit.
   // 0.377 m at 1.25 m from the eye is 30.0 percent of frame width at hfov 52.7; his frames measure
   // 29.4 to 30.3.
-  const OD = 0.577;                       // the wheel's SCALE, not a diameter: r19 patch was cut on r18's 0.611, this tree was at 0.377, so the same 1.53x lands here. 480 px = 30.0 percent of width at the shipped lens
+  // BUILD TO THE PIXEL TARGET, NOT TO A PHYSICAL DIAMETER. The spec is 480 px of 1600 at the
+  // shipped lens; OD 0.377 projects to 314 px, so the factor is 480 / 314 = 1.53 and OD = 0.577.
+  // (My first pass used 0.47 / 0.29 = 1.62 and got 0.611, which is 509 px = 31.8 percent - over his
+  // measured 29.4 to 30.3. The error was mixing two targets: 0.29 was the PROJECTED width, not OD.)
+  // OD IS A SCALE, NOT A DIAMETER: a 0.377 OD projects to 0.29 m of true width, and those two have
+  // never been the same number - which is exactly how the bounding box got mistaken for a diameter.
+  const OD = 0.577;                       // outer diameter, metres
   const tubeR = OD * 0.028;               // tube diameter 5.6 percent of OD
   const R = OD / 2 - tubeR;               // rim centre line
   const bossR = OD * 0.085;               // boss diameter 17 percent of OD
@@ -251,7 +256,11 @@ function buildWheel() {
   const spokeLen = R - bossR * 0.80;
   for (const a of [Math.PI, 0, -Math.PI / 2]) {
     col.box('dark', spokeLen, spokeW, spokeT, [Math.cos(a) * (bossR * 0.88 + spokeLen / 2), Math.sin(a) * (bossR * 0.88 + spokeLen / 2), 0.017], [0, 0, a]);
-    col.box('chrome', spokeLen * 0.70, spokeW * 0.24, spokeT * 1.11, [Math.cos(a) * (bossR * 1.28 + spokeLen * 0.35), Math.sin(a) * (bossR * 1.28 + spokeLen * 0.35), 0.051], [0, 0, a]);
+    // The highlight strip was 'chrome' at z 0.051 - a bright 51 mm-proud strip along each spoke,
+    // and with a HemisphereLight sky of 0xdfe9f5 it caught the light hard and read as a WHITE
+    // spoke. His wheel is dark with the button clusters as the only detail, so the strip is dark
+    // too and sits closer to the plane.
+    col.box('dark', spokeLen * 0.70, spokeW * 0.24, spokeT * 1.11, [Math.cos(a) * (bossR * 1.28 + spokeLen * 0.35), Math.sin(a) * (bossR * 1.28 + spokeLen * 0.35), 0.030], [0, 0, a]);
   }
   // button pods on the left and right spokes
   for (const sgn of [-1, 1]) {
@@ -261,6 +270,80 @@ function buildWheel() {
     }
   }
   col.build(g);
+  // RECENTRE the chrome hardware on the wheel's axis. QA measured its box centre at 0.488, 2.328,
+  // 12.907 against the rim's 0.423, 2.298, 12.932 - 6.5 cm off the axis in x and 3 cm in y - and a
+  // chrome group whose pieces are spread across most of the face renders as a small cluster low
+  // and to one side. Seating it in z (r17) fixed one axis; this fixes the other two by translating
+  // the merged geometry so its own centre sits on the wheel's axis. Logged with the offset so the
+  // next reader can see how far it moved rather than trusting that it did.
+  {
+    const ch = g.children.find((m) => m.material === M.chrome);
+    if (ch && ch.geometry) {
+      ch.geometry.computeBoundingBox();
+      const bb = ch.geometry.boundingBox;
+      if (bb) {
+        const cx = (bb.min.x + bb.max.x) / 2, cy = (bb.min.y + bb.max.y) / 2;
+        ch.geometry.translate(-cx, -cy, 0);
+        console.log('WHEEL chrome recentred by ' + (-cx).toFixed(3) + ',' + (-cy).toFixed(3) +
+          ' (was off-axis by that much in x,y)');
+      }
+    } else {
+      console.warn('WHEEL chrome not found - recentre skipped');
+    }
+  }
+  // RIM vs GROUP CENTRE, side by side. QA measured the rim mesh's own box centre at 0.423 while
+  // the wheel GROUP's is 0.493 - a rim 7 cm left of the centre of the group it sits in. A rim's box
+  // centre should be its own centre; if these two differ, either the rim mesh is not the whole rim
+  // or something else in the group is pulling the centre right, and either way it would explain
+  // the wheel sitting right of frame centre as well as the chrome cluster. Two numbers, one line.
+  {
+    g.updateMatrixWorld(true);
+    const per = [];
+    for (const m of g.children) {
+      if (!m.geometry) continue;
+      m.geometry.computeBoundingBox();
+      const bb = m.geometry.boundingBox;
+      if (!bb) continue;
+      const key = m.material === M.wheelRim ? 'rim' : m.material === M.chrome ? 'chrome' : 'dark';
+      per.push(key + ' (' + ((bb.min.x + bb.max.x) / 2).toFixed(3) + ',' +
+        ((bb.min.y + bb.max.y) / 2).toFixed(3) + ')');
+    }
+    const all = new THREE.Box3().setFromObject(g);
+    const ac = all.getCenter(new THREE.Vector3());
+    console.log('WHEEL centres: group (' + ac.x.toFixed(3) + ',' + ac.y.toFixed(3) + ') | ' + per.join(' | '));
+  }
+  // WHAT IS ACTUALLY IN THE BOX. The group's world box is 0.632 x 0.712 x 0.536 - TALLER than it
+  // is wide by 13 percent - and a raked disc seen from a camera above its centre compresses
+  // vertically, it does not stretch. Projection rules that out on its own: for a rim of radius R at
+  // eye height dy above the centre and distance dz, the vertical span is R cos(t) / (dz + R sin t)
+  // plus its mirror at the near side, and every rake angle makes that SMALLER than the 2R / dz
+  // horizontal span. So a taller-than-wide box cannot be a circular rim at any rake, and the box
+  // must be carrying something that is not the rim - or the rim is not circular.
+  // The second one has a mechanism already written into this file: the frame-scale block above
+  // records that this frame is 8.3 percent NON-UNIFORM, and undoing a world-space non-uniform
+  // scale with per-axis numbers in the wheel's own local axes does not undo it once the node
+  // between them is rotated - scale and rotation do not commute. That would stretch the rim
+  // vertically and leave its width right, which is exactly what 489 px wide against a 13 percent
+  // taller box looks like. So print every mesh's own WORLD box, name what owns the group's top and
+  // bottom, and print the rim's own x and y side by side: if rim y > rim x, that is the answer.
+  {
+    g.updateWorldMatrix(true, true);
+    const rows = [];
+    let topOwner = 'none', botOwner = 'none', topY = -1e9, botY = 1e9;
+    g.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      const b = new THREE.Box3().setFromObject(o);
+      const sz = b.getSize(new THREE.Vector3());
+      const key = o.material === M.wheelRim ? 'rim' : o.material === M.chrome ? 'chrome' : 'dark';
+      rows.push(key + ' ' + sz.toArray().map((v) => v.toFixed(3)).join('x'));
+      if (b.max.y > topY) { topY = b.max.y; topOwner = key; }
+      if (b.min.y < botY) { botY = b.min.y; botOwner = key; }
+    });
+    const gb = new THREE.Box3().setFromObject(g);
+    const gsz = gb.getSize(new THREE.Vector3());
+    console.log('WHEEL boxes world: group ' + gsz.toArray().map((v) => v.toFixed(3)).join('x') +
+      ' | top from ' + topOwner + ', bottom from ' + botOwner + ' | ' + rows.join(' | '));
+  }
   return g;
 }
 
@@ -363,25 +446,84 @@ function dressCabInner(holder, wheelRig, setStage) {
   g.position.z = ZOFF * UNIT;
   const col = collector();
 
-  // ---- THE KIT'S ROOF CUT IS DELETED, NOT FIXED ----------------------------------------------
-  // It never worked and it could not work. It looked for a shell in `holder` first by name
-  // (/body/i - no mesh in this model carries that name) and then by size, and NO MESH IN THE
-  // HOLDER IS CAB-SIZED: the three largest are 0.155 x 0.036 x 0.081, 0.155 x 0.081 x 0.065 and
-  // 0.109 x 0.147 x 0.105 m. The roof is already cut, in truck.js, in world space at 3.2 m, on
-  // every build:
-  //   CAB roof Object_13: 1380 of 3815 verts above 3.2 m, top 4.233 -> 3.980
-  // so this was a redundant second cut aimed at a part. On v89 it removed all 3259 triangles of
-  // Object_14 - a 0.11 m part, because the 0.165 m cut is larger than the whole mesh - and then
-  // threw reading the boundingBox three.js had nulled on the rebuild, which killed the cab from a
-  // console WARNING. bodyMesh stays declared and null on purpose: clearAround reads it and
-  // correctly does nothing, which is what it has done on every build that shipped.
-  const roofCut = 0;
-  const bodyMesh = null;
-  holder.traverse((o) => {
-    if (!o.isMesh) return;
-    if (/cluster_glow/.test(o.name || '')) o.visible = false;
-  });
+  // ---- take the model's own roof off, and its old cluster glow with it ----
+  let roofCut = 0;
+  let bodyMesh = null;
+  // THE MATCH, and why it is geometry rather than a name. This traverse used to test `/body/i`
+  // against the mesh name. THIS MODEL HAS NO SUCH NAME - QA listed the whole cab: Object_2 through
+  // Object_32, Gauge_Faces, Needle_Speedo, Needle_Tacho, wheel_FL/FR/RL/RR, Interior_Details - so
+  // bodyMesh stayed null on every build, and BOTH the roof cut and clearAround have been no-ops
+  // since the kit landed. `roof cut 0` was never "nothing to cut"; it was "nothing was ever found".
+  // Matching by name would fix today and break on the next re-export, so the match is by GEOMETRY,
+  // which is what the cut actually means: the largest mesh in the cab that is not an instrument,
+  // a needle or a wheel. Ties go to the mesh whose top is highest, because the shell is what has
+  // a roof. The candidates are logged by triangle count so the choice is visible on the console.
+  setStage('roofcut');
+  {
+    const skip = /gauge|needle|wheel_|interior_details|cluster_glow/i;
+    const cands = [];
+    holder.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      const nm = o.name || '';
+      if (/cluster_glow/.test(nm)) { o.visible = false; return; }
+      if (skip.test(nm)) return;
+      o.geometry.computeBoundingBox();
+      // computeBoundingBox leaves it NULL when the geometry has no position attribute, and the
+      // read below then throws - which on v86 aborted the whole cab from a console WARNING, with
+      // no CABKIT dressed and no kit at all. A mesh that cannot be measured is skipped, not fatal.
+      const bb = o.geometry.boundingBox;
+      if (!bb) return;
+      const tris = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+      cands.push({ o, nm, tris, top: bb.max.y, size: bb.getSize(new THREE.Vector3()) });
+    });
+    // "LARGEST non-instrument mesh" picked a component: on the first run it chose Object_16, a
+    // 2.00 x 0.47 x 1.05 part with its top at 0.24, over Object_14 at 1.41 x 1.90 x 1.36 with its
+    // top at 1.00 - more triangles, but not a shell. A shell is big in at least TWO axes and its
+    // top is near the roof, so the rule now requires both before triangle count decides.
+    const shell = cands.filter((c) => {
+      const axes = [c.size.x, c.size.y, c.size.z].filter((v) => v >= 1.2).length;
+      return axes >= 2 && c.top >= 0.8;
+    });
+    const pool = shell.length ? shell : cands;
+    pool.sort((a, b) => (b.tris - a.tris) || (b.top - a.top));
+    cands.slice(0, 3).forEach((c) => console.log('ROOFCUT candidate "' + c.nm + '" ' + Math.round(c.tris) +
+      ' tris top ' + c.top.toFixed(2) + ' size ' + c.size.toArray().map((v) => v.toFixed(2)).join(' x ') +
+      (shell.includes(c) ? ' [shell-shaped]' : '')));
+    if (pool.length) bodyMesh = pool[0].o;
+    console.log('ROOFCUT scan: ' + cands.length + ' meshes considered, ' + shell.length +
+      ' shell-shaped (>=1.2 in two axes, top >=0.8), bodyMesh ' +
+      (bodyMesh ? 'SET to "' + (bodyMesh.name || '(unnamed)') + '"' : 'NULL') +
+      (shell.length ? '' : ' - NO shell-shaped mesh, fell back to largest overall'));
+  }
+  if (bodyMesh) {
+    // The whole cut in a try/catch. A single bad mesh must never be able to abort the cab again:
+    // on v86 this block threw on the first mesh it touched and took the entire interior with it,
+    // reported as `cab glb failed` at WARNING level, which is why nothing looked like an error.
+    // Assume every block in this kit that has never executed has the same property.
+    try {
+    bodyMesh.geometry.computeBoundingBox();
+    if (!bodyMesh.geometry.boundingBox) throw new Error('no boundingBox on ' + (bodyMesh.name || '?'));
+    // 0.165 METRES, expressed in bodyMesh's own units. The bare 0.165 was metres against
+    // model-unit geometry - about 13 mm - so this cut removed almost nothing in any build.
+    // NEXT SUSPECT IF THE HEADLINING STILL SITS WRONG: P.roofY = 1.72, the kit's assumed interior
+    // height, which every headlining part is placed relative to and which has never been checked
+    // against this model.
+    const cut = bodyMesh.geometry.boundingBox.max.y - 0.165 * UNIT;
+    const before = bodyMesh.geometry.index ? bodyMesh.geometry.index.count : bodyMesh.geometry.attributes.position.count;
+    filterTris(bodyMesh, (pos, a, b, c) => pos.getY(a) > cut && pos.getY(b) > cut && pos.getY(c) > cut);
+    const after = bodyMesh.geometry.index ? bodyMesh.geometry.index.count : bodyMesh.geometry.attributes.position.count;
+    // ACCUMULATED, not assigned: the old `roofCut = ...` sat inside a traverse and every matching
+    // mesh overwrote the count, so a later mesh with nothing above the cut printed 0.
+    roofCut += (before - after) / 3;
+    console.log('ROOFCUT body mesh "' + (bodyMesh.name || '(unnamed)') + '" maxY ' +
+      bodyMesh.geometry.boundingBox.max.y.toFixed(2) + ' cut at ' + cut.toFixed(2) + ' units (UNIT ' +
+      UNIT.toFixed(3) + ') removed ' + roofCut + ' tris');
+    } catch (e) {
+      console.warn('ROOFCUT failed, cab continues: ' + (e && e.message));
+    }
+  }
 
+  setStage('parts');
   // ---- roof lining, header, visors, interior mirror ----
   // up against the shell and pulled back, with a shallow crown at the front so
   // it reads as fabric over a frame rather than a slab across the view
@@ -566,7 +708,7 @@ function dressCabInner(holder, wheelRig, setStage) {
   // ---- the wheel: hide the cabin model's own, use ours on the same pivot ----
   let wheelSpin = null;
   let kitWheel = null;
-  if (wheelRig && wheelRig.spin) {
+  if (wheelRig) {
     wheelRig.spin.traverse((o) => { if (o.isMesh) o.visible = false; });
     kitWheel = buildWheel();
     wheelRig.spin.add(kitWheel);
@@ -596,10 +738,26 @@ function dressCabInner(holder, wheelRig, setStage) {
     // they do not port: applied to the live rig they would drag the wheel 0.39 m. Neutralised for
     // the port, which leaves the kit's wheel exactly where the model's own wheel sits - a known
     // good place. Re-derive them from the first live frame, once, not twice from arithmetic.
-    if (wheelRig.mount) {
-      wheelRig.mount.position.x -= 0;
-      wheelRig.mount.position.y -= 0;
-      wheelRig.mount.position.z -= 0;
+    wheelRig.mount.position.x -= 0;
+    wheelRig.mount.position.y -= 0;
+    wheelRig.mount.position.z -= 0;
+    // 0.28 m LOWER, and in WORLD space: the mount's parent carries about 180 + 15 + 97.5 + 97.5
+    // degrees of rotation, so local +Y is not world down - the same trap the frame-scale block in
+    // truck.js documents. The eye is NOT the problem - the dash and the aperture already match his
+    // frame - so the wheel moves and the camera does not.
+    //
+    // The number comes off two frames measured the same way, topmost rim pixel with sky above it:
+    // v93 row 206 (at x 820), his reference 1000296679 row 522 (at x 750). 316 px at this lens is
+    // 316 / 1298 = 0.2434 of tangent, and 0.2434 x 1.2016 m = 0.293 m. 0.28 is the briefed number
+    // and lands the top at about row 508; 0.293 lands it on 522. One line apart, so it is logged
+    // rather than argued: if the frame shows the top still high, the delta is 0.013, not a re-cut.
+    {
+      wheelRig.mount.updateWorldMatrix(true, false);
+      const pq = new THREE.Quaternion(); wheelRig.mount.parent.getWorldQuaternion(pq);
+      const ps = new THREE.Vector3(); wheelRig.mount.parent.getWorldScale(ps);
+      const down = new THREE.Vector3(0, -1, 0).applyQuaternion(pq.invert()).divide(ps);
+      wheelRig.mount.position.addScaledVector(down, 0.28);
+      console.log('WHEEL lowered 0.28 m world; mount local delta ' + down.toArray().map((v) => v.toFixed(3)).join(','));
     }
   }
 
