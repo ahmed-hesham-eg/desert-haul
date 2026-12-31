@@ -1788,6 +1788,38 @@ export async function buildWorld(scene, renderer, onProgress) {
   const centreQuery = (typeof window !== 'undefined' && window.__TRACK)
     ? makeTrackQuery(10)
     : ((x, z) => pathNearest(x, z));
+  // SIGNED ROAD FRAME, VALID EVERYWHERE - including off-road, which is where a test needs it most.
+  // pathNearest() returns an UNSIGNED distance and roadDeg reads 0 whenever the truck is off the
+  // road, so a lane-keeping test had nothing to steer on: 139 of 139 samples offroad and 1.3 km
+  // driven straight into the desert. This returns the signed lateral offset and the road's own
+  // heading at the nearest centreline point, with no road/off-road distinction at all.
+  const roadFrame = (x, z) => {
+    const P = pathPts();
+    let best = Infinity, bi = 0, bt = 0;
+    for (let i = 0; i < P.length - 1; i++) {
+      const ax = P[i].x, az = P[i].z, bx = P[i + 1].x, bz = P[i + 1].z;
+      const ex = bx - ax, ez = bz - az;
+      const L2 = ex * ex + ez * ez || 1;
+      let t = ((x - ax) * ex + (z - az) * ez) / L2;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const nx = ax + ex * t, nz = az + ez * t;
+      const d2 = (x - nx) * (x - nx) + (z - nz) * (z - nz);
+      if (d2 < best) { best = d2; bi = i; bt = t; }
+    }
+    const p = P[bi], q = P[Math.min(P.length - 1, bi + 1)];
+    const ex = q.x - p.x, ez = q.z - p.z, L = Math.hypot(ex, ez) || 1;
+    const tx = ex / L, tz = ez / L;
+    const nx = p.x + ex * bt, nz = p.z + ez * bt;
+    // positive is the driver's LEFT, matching pathPlace()'s lateral sign
+    const laneOffset = -((x - nx) * tz - (z - nz) * tx);
+    return {
+      laneOffset,                                   // signed metres from the centreline
+      roadHeading: Math.atan2(tx, tz),              // radians, the road's own direction
+      alongM: p.dist + (q.dist - p.dist) * bt,
+      dist: Math.sqrt(best),
+    };
+  };
+  if (typeof window !== 'undefined') window.__roadFrame = roadFrame;
   const roadWidth = ROAD_W;
   for (const t of [aspD2, aspRough]) t.repeat.set(1, 1);
   aspN.repeat.set(1, 1);
@@ -3269,6 +3301,7 @@ export async function buildWorld(scene, renderer, onProgress) {
     furniture: plan,
     barriers,
     centreQuery,
+    roadFrame,          // (x, z) -> { laneOffset, roadHeading, alongM, dist }, valid off-road too
     marks: wheelMarks,
     get marksDebug() { return marksDebug; },
     traffic,

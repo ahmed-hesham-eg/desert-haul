@@ -1,0 +1,16 @@
+import puppeteer from 'puppeteer-core';
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+const p=await b.newPage(); await p.setViewport({width:1598,height:719,deviceScaleFactor:1});
+const logs=[]; p.on('console',m=>{const t=m.text(); if(/DASHSTACK/.test(t)) logs.push(t.slice(0,160));});
+await p.goto('http://127.0.0.1:8123/?cb='+Date.now(),{waitUntil:'domcontentloaded'});
+await p.waitForFunction('window.__READY===true',{timeout:60000});
+await p.evaluate(()=>{ if(window.__startGame) window.__startGame(); });
+await new Promise(r=>setTimeout(r,900));
+await p.keyboard.press('c'); await new Promise(r=>setTimeout(r,900));
+await p.evaluate(()=>window.__timeOfDayApi.set(2));
+await p.waitForFunction('window.__timeOfDayApi.settled===true',{timeout:15000}).catch(()=>{});
+await new Promise(r=>setTimeout(r,1200));
+await p.screenshot({path:'/downloads/stack-dusk-v140.png'});
+const api=await p.evaluate(()=>({road:typeof window.__worldRoad, path:typeof window.__path, roadDeg:window.__STATS&&window.__STATS.roadDeg, keys:window.__worldRoad?Object.keys(window.__worldRoad):null, worldKeys:window.__world?Object.keys(window.__world).slice(0,14):null}));
+console.log(JSON.stringify({logs,api},null,1));
+await b.close();
