@@ -1720,24 +1720,43 @@ export class Truck {
     let push = 0, pushX = 0, pushZ = 0, hits = 0, railAng = 0;
     for (const b of list) {
       const isSeg = b.ax !== undefined;
+      // One normal and one datum per barrier, whichever shape it is, so the test below reads
+      // the same for both.
+      let nx, nz, ax, az, ex = 0, ez = 0, L2 = 1;
       if (isSeg) {
         // a segment 50 m away cannot be touching an 8-point 13 m rig; skip it before the maths
         const dxm = b.mx - this.pos.x, dzm = b.mz - this.pos.z;
         if (dxm * dxm + dzm * dzm > 2500) continue;
+        nx = b.nx; nz = b.nz; ax = b.ax; az = b.az;
+        ex = b.bx - b.ax; ez = b.bz - b.az; L2 = ex * ex + ez * ez || 1;
+      } else {
+        nx = b.side; nz = 0; ax = b.x; az = 0;
       }
+      // Which side of this rail the TRUCK is on. A rail may only act on a point that is on
+      // the OTHER side of it from the truck's own centre - that is what "the truck has
+      // crossed the rail" means. Without this test the sign of the normal alone decides the
+      // push, and a normal that points the wrong way turns every rail into a repeller: the
+      // truck is shoved off one rail, crosses to the far one, is shoved back, and alternates
+      // between two positions forever. Measured on 23:52:41Z at 7.2 m / -6.9 m with a 13.4 m
+      // penetration reported every frame, while a clean drive with no contact sat at 0.
+      const dc = (this.pos.x - ax) * nx + (this.pos.z - az) * nz;
       for (const p of pts) {
-        let over;
         if (isSeg) {
-          const ex = b.bx - b.ax, ez = b.bz - b.az;
-          const L2 = ex * ex + ez * ez || 1;
           const u = ((p[0] - b.ax) * ex + (p[1] - b.az) * ez) / L2;
           if (u < -0.05 || u > 1.05) continue;
-          over = (p[0] - b.ax) * b.nx + (p[1] - b.az) * b.nz;
-          if (over > push) { push = over; pushX = b.nx * over; pushZ = b.nz * over; railAng = Math.atan2(ex, ez); hits++; }
         } else {
           if (p[1] < b.from || p[1] > b.to) continue;
-          over = (b.side > 0) ? (p[0] - b.x) : (b.x - p[0]);
-          if (over > push) { push = over; pushX = b.side * over; pushZ = 0; railAng = 0; hits++; }
+        }
+        const dp = (p[0] - ax) * nx + (p[1] - az) * nz;
+        if (dp === 0) continue;
+        if (dc !== 0 && Math.sign(dp) === Math.sign(dc)) continue;   // same side as the centre
+        const depth = Math.abs(dp);
+        if (depth > push) {
+          push = depth;
+          // move the truck by -dp along the normal: dp goes to zero whatever the normal's sign
+          pushX = dp * nx; pushZ = dp * nz;
+          railAng = isSeg ? Math.atan2(ex, ez) : 0;
+          hits++;
         }
       }
     }

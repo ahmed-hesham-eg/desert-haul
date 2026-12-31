@@ -466,7 +466,7 @@ function frame(now) {
   scaleCheckT += dt;
   if (scaleCheckT > 0.8 && started) {
     scaleCheckT = 0;
-    if (fpsEMA < 27 && renderScale > 0.7) { renderScale = Math.max(0.7, renderScale - 0.06); applySize(); slowCount = 0; }
+    if (fpsEMA < 27 && renderScale > 0.5) { renderScale = Math.max(0.5, renderScale - 0.06); applySize(); slowCount = 0; }
     else if (fpsEMA > 42) { slowCount++; if (slowCount >= 2 && renderScale < 1.0) { renderScale = Math.min(1.0, renderScale + 0.04); applySize(); slowCount = 0; } }
     else slowCount = 0;
   }
@@ -524,7 +524,7 @@ function frame(now) {
     if (!routeDone && truck.distance >= ROAD_LEN - 1) finishRoute();
     const fe = $('fps'), se = $('scale'), te = $('ftime');
     if (fe && fe.querySelector('b')) fe.querySelector('b').textContent = Math.round(fpsEMA);
-    if (se) se.textContent = renderScale.toFixed(2) + 'x' + (renderScale <= 0.7 && qCap > 1 ? ' (floor)' : '');
+    if (se) se.textContent = renderScale.toFixed(2) + 'x' + (renderScale <= 0.5 && qCap > 1 ? ' (floor)' : '');
     if (te) te.textContent = ftStats.n ? ('p95 ' + ftStats.p95 + ' ms  p99 ' + ftStats.p99 + '  >33ms ' + ftStats.long + '%') : 'p95 --';
   }
   window.__STATS = {
@@ -634,6 +634,7 @@ try { navigator.serviceWorker?.getRegistration().then((r) => r && r.update()); }
 }
 renderer.setAnimationLoop(frame);
 window.__scene = scene; window.__camera = camera; window.__THREE = THREE; window.__renderer = renderer; window.__world = world;
+window.__path = { pathPlace: (along, lateral) => world.pathPlace(along, lateral) };   // HUD map contract: {x, z, yaw}, lateral positive = driver's left
 // capture harness hook: n fixed steps of the same update the loop runs, on the same input
 window.__step = (n) => { if (truck) for (let i = 0; i < (n || 1); i++) truck.update(FIXED_DT, input); };
 
