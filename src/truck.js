@@ -1241,15 +1241,7 @@ export class Truck {
           // world transform into each element here, then parent to the truck: the stack keeps the
           // world position it was measured at and now moves with the cab.
           const truckRoot = (this && this.root) ? this.root : root;
-          truckRoot.updateMatrixWorld(true);
-          const invT = truckRoot.matrixWorld.clone().invert();
-          grp.updateMatrixWorld(true);
-          for (const ch of grp.children) {
-            ch.position.applyMatrix4(invT);
-          }
           truckRoot.add(grp);
-          const twp = truckRoot.getWorldPosition(new THREE.Vector3());
-          console.log('DASHSTACK parented to the truck root; root world ' + twp.x.toFixed(3) + ',' + twp.y.toFixed(3) + ',' + twp.z.toFixed(3));
           const at = (fx, fy, dz) => new THREE.Vector3(xL + (xR - xL) * fx, yT + (yB - yT) * fy, zAt(fx) + (dz || 0));
           const mStd = (hex, emis, rough) => new THREE.MeshStandardMaterial({
             color: hex, emissive: emis || 0x000000, emissiveIntensity: 1,
@@ -1318,6 +1310,24 @@ export class Truck {
           seam.rotation.z = -0.21;
           tags.push('E6');
 
+          // THE 6.000 m IS SUBTRACTED HERE, AFTER THE ELEMENTS EXIST. The conversion was written
+          // where the group is created, when it still had no children, so it converted nothing and
+          // the group stayed 6.000 m ahead of the dash - measured on the live page: stack world z
+          // 18.978-19.124 against the dash's 12.94-13.19, every element 7.3-7.4 m from the eye
+          // where the dash is 1.46-1.52. Convert now, then ASSERT the group's own world box, so a
+          // reparent that did not take cannot pass a lookup again.
+          {
+            truckRoot.updateMatrixWorld(true);
+            const invT = truckRoot.matrixWorld.clone().invert();
+            for (const ch of grp.children) ch.position.applyMatrix4(invT);
+            truckRoot.updateMatrixWorld(true);
+            const wb = new THREE.Box3().setFromObject(grp);
+            const okZ = wb.min.z > 12.5 && wb.max.z < 13.6;
+            console.log('DASHSTACK world z ' + wb.min.z.toFixed(3) + '-' + wb.max.z.toFixed(3)
+              + ' (dash is 12.94-13.19) ' + (okZ ? 'OK' : 'WRONG'));
+            if (!okZ) console.error('DASHSTACK PLACEMENT FAILED: world z ' + wb.min.z.toFixed(3) + '-' + wb.max.z.toFixed(3));
+            window.__DASHSTACK_Z = [wb.min.z, wb.max.z];
+          }
           console.log('DASHSTACK built: ' + tags.join(',') + ' hostScale ' + HS + ' rect ' + [xL,xR,yT,yB].map(function(n){return n.toFixed(3);}).join(','));
           // CLUSTER SHRINK: the cluster is the model's Gauge_Faces and its two needles plus the
           // kit's binnacle cowl - three separate meshes and a group, so each is scaled AND its
@@ -2035,8 +2045,22 @@ export class Truck {
     // fourteen scored impacts of a 2 km run. The loss is now spent over CRASH_DECEL seconds.
     if (this._crash) {
       const c = this._crash, bite = c.rate * dt;
-      if (c.rate <= 0 || this.speed - c.target <= bite) { this.speed = c.target; this._crash = null; }
-      else this.speed -= bite;
+      if (c.rate <= 0 || this.speed - c.target <= bite) {
+        this.speed = c.target; this._crash = null;
+        // THE RAMP IS A DURATION, SO IT HAS TO BE CHECKABLE AS ONE. The loss is rate * dt, but
+        // the game clamps its own step, so at a low frame rate the same 0.3 s of simulated time
+        // stretches over more wall clock. This records both, so "it took 0.94 s" and "it took
+        // 0.3 s" can be told apart instead of argued about.
+        if (c.t0 && typeof performance !== 'undefined') {
+          this.crashRampMs = +(performance.now() - c.t0).toFixed(0);
+          console.log('CRASH ramp: ' + this.crashRampMs + ' ms wall, ' + (c.simMs || 0).toFixed(0)
+            + ' ms simulated, drop ' + c.drop.toFixed(2) + ' m/s, ' + (c.frames || 0) + ' frames');
+        }
+      } else {
+        this.speed -= bite;
+        c.simMs = (c.simMs || 0) + dt * 1000;
+        c.frames = (c.frames || 0) + 1;
+      }
       this.dl.v = this.speed;
     }
     // one token per rendered frame, so the contact resolver below can be idempotent across the
@@ -2360,7 +2384,7 @@ export class Truck {
     // the state is written BEFORE the rig moves: the parked slide got through because the flags
     // were set after the positional write, so a trap that read them at the write saw
     // `trafficContact` false on a frame that had just shoved the rig a quarter of a metre.
-    this.trafficHits = 1;
+    this.trafficHits = 1;   // per-frame CONTACT flag: see trafficCrashes for counted crashes
     this.trafficContact = true;
     this.trafficPenetration = best;
     this.trafficAlong = bAlong;
@@ -2419,6 +2443,10 @@ export class Truck {
     // changes speed; two 40 t rigs meeting head-on stop. Nothing reverses the player - a contact
     // may stop him, never send him backwards - so there is no bounce to take out afterwards.
     const vAlong = bo.vx * fx + bo.vz * fz;      // the vehicle's own velocity along the rig's heading
+    // THE JOLT THE CARGO FEELS IS THE CLOSING SPEED, not the rig's own speed loss: at 67 km/h
+    // into 60 the rig loses 0.25 km/h, so a damage scale driven by rig loss charged one point for
+    // a 30 km/h closing. Exposed for the run to read.
+    this.trafficClosing = Math.max(0, this.speed - vAlong);
     const pv = this.speed;
     this.trafficImpact = 0;
     // One impact per contact, not one per frame: the sideways shove takes several frames to
@@ -2453,8 +2481,10 @@ export class Truck {
   _applyCrash(target, from) {
     const drop = from - target;
     if (!(drop > 0.05)) { this.speed = target; this.dl.v = target; this._crash = null; return; }
-    this._crash = { target, rate: drop / 0.30 };
+    this._crash = { target, rate: drop / 0.30, drop, t0: (typeof performance !== 'undefined' ? performance.now() : 0), simMs: 0, frames: 0 };
     this.trafficCrashTotal = +((this.trafficCrashTotal || 0) + drop).toFixed(3);
+    this.trafficCrashes = (this.trafficCrashes || 0) + 1;
+    this.trafficImpact = +drop.toFixed(3);   // the drop actually applied, not the one intended
     this.speed = Math.max(target, from - this._crash.rate / 60);
     this.dl.v = this.speed;
   }

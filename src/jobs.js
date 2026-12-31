@@ -52,12 +52,14 @@ export const JOB_DEFAULTS = { routeLengthM: 2000, launchAccel: 0.5 };
 // build then contradicted by more than a factor of two.
 //
 // targetKmh is the average speed the deadline assumes over the whole route.
-// These were 36 / 44 / 52 and every one of them was unreachable: the only two
-// runs measured on the live build averaged 30.4 and 26.4 km/h over the route,
-// the faster one flat out with a 68 km/h top. A deadline nobody can meet is not
-// a deadline. 30 / 36 / 44 is a ladder a measured drive can climb: the safe job
-// is winnable by the flat-out run we have, the middle one needs a clean line,
-// and the fast one needs a good one.
+// These have been wrong twice and both times the same way: the card advertised an
+// average the truck could not reach. 36 / 44 / 52 went first, then 30 / 36 / 44 -
+// and the cement card still said 44 km/h while the truck's measured average on a
+// real run was 37.1 with a 58 km/h top. A job that cannot be completed on time
+// teaches the player to distrust every number on the board.
+// 30 / 34 / 38 is set against that measured run: the safe job is beaten by 43 s,
+// the middle job by 16 s, and the fast job needs 5 s more than that run found -
+// a challenge tier that a better line clears, not a promise the vehicle cannot keep.
 export const JOBS = [
   {
     id: 'gravel',
@@ -77,7 +79,7 @@ export const JOBS = [
     cargo: 'water tanks',
     weightT: 16,
     pay: 190,
-    targetKmh: 36,
+    targetKmh: 34,
     toll: 0,
     fragility: 1.0,
     note: 'Middle weight, middle deadline, no toll. The honest run.',
@@ -88,7 +90,7 @@ export const JOBS = [
     cargo: 'cement pallets',
     weightT: 26,
     pay: 235,
-    targetKmh: 44,
+    targetKmh: 38,
     toll: 35,
     // pallets are the fragile one: the same jolt costs this cargo more.
     fragility: 1.2,
