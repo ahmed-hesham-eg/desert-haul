@@ -72,7 +72,7 @@ let PATH_PTS = null;
 function pathPts() { if (!PATH_PTS) PATH_PTS = pathCentreline(8); return PATH_PTS; }
 
 // distance from a world point to the path, and the point's distance along it.
-function pathNearest(px, pz) {
+export function pathNearest(px, pz) {
   const P = pathPts();
   let best = Infinity, bi = 0;
   for (let i = 0; i < P.length; i++) {

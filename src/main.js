@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildWorld, ROAD_LEN } from './world.js';
+import { buildWorld, ROAD_LEN, pathNearest } from './world.js';
 import { JobBoard } from './jobs.js';
 import { Run, formatClock } from './run.js';
 import './minimap.js';   // the route map: draws the road from window.__worldRoad().centre, the same
@@ -256,6 +256,13 @@ async function boot() {
   // back out of the instance matrices every frame, so nothing here can go stale
   if (world && world.traffic) truck.setTraffic(world.traffic.bodies);
   if (world && world.centreQuery) truck.setCentreQuery(world.centreQuery);
+  // PROGRESS BY ARC LENGTH, NOT WORLD Z. The road curves, so world z runs at 0.952 of arc
+  // length near the end of this route: spawnAt(1850) lands at z 1760.7 and spawnAt(1990) at
+  // z 1895.8, which means the mission card could never read past about 1,905 on a 2,000 m
+  // road and the finish test `distance >= ROAD_LEN - 1` could never fire. The projection
+  // already existed in world.js for the grading and the furniture; the truck just was not
+  // using it.
+  truck.progressAlong = (x, z) => pathNearest(x, z).dist;
   // skid marks: the world owns the geometry and the fade, the truck only says where a tyre
   // is sliding. Absent in this tree, so the call is a no-op until the world's sink lands.
   if (world && world.marks) truck.setMarks(world.marks);
