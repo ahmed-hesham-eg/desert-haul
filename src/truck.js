@@ -1557,7 +1557,10 @@ export class Truck {
     // old eye; the horizon is set by the pitch alone at any FOV. With vFOV 31 held, a 2.00 deg
     // down pitch puts the horizon at 43.7 percent, and lowering the eye to 2.437 puts that dash
     // top at 56.8 percent, a 13.1 percent band. Both are his figures, not estimates.
-    const EY = 2.461, EZ = 6.045, TILT = 2.00;
+    // EZ 6.045 -> 5.735 on 31 Dec: the eye moves back 0.31 m so the dash has room to be read and
+    // the wheel lands at 29 percent of frame width with a 0.360 m rim at 1.25 m. window.__CAB_EYE
+    // (set from ?eyey= query params in main.js) overrides this whole object.
+    const EY = 2.461, EZ = 5.735, TILT = 2.00;
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.568, y: EY, z: EZ, tx: 0.568, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
     // A rigid eye means the whole dash swings up the frame on every throttle input - 12 percent
