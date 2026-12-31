@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { buildWorld, ROAD_LEN } from './world.js';
+import { JobBoard } from './jobs.js';
+import { Run } from './run.js';
 import './minimap.js';   // the route map: draws the road from window.__worldRoad().centre, the same
                          // array the ribbon, barriers, furniture and traffic are placed from, so the two cannot drift
 import { GEARBOX } from './driveline.js';
@@ -273,6 +275,33 @@ const tmpA = new THREE.Vector3();
 const tmpB = new THREE.Vector3();
 let orbit = 0.66;
 let camMode = 'chase';
+// ---- game loop: one job, one run, one report ----------------------------------------------
+// The board fixes a deadline from the route length the build actually drives; the run is the
+// thing that scores. Both are inert until a run starts, so nothing here changes the driving.
+const jobBoard = new JobBoard({ routeLengthM: ROAD_LEN });
+let currentRun = null;
+let currentJob = null;
+function startRun() {
+  try {
+    if (!currentJob) currentJob = jobBoard.list ? jobBoard.list()[0] : null;
+    const job = currentJob || (jobBoard.accept ? jobBoard.accept() : null);
+    if (!job) return;
+    currentRun = new Run(job).start({ t: simSeconds, odometer: truck ? (truck.odometer || 0) : 0, litresUsed: truck ? (truck.litresUsed || 0) : 0 });
+    if (window.DesertHud && window.DesertHud.setMission) window.DesertHud.setMission(currentRun.mission());
+  } catch (e) { console.warn('run start failed: ' + (e && e.message)); currentRun = null; }
+}
+function tickRun(dt) {
+  if (!currentRun || !truck) return;
+  try {
+    currentRun.tick({
+      t: simSeconds, odometer: truck.odometer || 0, speedKmh: (truck.speed || 0) * 3.6,
+      litresUsed: truck.litresUsed || 0, barrierContact: !!truck.barrierContact,
+      barrierPenetration: truck.barrierPenetration || 0, trafficContact: !!truck.trafficContact,
+      trafficImpact: truck.trafficImpact || 0, trafficPenetration: truck.trafficPenetration || 0
+    });
+    if (window.DesertHud && window.DesertHud.setMission) window.DesertHud.setMission(currentRun.mission());
+  } catch (e) { console.warn('run tick failed: ' + (e && e.message)); currentRun = null; }
+}
 let orbYaw = Math.PI, orbPitch = 0.30, orbDist = 21;
 const tmpQ = new THREE.Quaternion();
 const QP = new URLSearchParams(location.search);
@@ -618,6 +647,7 @@ function frame(now) {
     const stripGear = document.getElementById('dhStripGear');
     if (stripGear && hud.gearD) stripGear.textContent = hud.gearD.textContent;
     hitchLabel();
+    tickRun(dt);
     const d = Math.min(ROAD_LEN, Math.round(truck.distance));
     hud.track.style.width = (d / ROAD_LEN) * 100 + '%';
     hud.lbl.textContent = d + ' / ' + ROAD_LEN + ' M';
@@ -839,6 +869,12 @@ function finishRoute() {
   if (el) {
     el.innerHTML = '<b>' + fmt(km) + ' km</b> driven &middot; <b>' + mm + ':' + (ss < 10 ? '0' + ss : ss) + '</b> on the road<br>' +
       'average <b>' + fmt(avg) + ' km/h</b> &middot; top <b>' + Math.round(topKmh) + ' km/h</b>';
+    if (currentRun) {
+      try {
+        currentRun.finish({ t: simSeconds, odometer: truck ? (truck.odometer || 0) : 0, litresUsed: truck ? (truck.litresUsed || 0) : 0 });
+        el.innerHTML += '<br>' + currentRun.reportLines().join('<br>');
+      } catch (e) { console.warn('run finish failed: ' + (e && e.message)); }
+    }
   }
   // the cockpit cluster is drawn in the 3D scene, so CSS cannot hide it: the panel is
   // translucent and the dials read straight through it. Hide the group itself.
@@ -891,6 +927,7 @@ function startGameBody() {
   }
   $('start').classList.remove('on');
   routeDone = false; routeT0 = performance.now(); topKmh = 0; simSeconds = 0;
+  startRun();
   window.__routeT0 = routeT0;   // the one clock the card and the panel both read
   document.body.classList.remove('route-done');
   const dn = $('done'); if (dn) dn.classList.remove('on');
