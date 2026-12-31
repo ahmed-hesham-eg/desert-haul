@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildWorld, ROAD_LEN } from './world.js';
+import { buildWorld, ROAD_LEN, pathNearest } from './world.js';
 import { JobBoard } from './jobs.js';
 import { Run, formatClock } from './run.js';
 import './minimap.js';   // the route map: draws the road from window.__worldRoad().centre, the same
@@ -256,6 +256,13 @@ async function boot() {
   // back out of the instance matrices every frame, so nothing here can go stale
   if (world && world.traffic) truck.setTraffic(world.traffic.bodies);
   if (world && world.centreQuery) truck.setCentreQuery(world.centreQuery);
+  // PROGRESS BY ARC LENGTH, NOT WORLD Z. The road curves, so world z runs at 0.952 of arc
+  // length near the end of this route: spawnAt(1850) lands at z 1760.7 and spawnAt(1990) at
+  // z 1895.8, which means the mission card could never read past about 1,905 on a 2,000 m
+  // road and the finish test `distance >= ROAD_LEN - 1` could never fire. The projection
+  // already existed in world.js for the grading and the furniture; the truck just was not
+  // using it.
+  truck.progressAlong = (x, z) => pathNearest(x, z).dist;
   // skid marks: the world owns the geometry and the fade, the truck only says where a tyre
   // is sliding. Absent in this tree, so the call is a no-op until the world's sink lands.
   if (world && world.marks) truck.setMarks(world.marks);
@@ -708,7 +715,7 @@ function frame(now) {
   if (started && truck && !routeDone && !portraitPaused && !uiPaused()) {
     window.__LOOP.playing++;
     input.update(dtRaw, truck.speed);
-    if (input.has('r')) { truck.reset(); camPos.set(0, 6, -12); }
+    if (input.has('r')) doReset();
     // fixed timestep: a slow frame slows the picture, never the simulation
     // __MANUAL exists only so a capture harness can own the clock: it skips the loop's own
     // stepping and lets window.__step(n) advance the same truck.update with the same input.
@@ -862,6 +869,12 @@ function frame(now) {
       simAcc = 0;
       return true;
     },
+    // deterministic drive: pass null to hand control back to the keys
+    recover() { return doRecover(); },
+    drive(t, b, s) {
+      if (!input || !input.setDrive) return false;
+      return input.setDrive((t === null || t === undefined) ? null : { throttle: +t, brake: +(b || 0), steer: +(s || 0) });
+    },
     complete() {
       if (!truck || routeDone) return false;
       finishRoute();
@@ -874,7 +887,11 @@ function frame(now) {
     camMode, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
     x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
     ft: ftStats, ftIdx, railContact: truck ? !!truck.barrierContact : false, barrierHits: truck ? (truck.barrierHits || 0) : 0,
-    dbg: truck ? truck.dbg : null, thr: input.throttle, brk: input.brake,
+    // `truck.dbg` IS AN OBJECT, NOT A METHOD, and the driveline's own dbg() lives on truck.dl.
+    // Publishing `truck.dbg()` threw "U.dbg is not a function" on every probe all afternoon, so
+    // the clutch state was unreadable by anyone. Merge both into one snapshot.
+    dbg: () => (truck ? Object.assign({}, truck.dbg || {}, (truck.dl && truck.dl.dbg) ? truck.dl.dbg() : {}) : null),
+    thr: input.throttle, brk: input.brake,
     // grip and gearbox state: without these there is no way to see wheelspin or a held gear
     // from outside, which is exactly how a slip figure that never fires went unnoticed
     wheelSlip: truck ? +(truck.wheelSlip || 0).toFixed(4) : 0,
@@ -975,7 +992,10 @@ try { navigator.serviceWorker?.getRegistration().then((r) => r && r.update()); }
 }
 renderer.setAnimationLoop(frame);
 window.__scene = scene; window.__camera = camera; window.__THREE = THREE; window.__renderer = renderer; window.__world = world;
-window.__path = { pathPlace: (along, lateral) => world.pathPlace(along, lateral) };   // HUD map contract: {x, z, yaw}, lateral positive = driver's left
+window.__path = { pathPlace: (along, lateral) => world.pathPlace(along, lateral),
+  // the inverse, published so the progress metric can be checked at a known arc and a known
+  // lateral offset instead of inferred from a driving run
+  nearest: (x, z) => pathNearest(x, z) };   // HUD map contract: {x, z, yaw}, lateral positive = driver's left
 // capture harness hook: n fixed steps of the same update the loop runs, on the same input
 window.__step = (n) => { if (truck) for (let i = 0; i < (n || 1); i++) truck.update(FIXED_DT, input); };
 
@@ -1276,15 +1296,47 @@ function applyCabVisibility() {
 document.querySelectorAll('#panel [data-cam]').forEach((b) => {
   b.addEventListener('click', () => setCam(b.dataset.cam));
 });
-$('resetBtn').addEventListener('click', () => {
-  if (truck) { truck.reset(); camPos.set(0, 6, -12); input.reset(); }
-});
+// ONE RESET PATH. The hint said "R to reset" and R did not reset, because the key had its own
+// three lines and the button had another three. Anything that wants to reset the truck calls
+// this, so a hint and a button cannot drift apart again.
+function doReset() {
+  if (!truck) return;
+  truck.reset();
+  camPos.set(0, 6, -12);
+  input.reset();
+}
+$('resetBtn').addEventListener('click', doReset);
+// RECOVER IN PLACE. Reset sends the truck to the route start and leaves the clock running, so a
+// strand at 1,874 m costs the whole 1,868 m on a 4:08 deadline and the run is lost. This puts it
+// back on the centreline AT ITS OWN ARC, so the penalty is the time spent stuck and nothing
+// else. The clock is deliberately NOT touched: a recover that gives time back is one a player
+// will farm.
+function doRecover() {
+  if (!truck || !window.__path || typeof window.__path.nearest !== 'function') return false;
+  const n = window.__path.nearest(truck.pos.x, truck.pos.z);
+  const p = window.__path.pathPlace(n.dist, 0);
+  truck.pos.x = p.x; truck.pos.z = p.z;
+  truck.yaw = p.yaw; truck.trailerYaw = p.yaw; truck.trailerYawRate = 0;
+  truck.speed = 0; truck.steer = 0; truck.roll = 0; truck.pitch = 0;
+  truck.distance = Math.max(truck.distance || 0, n.dist);
+  if (truck.dl) { truck.dl.v = 0; }
+  input.reset();
+  return true;
+}
+const recBtn = $('recoverBtn');
+if (recBtn) recBtn.addEventListener('click', doRecover);
 window.addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'c') setCam(camMode === 'cockpit' ? 'chase' : 'cockpit');
   // H drops the trailer or picks it up: the only way to drive the tractor as a bobtail.
   // Dropping it leaves it where it came off; picking it up needs the tractor within 10 m
   // of the kingpin and under 2 m/s, so it cannot be collected from across the map.
   if (e.key.toLowerCase() === 'h' && truck && started) { truck.setCoupled(!truck.coupled); hitchLabel(); }
+  // THE START SCREEN SAYS "R TO RESET" AND R DID NOTHING. The in-loop reset keyed off the input
+  // map, which does not carry 'r', so a stuck player pressed the key the game told them to press
+  // and the truck kept driving. R now runs the same path as the reset button, held input
+  // included, so the two cannot drift apart.
+  if (e.key.toLowerCase() === 'r' && truck && started) doReset();
+  if (e.key.toLowerCase() === 't' && truck && started) doRecover();
 });
 {
   const cv = $('c');

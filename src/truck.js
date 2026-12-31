@@ -2870,9 +2870,20 @@ export class Truck {
     this.applyNeedles();
     // two different numbers, and they used to be one: pos.z is how far along the road the
     // truck is (it falls when the road turns), odometer is how far it has actually driven
-    this.roadZ = Math.max(0, this.pos.z);
+    this.roadZ = Math.max(0, this.pos.z);    // world z: kept for the reports that name it
     this.odometer += Math.abs(this.speed) * h;
-    this.distance = this.roadZ;              // what the mission card shows: progress, not travel
+    // WHAT THE CARD SHOWS IS ARC LENGTH ALONG THE ROUTE. roadZ is world z, which advances at
+    // cos(yaw) of travel - 0.89 on this route's own 27-degree bend, 0.71 at 45 degrees off,
+    // 0.00 pointing across it - so on a curving road it reads about 5 percent short and it
+    // freezes whenever the truck points sideways. Progress comes from the path projection now.
+    // Monotonic inside a run so a weave cannot stutter the card; a drop of more than 100 m is a
+    // reset or a teleport and is taken as given.
+    if (this.progressAlong) {
+      const proj = this.progressAlong(this.pos.x, this.pos.z);
+      this.distance = (proj < this.distance - 100) ? proj : Math.max(this.distance || 0, proj);
+    } else {
+      this.distance = this.roadZ;
+    }
 
     // --- trailer as a second body at the fifth wheel ---
     // It has inertia of its own, so its heading lags the hitch geometry instead of
