@@ -16,7 +16,7 @@ const serve = () => new Promise((res) => { const s = http.createServer((q, r) =>
   const shots = [
     ['noon', 'chase', 40], ['noon', 'seat', 26], ['noon', 'top', 6],
     ['dusk', 'chase', 40], ['dusk', 'seat', 26],
-    ['night', 'chase', 40], ['night', 'seat', 26],
+    ['night', 'chase', 40], ['night', 'seat', 26], ['night', 'chase', 260], ['noon', 'seat', 12],
   ];
   const srv = await serve(); const port = srv.address().port;
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome',
