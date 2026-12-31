@@ -78,6 +78,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.4, 4000);
 
 let renderScale = isMobile ? 0.9 : 1.0;
+let mirrorEvery = 3;                    // mirror refresh interval, stepped by the same ladder
 const DPR_MAX = 2.0;
 // The Quality row caps the device pixel ratio. It used to call setPixelRatio() itself, and the
 // adaptive scaler below rewrote it on the very next applySize() - which is why switching High,
@@ -560,6 +561,15 @@ function frame(now) {
     if (fpsEMA < 27 && renderScale > 0.5) { renderScale = Math.max(0.5, renderScale - 0.06); applySize(); slowCount = 0; }
     else if (fpsEMA > 42) { slowCount++; if (slowCount >= 2 && renderScale < 1.0) { renderScale = Math.min(1.0, renderScale + 0.04); applySize(); slowCount = 0; } }
     else slowCount = 0;
+    // THE LADDER HAS TO MOVE THE MIRRORS TOO. Four render-target views are the largest per-frame
+    // cost in the build, and a ladder that drops the scene to half resolution while four mirrors
+    // keep refreshing every third frame has not understood its own cost. Refresh interval is the
+    // lever mirrors.js already exposes; resolution scaling needs the cockpit lane's ruling.
+    const wantEvery = renderScale >= 0.9 ? 3 : renderScale >= 0.7 ? 5 : renderScale >= 0.55 ? 8 : 12;
+    if (wantEvery !== mirrorEvery && truck && truck.mirrors && truck.mirrors.setEvery) {
+      mirrorEvery = wantEvery;
+      try { truck.mirrors.setEvery(wantEvery); } catch (e) { console.warn('mirror every failed: ' + (e && e.message)); }
+    }
   }
 
   renderer.render(scene, camera);
@@ -679,7 +689,7 @@ function frame(now) {
     // larger than the lock, which is impossible and cost a test cycle.
     steerIn: input.steer,
     wheelDeg: input.wheelAngle ? +(input.wheelAngle * 57.2958).toFixed(1) : 0,
-    roadDeg: truck ? +(truck.steer * 57.2958).toFixed(2) : 0, ctrlMode: input.ctrl ? input.ctrl.mode : 'wheel', steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
+    roadDeg: truck ? +(truck.steer * 57.2958).toFixed(2) : 0, slowManoeuvre: (truck ? truck.speed : 0) < 4.17, ctrlMode: input.ctrl ? input.ctrl.mode : 'wheel', steerAngle: truck ? +truck.steer.toFixed(4) : 0, steerLockDeg: truck && truck.steerLock ? +(truck.steerLock * 57.3).toFixed(1) : 0, keys: [...input.keys], pad: { ...input.pad }, started,
     tapsReceived, boot: window.__BOOT.stage, truckReady: !!truck,
     dzPx: input.dzPx, dzRad: input.dzRad, rateRad: input.rateRad, lockRad: input.lockRad,
   };
