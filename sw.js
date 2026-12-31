@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v130';   // v130: cluster art - bezel depth, recessed face, uneven tick light, dark LCD, baked-dial cover
+const CACHE = 'desert-haul-v131';   // v131: cluster art + soft-edged baked-dial cover
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

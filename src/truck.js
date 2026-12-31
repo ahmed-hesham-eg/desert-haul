@@ -1470,9 +1470,21 @@ export class Truck {
         // sheet's in-plane axis runs. Named so the build gate can assert it survives.
         {
           const sw = ax.length() * 2, sh = ay.length() * 2;
+          // SOFT EDGES. The first pass was a hard #07090c rectangle and it read as a black card
+          // pasted on the dash - the ghosts were gone and the fix was worse than the fault. So the
+          // quad carries its own alpha, a black field blurred at the border so it fades into the
+          // dash instead of ending on a line. Height 1.70, not 1.95: the ghosts stand 0.31 of a
+          // sheet height above our face, so 1.70 covers them without swallowing the dash above.
+          const bc = document.createElement('canvas'); bc.width = 256; bc.height = 128;
+          const bctx = bc.getContext('2d');
+          bctx.filter = 'blur(9px)';
+          bctx.fillStyle = 'rgba(3,4,6,1)';
+          bctx.fillRect(11, 9, 234, 110);
+          const btex = new THREE.CanvasTexture(bc);
+          btex.colorSpace = THREE.SRGBColorSpace;
           const back = new THREE.Mesh(
-            new THREE.PlaneGeometry(sw * 2.05, sh * 1.95),
-            new THREE.MeshBasicMaterial({ color: 0x07090c, toneMapped: false, side: THREE.DoubleSide })
+            new THREE.PlaneGeometry(sw * 2.05, sh * 1.70),
+            new THREE.MeshBasicMaterial({ map: btex, transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide })
           );
           back.name = 'gaugeBacking';
           back.position.copy(nrm.clone().multiplyScalar(-0.02));
