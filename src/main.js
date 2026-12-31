@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { buildWorld, ROAD_LEN } from './world.js';
 import { JobBoard } from './jobs.js';
-import { Run } from './run.js';
+import { Run, formatClock } from './run.js';
 import './minimap.js';   // the route map: draws the road from window.__worldRoad().centre, the same
                          // array the ribbon, barriers, furniture and traffic are placed from, so the two cannot drift
 import { GEARBOX } from './driveline.js';
@@ -27,23 +27,57 @@ document.addEventListener('pointerdown', () => {
   if (!started) startGame();
 }, true);
 
+// A boot that fails must never leave a page that looks loaded and is dead. QA cold-loaded
+// 09:56:31Z on a fresh profile, the model stalled at 10 percent, and what the player got was
+// the truck at 6 m, speed 0, and nothing that started it: the loader had been hidden by the
+// progress path, the start overlay never got 'on' because __READY was false, and a tap on the
+// canvas only re-showed a bar with no way forward. So the failure state is its own overlay,
+// created here, on top of everything, naming the asset and offering a retry that re-requests
+// the failed file with a fresh URL instead of reloading into the same cache entry.
 function fail(msg) {
   errors.push(msg);
   window.__BOOT.stage = 'failed'; window.__BOOT.err = msg;
   const e = $('err');
   if (e) e.textContent = msg;
-  $('loading').classList.remove('hide');
-  // a dead boot must never look like a slow one: say it failed and offer the only way out
-  const box = $('loading');
-  if (box && !box.querySelector('.retry')) {
+  const lb = $('loading'); if (lb) lb.classList.remove('hide');
+  const st = $('start'); if (st) st.classList.remove('on');
+  let box = document.getElementById('bootfail');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'bootfail';
+    box.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;'
+      + 'align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;'
+      + 'background:rgba(10,10,12,.94);color:#f2efe9;font:500 14px/1.45 ui-monospace,SFMono-Regular,monospace';
+    const t = document.createElement('div');
+    t.textContent = 'THE GAME COULD NOT START';
+    t.style.cssText = 'font:700 13px/1 ui-monospace,monospace;letter-spacing:.12em;color:#c8452f';
+    const m = document.createElement('div');
+    m.id = 'bootfailMsg';
+    m.style.cssText = 'max-width:34em;opacity:.9;white-space:pre-wrap';
     const b = document.createElement('button');
-    b.className = 'retry';
+    b.id = 'bootfailRetry';
     b.textContent = 'RETRY';
-    b.style.cssText = 'margin-top:14px;padding:10px 18px;font:600 13px/1 ui-monospace,monospace;letter-spacing:.08em;background:#c8452f;color:#fff;border:0;border-radius:8px;pointer-events:auto';
-    b.addEventListener('click', () => location.reload());
-    box.appendChild(b);
+    b.style.cssText = 'margin-top:6px;padding:12px 22px;font:700 13px/1 ui-monospace,monospace;'
+      + 'letter-spacing:.08em;background:#c8452f;color:#fff;border:0;border-radius:8px;cursor:pointer';
+    b.addEventListener('click', () => bootRetry());
+    box.appendChild(t); box.appendChild(m); box.appendChild(b);
+    document.body.appendChild(box);
   }
+  const m = document.getElementById('bootfailMsg');
+  if (m) m.textContent = String(msg || 'unknown error') + '\n\nTap RETRY to fetch it again.';
 }
+
+// The retry has to be a NEW REQUEST, not a reload of the same cache entry: the GLB and the
+// world textures both carry a ?cb= token that comes from the page URL, so a reload with a
+// fresh token re-downloads exactly the files that failed and nothing else.
+function bootRetry() {
+  try {
+    const u = new URL(location.href);
+    u.searchParams.set('cb', String(Date.now()));
+    location.replace(u.toString());
+  } catch (_) { location.reload(); }
+}
+if (typeof window !== 'undefined') { window.__RETRY = bootRetry; window.__BOOT_FAIL = fail; }
 
 const canvas = $('c');
 let renderer;
@@ -281,15 +315,68 @@ let camMode = 'chase';
 const jobBoard = new JobBoard({ routeLengthM: ROAD_LEN });
 let currentRun = null;
 let currentJob = null;
-function startRun() {
-  try {
-    if (!currentJob) currentJob = jobBoard.list ? jobBoard.list()[0] : null;
-    const job = currentJob || (jobBoard.accept ? jobBoard.accept() : null);
-    if (!job) return;
-    currentRun = new Run(job).start({ t: simSeconds, odometer: truck ? (truck.odometer || 0) : 0, litresUsed: truck ? (truck.litresUsed || 0) : 0 });
-    if (window.DesertHud && window.DesertHud.setMission) window.DesertHud.setMission(currentRun.mission());
-  } catch (e) { console.warn('run start failed: ' + (e && e.message)); currentRun = null; }
+// the board's pick event carries the weight, so the mass mapping needs no second lookup
+if (typeof document !== 'undefined') {
+  document.addEventListener('dhjobs:pick', (e) => {
+    const d = (e && e.detail) || {};
+    try {
+      if (d.id) { currentJob = jobBoard.accept(d.id); if (!currentJob) console.error('JOBS: pick ' + d.id + ' matched no job'); }
+      if (truck && d.weightT > 0) {
+        // the job's own cargo mass replaces the fixed 40 t load: a 26 t job must not drive
+        // like a 16 t one, or the deadline that makes the heavy job winnable is fiction
+        truck.mass = 7677 + d.weightT * 1000;   // MASS_BOBTAIL (7677 kg) + the job's cargo
+        if (truck.dl) truck.dl.mass = truck.mass;
+        console.log('JOBS weightT ' + d.weightT + ' -> truck mass ' + truck.mass);
+      }
+      if (currentJob && !started) { if (window.__startGame) window.__startGame(); }
+      else if (currentJob) { startRun(); }
+    } catch (err) { console.warn('job pick failed: ' + (err && err.message)); }
+  });
+  document.addEventListener('dhjobs:closed', (e) => {
+    const to = (e && e.detail && e.detail.returnTo) || 'start';
+    console.log('JOBS closed to ' + to);
+  });
 }
+if (typeof document !== 'undefined') {
+  const bind = () => {
+    const jb = document.getElementById('jobsBtn');
+    if (jb) jb.addEventListener('click', (e) => { e.preventDefault(); openJobs('start'); });
+    const da = document.getElementById('doneAgain');
+    if (da) da.addEventListener('click', (e) => { e.preventDefault(); openJobs('done'); }, true);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
+}
+function openJobs(returnTo) {
+  try {
+    if (!window.DesertJobs || !window.DesertJobs.open) return false;
+    window.DesertJobs.open(jobBoard.offer(), { returnTo: returnTo || 'start', clock: formatClock });
+    return true;
+  } catch (e) { console.warn('jobs open failed: ' + (e && e.message)); return false; }
+}
+function startRun() {
+  // A run that does not exist must say so, not vanish: the first wiring called accept() with
+  // no id, got null, and tickRun skipped it silently - the loop looked installed and produced
+  // nothing. Every dead end here is a console error and a visible state.
+  try {
+    if (!currentJob) {
+      const offers = jobBoard.offer();
+      if (!offers.length) { console.error('RUN: the job board offered no jobs'); return null; }
+      currentJob = jobBoard.accept(offers[0].id);
+    }
+    if (!currentJob) { console.error('RUN: accept() returned no job'); return null; }
+    currentRun = new Run(currentJob).start({ t: simSeconds, odometer: truck ? (truck.odometer || 0) : 0, litresUsed: truck ? (truck.litresUsed || 0) : 0 });
+    if (window.__LOOP) { window.__LOOP.job = currentJob.id || currentJob.title || 'job'; window.__LOOP.run = true; window.__LOOP.jobError = null; }
+    if (window.DesertHud && window.DesertHud.setMission) window.DesertHud.setMission(currentRun.mission());
+    console.log('RUN started: ' + (currentJob.title || currentJob.id) + ' ' + currentJob.weightT + ' t');
+    return currentRun;
+  } catch (e) {
+    console.warn('run start failed: ' + (e && e.message)); currentRun = null;
+    if (window.__LOOP) window.__LOOP.jobError = String(e && e.message);
+    return null;
+  }
+}
+
 function tickRun(dt) {
   if (!currentRun || !truck) return;
   try {
