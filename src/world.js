@@ -2856,6 +2856,7 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   const api = {
     sun, sunDir, horizon: HAZE,
+    pathPlace,          // (along, lateral) -> { x, z, yaw }; the HUD map reads the route through this
     road: { segments: ROAD_SEGMENTS, width: roadWidth, centre },
     furniture: plan,
     barriers,
