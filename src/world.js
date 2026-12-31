@@ -1237,6 +1237,14 @@ export async function buildWorld(scene, renderer, onProgress) {
   const bakeRest = () => {
     let i = 0;
     const step = () => {
+      // NEVER BAKE WHILE THE PLAYER IS MOVING. A 600 ms slice during driving is a dropped frame,
+      // and nobody opens the time-of-day control at 80 km/h. Hard skip, re-queue, no throttle.
+      const sp = (typeof window !== 'undefined' && window.__truck) ? Math.abs(window.__truck.speed || 0) : 0;
+      if (sp > 5) {
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(step, { timeout: 8000 });
+        else setTimeout(step, 800);
+        return;
+      }
       while (i < TIME_PRESETS.length) {
         if (i !== ACTIVE_PRESET && !envTexes[i]) { bakeEnv(i); i++; break; }
         i++;
