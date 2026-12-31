@@ -1709,9 +1709,11 @@ export async function buildWorld(scene, renderer, onProgress) {
         const x = Math.cos(a) * radius;
         const z = Math.sin(a) * radius + ROAD_LEN * 0.5;
         // three scales of noise, with long flat stretches between the peaks
-        const big = fbm(a * 1.35 + seed, seed);
-        const med = fbm(a * 3.9 + seed * 2.3, seed + 5.9);
-        const fine = fbm(a * 9.7 + seed * 4.1, seed + 11.3);
+        // 1.35 / 3.9 / 9.7 cycles around the ring held one hump across a 62-degree view,
+        // which is a flat line by construction. 7 / 17 / 40 gives the silhouette peaks.
+        const big = fbm(a * 7.0 + seed, seed);
+        const med = fbm(a * 17.0 + seed * 2.3, seed + 5.9);
+        const fine = fbm(a * 40.0 + seed * 4.1, seed + 11.3);
         let prof = Math.max(0, big - 0.34) * 1.9 + med * 0.22 + fine * 0.04;
         if (big < 0.30) prof *= 0.12;                       // flat sections
         prof *= 0.85 + 0.3 * hash2(i * 7, seed);
@@ -1723,7 +1725,7 @@ export async function buildWorld(scene, renderer, onProgress) {
         const j = (i + 1) % N;
         idx.push(i * 2, i * 2 + 1, j * 2, j * 2, i * 2 + 1, j * 2 + 1);
       }
-      for (let pass = 0; pass < 3; pass++) {
+      for (let pass = 0; pass < 2; pass++) {
         const cp = hArr.slice();
         for (let i = 0; i < N; i++) {
           const a0 = cp[(i - 1 + N) % N], b0 = cp[i], c0 = cp[(i + 1) % N];
@@ -1738,11 +1740,15 @@ export async function buildWorld(scene, renderer, onProgress) {
       parts.push(geo);
     };
     // three layers: near, mid, far - each fainter than the last
-    makeRidge(1500, 190, 8, 1.7, 0x8f7f66);
-    makeRidge(2200, 280, 12, 4.3, 0xa8a08c);
-    makeRidge(3000, 360, 16, 8.1, 0xc2c3b8);
+    // radii in to 1200/1800/2500 and amplitudes to 55/90/130 m so a peak subtends 2.5-3
+    // degrees instead of filling the lower sky as a fogged curtain. Radii stay above 1011 m
+    // so no layer crosses the road.
+    makeRidge(1200, 55, 4, 1.7, 0x3f3a2f);
+    makeRidge(1800, 90, 6, 4.3, 0x5a5344);
+    makeRidge(2500, 130, 8, 8.1, 0x77705f);
     const merged = mergeGeos(parts.map((geo) => ({ geo, matrix: null })));
-    const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: true });
+    merged.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.95, metalness: 0.0, fog: true });
     ridgeMats.push(mat);
     const m = new THREE.Mesh(merged, mat);
     m.frustumCulled = false;
