@@ -128,12 +128,9 @@
 </div>
 
 <!-- route complete: a way out and something to look at, not a dead end -->
-<div id="done">
-  <div class="title" style="margin-top:-6px">Route complete</div>
-  <div class="stats" id="doneStats"></div>
-  <button id="doneAgain">Drive it again</button>
-  <button id="nextJob">Next job</button>
-</div>
+<!-- THE OLD ROUTE-COMPLETE PANEL IS GONE. It was hidden by luck, not by removal: the HUD's end
+     card is the end screen, and every reference to #done in main.js is null-guarded, so removing
+     the element is the whole fix. Two end screens in the DOM is one bug away from two on screen. -->
 
 <!-- ===================== HUD (HUD/screens lane) ===================== -->
 <div id="hud">

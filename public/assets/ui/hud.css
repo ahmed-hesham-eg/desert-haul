@@ -160,11 +160,16 @@
   place-items: center;
   transition: background .12s ease, border-color .12s ease, color .12s ease;
 }
+/* THE ACTIVE GEAR WAS A PURE WHITE SLAB OVER THE WINDSCREEN. Measured on the live frame:
+   D3 mean luma 210.9 with p95 255.0 and ON 171.4 against the glass behind them at 43.0 and
+   41.5 - 4.9x and 4.0x what they float on, with a p95 of pure white, and no bezel behind
+   either. The active state has to stay obvious, so it keeps the accent and gains a ring, but
+   it is a dark plate with bright text like the rest of the HUD instead of a white box. */
 #gearsel button.on {
-  background: #fff;
-  border-color: #fff;
-  color: #14100f;
-  box-shadow: 0 0 14px rgba(255, 255, 255, .35);
+  background: rgba(22, 18, 16, .92);
+  border-color: rgba(255, 176, 74, .85);
+  color: #ffb04a;
+  box-shadow: inset 0 0 0 1px rgba(255, 176, 74, .30), 0 0 10px rgba(255, 176, 74, .16);
 }
 
 #hitch {
@@ -206,7 +211,11 @@
 #gearnote[hidden] { display: none; }
 #hitch b { font-size: clamp(13px, 3.2vh, 16px); font-weight: 700; font-style: italic; letter-spacing: .04em; }
 #hitch em { font-size: clamp(6px, 1.5vh, 8px); font-style: normal; letter-spacing: .14em; opacity: .6; }
-#hitch.on { background: #fff; border-color: #fff; color: #14100f; box-shadow: 0 0 14px rgba(255, 255, 255, .35); }
+/* SAME WHITE SLAB AS THE GEAR CHIP, same fix: the coupling state has to stay readable at a
+   glance, but a pure-white box over the windscreen reads as an unstyled div. Dark plate, accent
+   ring, bright accent text - the HUD's own language. */
+#hitch.on { background: rgba(22, 18, 16, .92); border-color: rgba(255, 176, 74, .85); color: #ffb04a;
+  box-shadow: inset 0 0 0 1px rgba(255, 176, 74, .30), 0 0 10px rgba(255, 176, 74, .16); }
 #hitch.near { border-color: rgba(120, 255, 170, .9); color: #9dffc4; }
 
 /* ============================ minimap =================================== */
