@@ -355,8 +355,6 @@ export function createAudio(opts) {
     // يضيف أي فلتر على أي ملف منها. لو حد حط فلتر تاني بنفس القيم، هيخسر نفس نسبة الطاقة تاني
     // (من 37% لـ 59% حسب الملف) والطبقة هتندفن، وده نفس الغلط اللي حصل مع الكاوتش. اللي محتاج
     // يتحدد في الكود هو الـ gain والـ playbackRate والتوقيت بس.
-    // impacts: three one-shots, the same shape as the air release (no filter, no ducking)
-    const impactBufs = {};
     const LAYERS = [
       // key, url, table gain
       // The brake is three bands, not one broadband sample. Brake noise is two disjoint regimes
@@ -374,6 +372,11 @@ export function createAudio(opts) {
       // A CREEP GROAN, NOT A STALE COPY: 62 Hz spectral centre against the hard file's 2,143 Hz.
       // It is the only layer that gives a stationary truck with the brakes held any life.
       ['creep', './assets/brake-friction-light.ogg', 0.50],
+      // THE ROAR ADDS UNDER THE HISS, IT DOES NOT REPLACE IT: the hiss is generated at 1100 Hz and
+      // the roar is a recording from 70 Hz, so a phone speaker keeps what it can reproduce.
+      // The road file replaces a DEAD layer (the generated road sat at -35.2 dBFS, inaudible).
+      ['windRoar', './assets/wind-roar-loop.ogg', 0.575],
+      ['roadNoise', './assets/road-noise-loop.ogg', 0.32],
     ];
     await Promise.all(LAYERS.map(async ([key, url, gain]) => {
       try {
@@ -522,6 +525,8 @@ export function createAudio(opts) {
     }
     if (road) road.g.gain.setTargetAtTime(sp * 0.13, t, 0.25);
     if (wind) wind.g.gain.setTargetAtTime(sp * sp * 0.12, t, 0.30);
+    if (L.windRoar) L.windRoar.g.gain.setTargetAtTime(sp * sp * 0.575, t, 0.30);
+    if (L.roadNoise) L.roadNoise.g.gain.setTargetAtTime(sp * 0.32, t, 0.25);
     // creep groan: brakes held, truck barely moving. 0.50 sits ~2 dB under the engine at idle.
     if (L.creep) L.creep.g.gain.setTargetAtTime((press > 0.10 && Math.abs(speed) < 1.5) ? 0.50 : 0, t, 0.15);
     // load gate: 0.05 is SCS's own idle threshold, so the turbo is silent at idle whatever the rpm
@@ -619,6 +624,9 @@ export function createAudio(opts) {
 
   // one event, one source: the retired air.ogg is gone, this is the release
   // one collision, one sound: the caller decides the edge, this decides the file and the level
+  // OUTER SCOPE, not inside start(): impact() lives here, and a buffer map declared in start()
+  // threw "impactBufs is not defined" the first time a collision tried to play.
+  const impactBufs = {};
   let impactCount = 0, lastImpact = null;
   function impact(kind, gain) {
     impactCount++;
