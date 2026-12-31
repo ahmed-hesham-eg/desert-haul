@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v139';   // v134: meshopt GLBs, landform, garage, roof band, Object_9   // v133: fuel and coolant as real state
+const CACHE = 'desert-haul-v141';   // v134: meshopt GLBs, landform, garage, roof band, Object_9   // v133: fuel and coolant as real state
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

@@ -1021,8 +1021,16 @@ function finishRoute() {
         // until this has rendered correctly in a real run: two end screens is a defect, but a
         // missing one is worse. The HUD also binds showEnd itself; the event is the seam.
         try {
-          if (currentRun && currentRun.report) {
-            document.dispatchEvent(new CustomEvent('dh:run-end', { detail: currentRun.report }));
+          const rep = currentRun && currentRun.report;
+          if (rep) {
+            // CALL IT, DO NOT ONLY ANNOUNCE IT. Measured on the built page with a genuine report
+            // from run.finish(): the 'dh:run-end' event alone opened nothing - the page stayed on
+            // the HUD with no CONDITION/PAYOUT/FAULTS block and no page error. showEnd is the
+            // documented seam, so it is called directly, and the event is kept for anything else
+            // that wants to listen.
+            if (window.DesertHud && window.DesertHud.showEnd) window.DesertHud.showEnd(rep);
+            else document.dispatchEvent(new CustomEvent('dh:run-end', { detail: rep }));
+            document.dispatchEvent(new CustomEvent('dh:run-end', { detail: rep }));
           }
         } catch (e) { console.warn('end screen failed: ' + (e && e.message)); }
       } catch (e) { console.warn('run finish failed: ' + (e && e.message)); }
