@@ -330,7 +330,11 @@ if (typeof document !== 'undefined') {
       if (truck && d.weightT > 0) {
         // the job's own cargo mass replaces the fixed 40 t load: a 26 t job must not drive
         // like a 16 t one, or the deadline that makes the heavy job winnable is fiction
-        truck.mass = 7677 + d.weightT * 1000;   // MASS_BOBTAIL (7677 kg) + the job's cargo
+        // The job's payload REPLACES the fixed 40 t load rather than adding to it: the base is
+        // MASS_EMPTY (16,000 kg, tractor + empty trailer), so a 22 t job runs at 38 t, a 26 t job
+        // at 42 t and a 16 t job at 32 t. Adding a payload to a loaded 40 t combination would
+        // make the heavy job a 66 t truck nobody meant to build.
+        truck.mass = 16000 + d.weightT * 1000;
         if (truck.dl) truck.dl.mass = truck.mass;
         console.log('JOBS weightT ' + d.weightT + ' -> truck mass ' + truck.mass);
       }
@@ -346,7 +350,9 @@ if (typeof document !== 'undefined') {
 if (typeof document !== 'undefined') {
   const bind = () => {
     const jb = document.getElementById('jobsBtn');
-    if (jb) jb.addEventListener('click', (e) => { e.preventDefault(); openJobs('start'); });
+    if (jb) jb.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openJobs('start'); });
+    const nj = document.getElementById('nextJob');
+    if (nj) nj.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openJobs('done'); });
     const da = document.getElementById('doneAgain');
     if (da) da.addEventListener('click', (e) => { e.preventDefault(); openJobs('done'); }, true);
   };
@@ -372,6 +378,18 @@ function startRun() {
     }
     if (!currentJob) { console.error('RUN: accept() returned no job'); return null; }
     currentRun = new Run(currentJob).start({ t: simSeconds, odometer: truck ? (truck.odometer || 0) : 0, litresUsed: truck ? (truck.litresUsed || 0) : 0 });
+    // THE RUN OWNS THE PAYLOAD. The pick handler maps the weight too, but starting a run calls
+    // setTrailer(true), which sets the fixed 40 t loaded mass back - measured: a 22 t job picked
+    // from the board drove at 40,000 kg. Applying it here is the last word before the drive.
+    try {
+      const wT = Number(currentJob && currentJob.weightT);
+      if (truck && isFinite(wT) && wT > 0) {
+        truck.mass = 16000 + wT * 1000;
+        if (truck.dl) truck.dl.mass = truck.mass;
+        console.log('RUN mass ' + truck.mass + ' kg for ' + wT + ' t of cargo');
+      }
+    } catch (_) {}
+    window.__RUN = currentRun;   // the fault log has to be readable from outside the page
     if (window.__LOOP) { window.__LOOP.job = currentJob.id || currentJob.title || 'job'; window.__LOOP.run = true; window.__LOOP.jobError = null; }
     if (window.DesertHud && window.DesertHud.setMission) window.DesertHud.setMission(currentRun.mission());
     console.log('RUN started: ' + (currentJob.title || currentJob.id) + ' ' + currentJob.weightT + ' t');
