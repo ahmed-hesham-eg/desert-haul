@@ -1991,6 +1991,7 @@ export class Truck {
       o.hf = b.front;
       o.hb = b.back;
       o.mass = b.kind === 'car' ? TRAFFIC_MASS.car : TRAFFIC_MASS.truck;
+      o.body = b;                 // the world's own entry, so a parked truck can push THE VEHICLE
       const va = b.va === undefined ? (b.v || 0) : b.va;
       o.vx = o.fx * va;
       o.vz = o.fz * va;
@@ -2067,15 +2068,43 @@ export class Truck {
     const again = (this._shoveFrame === this._frameNo && this._shoveVeh === bo);
     if (!again) {
       const push = Math.min(best, bAlong ? TRAFFIC_PUSH_MAX : TRAFFIC_SHOVE_RATE);
-      this.pos.x += bdx * push;
-      this.pos.z += bdz * push;
+      // ---- WHO MOVES? ---------------------------------------------------------------------
+      // A PARKED truck does not get shoved 27 cm sideways by a passing car: the car goes round
+      // it. QA's v116 contact log showed the real shape - six contacts in 1,450 frames, overlaps
+      // of 5.2 cm, 27.3 cm, 2.3 cm, 3.6 mm, 3.6 mm and 5.5 cm, shove == overlap in five of six,
+      // `along false` every time - i.e. pure depenetration of the PLAYER by traffic that drove
+      // into him while he stood still. Nothing restored him afterwards, so he stayed where the
+      // last one left him (-0.3250) and every composition measurement after that was taken on a
+      // truck off its own axis. So when the player is not moving, the VEHICLE is depenetrated
+      // instead and the player stays put. The world rewrites its instance matrices once a frame,
+      // so this does not stop the vehicle coming back - it stops the PLAYER moving, which is the
+      // property every measurement needs.
+      const playerParked = Math.abs(this.speed) < 0.05;
+      if (playerParked && bo.body && bo.body.mesh && bo.body.i !== undefined) {
+        const mv = _tm4.identity();
+        bo.body.mesh.getMatrixAt(bo.body.i, mv);
+        mv.elements[12] -= bdx * push;
+        mv.elements[14] -= bdz * push;
+        bo.body.mesh.setMatrixAt(bo.body.i, mv);
+        bo.body.mesh.instanceMatrix.needsUpdate = true;
+        bo.cx -= bdx * push; bo.cz -= bdz * push;   // keep this frame's cache honest
+      } else {
+        this.pos.x += bdx * push;
+        this.pos.z += bdz * push;
+      }
       this._shoveFrame = this._frameNo;
       this._shoveVeh = bo;
       if ((this._tlog = (this._tlog || 0) + 1) <= 6) {
         console.log('TRAFFIC contact #' + this._tlog + ': overlap ' + best.toFixed(4) + ' m, shove '
           + (bdx * push).toFixed(4) + ',' + (bdz * push).toFixed(4)
           + ' | pos ' + this.pos.x.toFixed(4) + ',' + this.pos.z.toFixed(4)
-          + ' | along ' + bAlong + ' | frame ' + this._frameNo);
+          + ' | along ' + bAlong + ' | frame ' + this._frameNo
+          + ' | body i ' + (bo.body && bo.body.i !== undefined ? bo.body.i : '?')
+          + ' kind ' + (bo.body ? (bo.body.kind || '?') : '?')
+          + ' at ' + bo.cx.toFixed(2) + ',' + bo.cz.toFixed(2)
+          + ' vel ' + Math.hypot(bo.vx, bo.vz).toFixed(2) + ' m/s'
+          + ' | playerSpeed ' + this.speed.toFixed(3)
+          + ' | moved ' + (Math.abs(this.speed) < 0.05 ? 'VEHICLE' : 'PLAYER'));
       }
     }
     // --- and what it costs in speed ---
