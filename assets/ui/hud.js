@@ -430,7 +430,9 @@
           li.appendChild(el('span', 'dh-end__desc', detail ? cause + ' (' + detail + ')' : cause));
           /* a zero cost is not information - START and DELIVERY carry one */
           if (cost != null && cost !== '' && !(typeof cost === 'number' && cost === 0)) {
-            const d = typeof cost === 'number' ? (cost > 0 ? '+' : '') + num(cost, 1) : String(cost);
+            /* `cost` is CONDITION LOST, so it is damage and it reads negative: a destroyed
+               load was showing "+100" next to the row that ruined it. */
+            const d = typeof cost === 'number' ? (cost === 0 ? '0' : '-' + num(Math.abs(cost), 1)) : String(cost);
             li.appendChild(el('b', 'dh-end__delta', d));
           }
           ul.appendChild(li);
@@ -438,9 +440,19 @@
         fl.appendChild(ul);
       }
       card.appendChild(fl);
+      /* CONTINUE USED TO ONLY HIDE THE CARD, which left the player on the title screen with no
+         way to the board at all: #done is never displayed, so its Drive it again / Next job
+         buttons are unreachable, and the start screen's Jobs button is gone. Measured: click
+         CONTINUE -> end card hidden, #done display none, #start class "on", jobsOpen false.
+         It now hands the next step to the game as well as closing itself. Two paths, because a
+         documented seam is not a wired seam: the event, and a direct call if the game left one. */
       const go = el('button', 'dh-end__go', 'CONTINUE');
       go.type = 'button';
-      go.addEventListener('click', hide);
+      go.addEventListener('click', () => {
+        hide();
+        try { document.dispatchEvent(new CustomEvent('dh:end-continue')); } catch (_) {}
+        try { if (typeof window.__afterRun === 'function') window.__afterRun(); } catch (_) {}
+      });
       card.appendChild(go);
       root.classList.add('on');
     }

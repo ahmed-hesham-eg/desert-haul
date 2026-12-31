@@ -393,6 +393,12 @@ if (typeof document !== 'undefined') {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
   else bind();
 }
+// THE RUN IS OVER AND THE NEXT STEP IS THE BOARD. The HUD's CONTINUE dispatches this and also
+// calls __afterRun() directly, so a missing listener cannot leave a dead button.
+if (typeof document !== 'undefined') {
+  document.addEventListener('dh:end-continue', () => { openJobs('start'); });
+}
+if (typeof window !== 'undefined') { window.__afterRun = () => openJobs('start'); }
 function openJobs(returnTo) {
   try {
     if (!window.DesertJobs || !window.DesertJobs.open) return false;
