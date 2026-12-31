@@ -1,0 +1,17 @@
+import puppeteer from 'puppeteer-core';
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+const p=await b.newPage(); await p.setViewport({width:844,height:390});
+await p.goto('http://127.0.0.1:8123/?cb='+Date.now(),{waitUntil:'domcontentloaded'});
+await p.waitForFunction('window.__READY===true',{timeout:90000});
+const go=await p.evaluate(()=>{const e=document.getElementById('go');const r=e.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};});
+await p.mouse.click(go.x,go.y);
+await p.evaluate(()=>{ if(window.__startGame) window.__startGame(); });
+await new Promise(r=>setTimeout(r,2500));
+const gate=await p.evaluate(()=>({start:(document.getElementById('start')||{}).className, run:(window.__LOOP||{}).run, frames:(window.__LOOP||{}).frames}));
+const idle=await p.evaluate(()=>window.__truck&&window.__truck.dl&&window.__truck.dl.dbg?window.__truck.dl.dbg():'NO dbg');
+await p.keyboard.down('w');
+await new Promise(r=>setTimeout(r,8000));
+const drive=await p.evaluate(()=>window.__truck.dl.dbg());
+await p.keyboard.up('w');
+console.log(JSON.stringify({gate, idle, drive, speed:await p.evaluate(()=>+(window.__truck.speed*3.6).toFixed(1))},null,1));
+await b.close();

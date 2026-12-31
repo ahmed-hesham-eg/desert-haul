@@ -202,6 +202,36 @@ export class Drivetrain {
 
   ratio() { return GEARBOX.ratios[this.gear] * GEARBOX.finalDrive; }
 
+  // A READ-ONLY SNAPSHOT, NOT A DEBUG HOOK. A stall with the engine driving and the wheels
+  // spinning cannot be explained from outside the driveline: the clutch state decides whether
+  // the engine's torque ever reaches the road, and nothing outside this file can see it. This is
+  // the same kind of surface truck.dbg already offers, it reads existing fields, and it costs
+  // nothing per frame because it only runs when someone asks.
+  dbg() {
+    const i = this.ratio();
+    const win = Math.abs(this.v) * i / VEHICLE.wheelR;
+    return {
+      v: +this.v.toFixed(4),
+      accel: +(this.accel || 0).toFixed(3),
+      gear: this.gear,
+      ratio: +i.toFixed(3),
+      Te: +(this.engTorque || 0).toFixed(1),
+      Tc: +(this.clutchTorque || 0).toFixed(1),
+      we: +this.we.toFixed(3),
+      weRpm: +(this.we / RPM2RAD).toFixed(0),
+      win: +win.toFixed(3),
+      slip: +(this.we - win).toFixed(3),
+      wheelSlip: +(this.wheelSlip || 0).toFixed(3),
+      clutch: +(this.clutch || 0).toFixed(3),
+      locked: !!this.locked,
+      slipping: !!this.slipping,
+      launching: !!this.launching,
+      shiftT: +(this.shiftT || 0).toFixed(3),
+      wheelForce: +(this.wheelForce || 0).toFixed(0),
+      roadLoad: +(this.roadLoad || 0).toFixed(0),
+    };
+  }
+
   // engine torque for a throttle command, rad/s engine speed
   engineTorque(throttle, we) {
     const rpm = we / RPM2RAD;

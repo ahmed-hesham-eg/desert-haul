@@ -26,7 +26,8 @@ const shown=await p.evaluate(()=>{
   const rows=document.querySelectorAll('.dh-end__row').length;
   const go=[...document.querySelectorAll('button')].find(b=>/CONTINUE/i.test(b.textContent||''));
   const r2=go?go.getBoundingClientRect():null;
-  return {on: root?root.className:null, tag:tag?tag.textContent:null, stats, deltas, fh, rows,
+  const tg=document.querySelector('.dh-end__tag');
+  return {on: root?root.className:null, tag:tag?tag.textContent:null, tagCls:tg?tg.className:null, tagColor:tg?getComputedStyle(tg).color:null, stats, deltas, fh, rows,
     cont: r2?{x:Math.round(r2.left+r2.width/2),y:Math.round(r2.top+r2.height/2)}:null};
 });
 await p.screenshot({path:'/downloads/endcard-refused.png'});
