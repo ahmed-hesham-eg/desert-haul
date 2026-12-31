@@ -486,8 +486,12 @@ export class Truck {
         nd.traverse((o2) => { if (o2.isMesh) { o2.visible = false; killed++; } });
         killed++;
       }
+      // THE OLD TRAILER STAYS VISIBLE UNTIL THE SOURCED ONE LANDS. The sourced trailer is now
+      // fetched behind the start screen (it was 44.9 s of a 50.8 s cold boot), so for a few
+      // seconds there is no replacement to show. Hiding the old one immediately would leave the
+      // player looking at a tractor with no trailer at all, which is a worse picture than the
+      // wrong trailer.
       const oldTrailer = model.getObjectByName('trailer');
-      if (oldTrailer) oldTrailer.visible = false;
       // THE BLUE SEMI, FIXED AT THE ROOT. Hiding these nodes was not enough: main.js used to
       // switch truck.cabBody (this very array) back on in every non-cockpit view, so tapping
       // the camera button resurrected the old tractor's blue bodywork on top of the Scania.
@@ -496,8 +500,14 @@ export class Truck {
       for (const n of bodyParts) { if (n.parent) n.parent.remove(n); }
       bodyParts.length = 0;
       console.log('SCANIA old tractor hidden: ' + killed + ' nodes/meshes; old trailer hidden too');
-      try {
-        const tglb = await this.loadGLB(loader, './assets/semi_trailer_v2.glb', onProgress, 'trailer');
+      // DEFERRED OFF THE START PATH. QA measured two cold loads on 12:14:20Z: world at 0,
+      // model at 5,941 ms, ready at 50,807 ms - so this one file is 44.9 s of a 50.8 s boot and
+      // the 45 s idle guard passed with 0.1 s to spare on an unthrottled desktop. On a phone it
+      // crosses. The start screen does not need the trailer, so it is fetched behind it and
+      // attached when it lands; nothing below the block depends on it being present, because
+      // setTrailer() already reads trailerWrap || trailerPivot.
+      this.trailerPending = true;
+      this.loadGLB(loader, './assets/semi_trailer_v2.glb', onProgress, 'trailer').then((tglb) => {
         const tm = tglb.scene;
         stripTransmission(tm, 'sourced trailer');
         // the lane's numbers are in the Scania's own units (12.91 to the metre): trailer
@@ -532,7 +542,10 @@ export class Truck {
         this.sourcedTrailer = tm;
         const bb = new THREE.Box3().setFromObject(tm);
         console.log('SOURCED trailer box ' + JSON.stringify({ z: [ +bb.min.z.toFixed(2), +bb.max.z.toFixed(2) ], y: [ +bb.min.y.toFixed(2), +bb.max.y.toFixed(2) ] }));
-      } catch (e) { console.warn('sourced trailer failed: ' + (e && e.message)); }
+        if (oldTrailer) oldTrailer.visible = false;   // swap only once the replacement is in
+        this.trailerPending = false;
+        window.__TRAILER_READY = true;
+      }).catch((e) => { console.warn('sourced trailer failed: ' + (e && e.message)); this.trailerPending = false; });
       cabPivot.add(bm);
       this.scaniaBody = bm;
       // the sourcing lane measured it: every wheel node's origin is already on that

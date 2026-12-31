@@ -719,7 +719,7 @@ function frame(now) {
         truck.update(FIXED_DT, input);
         if (window.__csvRow) window.__csvRow();
         simAcc -= FIXED_DT; n++; simSeconds += FIXED_DT;
-        tickRun(FIXED_DT);
+        if (!window.__FROZEN) tickRun(FIXED_DT);   // a dead loop must not charge the player time
       }
       if (n >= 15) simAcc = 0;
       // draw between the last two steps: on a 90 or 120 Hz display most frames run no step at
@@ -1352,7 +1352,43 @@ function updateImpacts() {
 }
 if (typeof window !== 'undefined') window.__IMPACTS = () => ({ n: audio && audio.impactCount, last: audio && audio.lastImpact, missing: window.__audioMissing || [] });
 
-const BOOT_IDLE_MS = 45000;
+// 90 s of NO progress, not 45. QA's two cold loads on 12:14:20Z put the model stage alone at
+// 44.9 s against a 45 s window: it passed with 0.1 s to spare on an unthrottled desktop, so on
+// a phone it crosses and he meets the failure screen. A false failure costs a player the game;
+// a real hang reported 45 s later costs 45 s. BOOT_TOTAL_MS stays at 180 s.
+// A FRAME CALLBACK THAT THROWS KILLS THE LOOP AND NOTHING NOTICES. Measured on 12:14:20Z: the
+// game froze 10 m into every run with __BOOT.stage "ready", __BOOT.err null, no overlay, and the
+// mission clock still counting down over a truck that would never move again.
+function hardStop(msg) {
+  if (typeof window === 'undefined') return;
+  window.__STATS = window.__STATS || { errors: [] };
+  window.__STATS.errors = window.__STATS.errors || [];
+  window.__STATS.errors.push(String(msg));
+  if (window.__FROZEN) return;              // the first cause is the one worth reading
+  window.__FROZEN = true; window.__FROZEN_MSG = String(msg);
+  try {
+    let box = document.getElementById('hardstop');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'hardstop';
+      box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99998;padding:10px 14px;'
+        + 'background:rgba(12,12,14,.94);color:#f2efe9;font:500 12px/1.4 ui-monospace,monospace;'
+        + 'text-align:center;cursor:pointer;border-top:1px solid #c8452f';
+      box.textContent = 'THE GAME STOPPED - tap to reload';
+      box.addEventListener('click', () => { try { location.reload(); } catch (_) {} });
+      document.body.appendChild(box);
+    }
+    console.error('HARD STOP ' + msg);
+  } catch (_) {}
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('error', (e) => hardStop((e && e.message) || 'script error'));
+  window.addEventListener('unhandledrejection', (e) => {
+    const r = e && e.reason;
+    hardStop('unhandled rejection: ' + ((r && r.message) || r || 'unknown'));
+  });
+}
+const BOOT_IDLE_MS = 90000;
 const BOOT_TOTAL_MS = 180000;
 const bootT0 = performance.now();
 setInterval(() => {

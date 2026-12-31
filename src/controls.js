@@ -525,10 +525,6 @@ export function createAudio(opts) {
     }
     if (road) road.g.gain.setTargetAtTime(sp * 0.13, t, 0.25);
     if (wind) wind.g.gain.setTargetAtTime(sp * sp * 0.12, t, 0.30);
-    if (L.windRoar) L.windRoar.g.gain.setTargetAtTime(sp * sp * 0.575, t, 0.30);
-    if (L.roadNoise) L.roadNoise.g.gain.setTargetAtTime(sp * 0.32, t, 0.25);
-    // creep groan: brakes held, truck barely moving. 0.50 sits ~2 dB under the engine at idle.
-    if (L.creep) L.creep.g.gain.setTargetAtTime((press > 0.10 && Math.abs(speed) < 1.5) ? 0.50 : 0, t, 0.15);
     // load gate: 0.05 is SCS's own idle threshold, so the turbo is silent at idle whatever the rpm
     const loadGate = Math.min(1, Math.max(0, (load - 0.05) / 0.20));
     if (turbo && turboGain) {
@@ -607,6 +603,14 @@ export function createAudio(opts) {
     lastPress = press;
 
     if (L.windHiss) L.windHiss.g.gain.setTargetAtTime(L.windHiss.base, t, 0.5);
+    // THESE THREE READ `L`, AND `L` IS DECLARED ABOVE THIS POINT BUT NOT ABOVE WHERE THEY FIRST
+    // SAT. Placed there they threw "Cannot access 'L' before initialization" on the first frame
+    // of driving - a temporal dead zone error inside the frame callback, which killed the render
+    // loop 10 m into every run and left the mission clock counting down over a dead game.
+    const spd = Math.min(1, Math.abs(speed) / 26);
+    if (L.creep) L.creep.g.gain.setTargetAtTime((press > 0.10 && Math.abs(speed) < 1.5) ? 0.50 : 0, t, 0.15);
+    if (L.windRoar) L.windRoar.g.gain.setTargetAtTime(spd * spd * 0.575, t, 0.30);
+    if (L.roadNoise) L.roadNoise.g.gain.setTargetAtTime(spd * 0.32, t, 0.25);
     // the two timed layers: the leak is intermittent, the compressor cycles
     if (t > timers.leakNext) {
       timers.leakOn = !timers.leakOn;
