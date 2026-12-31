@@ -131,7 +131,9 @@
   /* 18 px of margin, not 10: the D button now carries the live gear (D5, D12, C1),
      so the box is wider and the stack has to sit clear of the right edge at the
      widest string it can ever show */
-  right: calc(18px + env(safe-area-inset-right));
+  /* his stack sits 39 px in from the right on a 1600 frame = 2.44vw; 18 px
+     stays the floor for a narrow phone */
+  right: calc(max(18px, 2.44vw) + env(safe-area-inset-right));
   top: calc(42.8vh + env(safe-area-inset-top));
   bottom: auto;
   display: flex;
@@ -140,12 +142,12 @@
   pointer-events: auto;
 }
 #gearsel button {
-  width: clamp(42px, 11.4vh, 48px);
+  width: clamp(42px, 11.4vh, 44px);
   /* three characters: D12 and C1 both have to fit inside the box. 38 x 38 at the smallest
      phone: the gears are the control he uses more than any other and 24 x 17 was below any
      touch minimum */
-  min-width: clamp(42px, 11.4vh, 48px);
-  height: clamp(40px, 11.4vh, 48px);
+  min-width: clamp(42px, 11.4vh, 44px);
+  height: clamp(40px, 11.4vh, 44px);
   border-radius: 3px;
   border: 1px solid rgba(255, 255, 255, .28);
   background: rgba(10, 8, 9, .55);
