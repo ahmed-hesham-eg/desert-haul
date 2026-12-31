@@ -200,6 +200,76 @@
   })();
 
   /* ---- 6. API ---------------------------------------------------------- */
+  /* ---- 6d. steering-angle gauge -----------------------------------------
+     A slow-manoeuvring aid, not a control and not furniture: it exists only
+     while __STATS.slowManoeuvre is true - the integrator's own below-15 km/h
+     flag - and is removed from the screen above it rather than dimmed.
+     SOURCE: __STATS.steerAngle (radians of wheel rotation) sets the needle,
+     __STATS.steerLockDeg sets where the arc ends are, and the 3D wheel reads
+     the same steerAngle - so the arc's ends ARE the lock by construction and
+     nothing here is tuned against the wheel by eye. The printed number is
+     __STATS.roadDeg, degrees at the road wheels.
+     Fallbacks, both the same rule rather than a new one: steerLockDeg absent ->
+     __STATS.steer (-1..+1, the same ratio); slowManoeuvre absent -> speed < 15. */
+  (function steeringGauge() {
+    const hudEl = $('hud');
+    if (!hudEl || document.getElementById('dhGauge')) return;
+    const HALF = Math.PI * 50 / 2;            /* arc length of one half, r=50 */
+    /* The ONE inferred number here: used only while __STATS.steerLockDeg is
+       absent, i.e. on today's deployed build. When the integrator's lock
+       reaches the page the arc and the printed degrees both come from it and
+       this constant stops being read. */
+    const LOCK_FALLBACK_DEG = 45;
+    const wrap = document.createElement('div');
+    wrap.id = 'dhGauge';
+    wrap.className = 'dh-gauge';
+    wrap.setAttribute('aria-hidden', 'true');
+    wrap.innerHTML =
+      '<svg viewBox="0 0 130 76">' +
+        '<path class="dh-gauge__bg" d="M65 16 A50 50 0 0 0 15 66"/>' +
+        '<path class="dh-gauge__bg" d="M65 16 A50 50 0 0 1 115 66"/>' +
+        '<path class="dh-gauge__fill" id="dhGaugeL" d="M65 16 A50 50 0 0 0 15 66"/>' +
+        '<path class="dh-gauge__fill" id="dhGaugeR" d="M65 16 A50 50 0 0 1 115 66"/>' +
+        '<line class="dh-gauge__lock" x1="21" y1="66" x2="15" y2="66"/>' +
+        '<line class="dh-gauge__lock" x1="109" y1="66" x2="115" y2="66"/>' +
+        '<line class="dh-gauge__lock" x1="65" y1="20" x2="65" y2="26"/>' +
+        '<line class="dh-gauge__needle" id="dhGaugeN" x1="65" y1="28" x2="65" y2="42"/>' +
+        '<text class="dh-gauge__num" id="dhGaugeNum" x="65" y="60">0&#176;</text>' +
+      '</svg>';
+    hudEl.appendChild(wrap);
+    const L = document.getElementById('dhGaugeL'), R = document.getElementById('dhGaugeR');
+    const N = document.getElementById('dhGaugeN'), T = document.getElementById('dhGaugeNum');
+    [L, R].forEach((p) => { p.style.strokeDasharray = HALF + ' ' + HALF; p.style.strokeDashoffset = HALF; });
+    let shown = false, lastTxt = '';
+    const frame = () => {
+      const s = window.__STATS;
+      if (s) {
+        const lockRad = (typeof s.steerLockDeg === 'number' && s.steerLockDeg > 0)
+          ? s.steerLockDeg * Math.PI / 180 : 0;
+        let f = 0;                                   /* -1 .. +1 of the lock */
+        if (lockRad > 0 && typeof s.steerAngle === 'number') f = s.steerAngle / lockRad;
+        else if (typeof s.steer === 'number') f = s.steer;
+        f = Math.max(-1, Math.min(1, f));
+        const slow = typeof s.slowManoeuvre === 'boolean'
+          ? s.slowManoeuvre
+          : (typeof s.speed === 'number' ? s.speed < 15 : false);
+        if (slow !== shown) { shown = slow; wrap.classList.toggle('on', slow); }
+        if (slow) {
+          N.setAttribute('transform', 'rotate(' + (f * 90).toFixed(1) + ',65,66)');
+          L.style.strokeDashoffset = (f < 0 ? HALF * (1 + f) : HALF).toFixed(1);
+          R.style.strokeDashoffset = (f > 0 ? HALF * (1 - f) : HALF).toFixed(1);
+          const deg = typeof s.roadDeg === 'number'
+            ? Math.round(s.roadDeg)
+            : Math.round(f * (lockRad > 0 ? lockRad : LOCK_FALLBACK_DEG * Math.PI / 180) * 180 / Math.PI);
+          const txt = Math.abs(deg) + '\u00b0' + (deg ? (deg > 0 ? ' R' : ' L') : '');
+          if (txt !== lastTxt) { T.textContent = txt; lastTxt = txt; }
+        }
+      }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  })();
+
   /* ---- 6c. quality choice ------------------------------------------------
      The row already works on the shipped build (qCap in main.js, honoured at
      setPixelRatio), but the pick is not kept across a reload. Store it, show
