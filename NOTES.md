@@ -220,3 +220,33 @@ Keep this distinction when a world.js comes in from that lane: the three-draw wo
 gone and must NOT be re-applied, because re-adding it would draw the noise field three times
 and change the sky. The rule that still holds is the one that caused the bug: check the wrap
 of anything painted into an equirect canvas, and prefer a construction that cannot seam.
+
+## deploy.py rewrites main; it does not push this history (2026-12-31)
+
+`deploy.py` does not push the branch. It uploads each path in its `FILES` list as a
+blob through the GitHub git-data API, builds a tree from exactly those paths, commits
+it with `parents: [current main]` and then force-updates `refs/heads/main`.
+
+Three consequences, all seen in practice:
+
+1. `origin/main` is a chain of commits all titled "Phase 0: desert truck driving
+   prototype". It is a publish log, not the source history. The source history lives
+   only in the working repo (branch `trailer-wip`) and on side branches pushed there.
+2. Any file that is not in `FILES` is DELETED from `main` by the next deploy. That is
+   why `test/` was absent from `origin/main` while two agents held the test file
+   locally: a deploy had rewritten main's tree from FILES and dropped it. Never read
+   `origin/main` as evidence of what exists in the project.
+3. `FILES` is hand-maintained. It has a fail-closed check that every `assets/...`
+   path referenced by `index.html`, `bundle.js` and `sw.js` is listed, so a missing
+   asset aborts the deploy. There is NO equivalent check for `src/*.js` imports: a
+   module imported by the bundle but missing from FILES would still deploy (the
+   served `bundle.js` is prebuilt) and would only surface when someone tried to
+   rebuild from the deployed tree. Add every new `src/*.js` to `FILES` in the same
+   commit that adds the import.
+
+The deploy credential is read from `TOKEN_PATH` in `deploy.py`. A deploy run from a
+copy of the script with `TOKEN_PATH` pointed at a transient file is how a deploy was
+done on 2026-12-31 after the vault mount disappeared; the vault entry is
+"GitHub Pages deploy token (2026-12-31)", a fine-grained token, repository access
+only `ahmed-hesham-eg/desert-haul`, permissions Contents Read and write plus the
+Metadata Read-only that GitHub forces.
