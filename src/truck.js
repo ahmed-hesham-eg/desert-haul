@@ -98,6 +98,28 @@ const TRAILER_LEN_B = 5.69;    // hinge to trailer tail, MEASURED on the drawn r
 const _v3 = new THREE.Vector3();
 const _invM = new THREE.Matrix4();
 const _localM = new THREE.Matrix4();
+// Traffic. The other vehicles are kinematic: the world sets their speed and their route
+// distance, so a contact can take speed out of the player but cannot give any back to them.
+// The mass decides how much, and it is the only number here that is not read off the drawn
+// geometry: a car in this stream is about 1.98 m across and 4.4 m long, which is a 1.5 t
+// saloon, and a rig is the same class as the player's, so 40 t at the EU limit.
+const TRAFFIC_MASS = { car: 1500, truck: 40000 };
+const TRAFFIC_PUSH_MAX = 1.0;    // m, the most one contact may move the rig in one step
+const TRAFFIC_SHOVE_RATE = 0.25; // m per step a SIDEWAYS shove may move the rig: a head-on at
+                                 // 1 m a step reads as a snap, at a quarter of that it reads as
+                                 // being shoved. The total is unchanged - it just takes ~10
+                                 // frames to arrive instead of 3.
+const _tm4 = new THREE.Matrix4();
+
+// How far a box reaches along one unit axis. A vehicle's box is not symmetric about its own
+// origin - a rig is 1.2 m to its nose and 12.35 m to its tail - so its two ends are carried
+// separately rather than as one half-length.
+function boxSpan(b, nx, nz) {
+  const c = b.cx * nx + b.cz * nz;
+  const p = b.fx * nx + b.fz * nz;          // the box's own forward axis against the test axis
+  const q = Math.abs(b.rx * nx + b.rz * nz) * b.hw;
+  return [c + Math.min(p * b.hf, -p * b.hb) - q, c + Math.max(p * b.hf, -p * b.hb) + q];
+}
 const HITCH_BACK = -0.444;     // reference point to the fifth wheel. NEGATIVE = the coupling
                                // sits AHEAD of the drive axle, which is where a real 4x2 tractor
                                // has it. It was 2.20 behind, which put the trailer front face
@@ -1521,6 +1543,9 @@ export class Truck {
 
   update(dt, input) {
     this.time += dt;
+    // where every vehicle is, once for the whole frame: the world rewrites its instance
+    // matrices once per frame, so reading them per substep would only re-read the same numbers
+    this.sampleTraffic();
     const steps = Math.min(4, Math.max(1, Math.ceil(dt / (1 / 60))));
     const h = dt / steps;
     for (let i = 0; i < steps; i++) { this.prevPos.copy(this.pos); this.prevYaw = this.yaw; this.prevTrailerYaw = this.trailerYaw; this.prevSteer = this.steer; this.step(h, input); }
@@ -1692,28 +1717,187 @@ export class Truck {
     return { left, right };
   }
 
-  collideBarriers(h) {
-    const list = this.barriers;
-    if (!list || !list.length) return;
+  // ---- traffic: the other vehicles are solid --------------------------------
+  setTraffic(list) { this.traffic = Array.isArray(list) ? list : []; }
+
+  // The eight corners of the rig in world space: the tractor's box, plus the trailer's while it
+  // is coupled. One definition for both resolvers, so a body dimension cannot be right in the
+  // rail test and stale in the traffic one.
+  rigPoints(out) {
+    const p = out || [];
+    p.length = 0;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     const rx = fz, rz = -fx;
-    const tfx = Math.sin(this.trailerYaw), tfz = Math.cos(this.trailerYaw);
-    const trx = tfz, trz = -tfx;
-    const hx = this.pos.x - fx * HITCH_BACK, hz = this.pos.z - fz * HITCH_BACK;
-    const pts = [
+    p.push(
       [this.pos.x + fx * TRACTOR_FRONT + rx * BODY_HALF_W, this.pos.z + fz * TRACTOR_FRONT + rz * BODY_HALF_W],
       [this.pos.x + fx * TRACTOR_FRONT - rx * BODY_HALF_W, this.pos.z + fz * TRACTOR_FRONT - rz * BODY_HALF_W],
       [this.pos.x - fx * TRACTOR_REAR + rx * BODY_HALF_W, this.pos.z - fz * TRACTOR_REAR + rz * BODY_HALF_W],
       [this.pos.x - fx * TRACTOR_REAR - rx * BODY_HALF_W, this.pos.z - fz * TRACTOR_REAR - rz * BODY_HALF_W],
-    ];
+    );
     // the trailer's box only exists while it is on the fifth wheel; a parked one is not
     // being driven and must not collide with the tractor that left it
-    if (this.coupled) pts.push(
-      [hx - tfx * TRAILER_LEN_B + trx * BODY_HALF_W, hz - tfz * TRAILER_LEN_B + trz * BODY_HALF_W],
-      [hx - tfx * TRAILER_LEN_B - trx * BODY_HALF_W, hz - tfz * TRAILER_LEN_B - trz * BODY_HALF_W],
-      [hx + trx * BODY_HALF_W, hz + trz * BODY_HALF_W],
-      [hx - trx * BODY_HALF_W, hz - trz * BODY_HALF_W],
-    );
+    if (this.coupled) {
+      const tfx = Math.sin(this.trailerYaw), tfz = Math.cos(this.trailerYaw);
+      const trx = tfz, trz = -tfx;
+      const hx = this.pos.x - fx * HITCH_BACK, hz = this.pos.z - fz * HITCH_BACK;
+      p.push(
+        [hx - tfx * TRAILER_LEN_B + trx * BODY_HALF_W, hz - tfz * TRAILER_LEN_B + trz * BODY_HALF_W],
+        [hx - tfx * TRAILER_LEN_B - trx * BODY_HALF_W, hz - tfz * TRAILER_LEN_B - trz * BODY_HALF_W],
+        [hx + trx * BODY_HALF_W, hz + trz * BODY_HALF_W],
+        [hx - trx * BODY_HALF_W, hz - trz * BODY_HALF_W],
+      );
+    }
+    return p;
+  }
+
+  // The rig as two boxes - the tractor about the reference point, the trailer behind the hitch -
+  // in the same shape a traffic vehicle is held in, so one separation test serves both.
+  rigBoxes() {
+    const out = [];
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    out.push({ cx: this.pos.x, cz: this.pos.z, fx, fz, rx: fz, rz: -fx,
+               hf: TRACTOR_FRONT, hb: TRACTOR_REAR, hw: BODY_HALF_W });
+    if (this.coupled) {
+      const tfx = Math.sin(this.trailerYaw), tfz = Math.cos(this.trailerYaw);
+      const hx = this.pos.x - fx * HITCH_BACK, hz = this.pos.z - fz * HITCH_BACK;
+      const half = TRAILER_LEN_B * 0.5;
+      out.push({ cx: hx - tfx * half, cz: hz - tfz * half, fx: tfx, fz: tfz, rx: tfz, rz: -tfx,
+                 hf: half, hb: half, hw: BODY_HALF_W });
+    }
+    return out;
+  }
+
+  // One frame of traffic geometry, read back from the instance matrices the world wrote. This is
+  // the whole of the coupling: the truck learns where each vehicle is and which way it points,
+  // and the world keeps owning where they go. The cache is reused in place, so a frame of
+  // traffic costs no allocation after the first.
+  sampleTraffic() {
+    const list = this.traffic;
+    if (!list || !list.length) { this._tn = 0; return; }
+    let tb = this._tb;
+    if (!tb) tb = this._tb = [];
+    let n = 0;
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i];
+      if (!b || !b.mesh || b.i === undefined) continue;
+      let o = tb[n];
+      if (!o) o = tb[n] = { cx: 0, cz: 0, fx: 0, fz: 1, rx: 1, rz: 0, hf: 1, hb: 1, hw: 1, vx: 0, vz: 0, mass: 0 };
+      b.mesh.getMatrixAt(b.i, _tm4);
+      const e = _tm4.elements;
+      o.cx = e[12]; o.cz = e[14];
+      // the instance is only ever turned about Y, so its heading is in the matrix: no second
+      // guess at the route's tangent, and no way for the two to disagree
+      const yaw = Math.atan2(e[8], e[10]);
+      o.fx = Math.sin(yaw); o.fz = Math.cos(yaw);
+      o.rx = o.fz; o.rz = -o.fx;
+      const g = b.mesh.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      o.hw = (g.boundingBox.max.x - g.boundingBox.min.x) * 0.5;
+      o.hf = b.front;
+      o.hb = b.back;
+      o.mass = b.kind === 'car' ? TRAFFIC_MASS.car : TRAFFIC_MASS.truck;
+      const va = b.va === undefined ? (b.v || 0) : b.va;
+      o.vx = o.fx * va;
+      o.vz = o.fz * va;
+      n++;
+    }
+    this._tn = n;
+  }
+
+  // Traffic is solid: a vehicle is a box you stay OUTSIDE of, the opposite of a rail.
+  collideTraffic(h) {
+    const tb = this._tb, n = this._tn;
+    this.trafficHits = 0;
+    if (!tb || !n) { this.trafficContact = false; this.trafficPenetration = 0; this.trafficImpact = 0; this._tveh = null; return; }
+    const rig = this.rigBoxes();
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    let best = 0, bdx = 0, bdz = 0, bo = null, bAlong = true;
+    for (let i = 0; i < n; i++) {
+      const o = tb[i];
+      const cdx = this.pos.x - o.cx, cdz = this.pos.z - o.cz;
+      // a 13.5 m vehicle and a 13 m rig cannot reach past 30 m; skip the maths before it starts
+      if (cdx * cdx + cdz * cdz > 900) continue;
+      const facing = fx * o.fx + fz * o.fz;        // + same way round, - oncoming
+      let pairT = 0, pdx = 0, pdz = 0, pAlong = false, hit = false;
+      for (const t of rig) {
+        // Separating axis. Two boxes on a plane have four candidate axes, two from each, and a
+        // pair is clear if it is clear on any one of them. The smallest overlap is the shortest
+        // way out - and unlike a corner test this also catches a vehicle that has ended up
+        // wholly between the rig's own corners, which is the ordinary case for a car.
+        let minO = Infinity, mnx = 0, mnz = 0, sep = false;
+        for (let a = 0; a < 4; a++) {
+          const nx = a === 0 ? o.fx : a === 1 ? o.rx : a === 2 ? t.fx : t.rx;
+          const nz = a === 0 ? o.fz : a === 1 ? o.rz : a === 2 ? t.fz : t.rz;
+          const A = boxSpan(o, nx, nz), B = boxSpan(t, nx, nz);
+          const ov = Math.min(A[1], B[1]) - Math.max(A[0], B[0]);
+          if (ov <= 0) { sep = true; break; }
+          if (ov < minO) { minO = ov; mnx = nx; mnz = nz; }
+        }
+        if (sep) continue;
+        // Oncoming: the shortest way out along the road is backwards, and following it would
+        // bulldoze the rig down the road for as long as the vehicle kept coming. The way out of
+        // a head-on is sideways - he is shoved out of the lane and the vehicle passes him.
+        if (facing < -0.3) {
+          const A = boxSpan(o, o.rx, o.rz), B = boxSpan(t, o.rx, o.rz);
+          minO = Math.min(A[1], B[1]) - Math.max(A[0], B[0]);
+          if (minO <= 0) continue;
+          mnx = o.rx; mnz = o.rz;
+        }
+        hit = true;
+        const tc = t.cx * mnx + t.cz * mnz, oc = o.cx * mnx + o.cz * mnz;
+        const sg = tc >= oc ? 1 : -1;
+        if (minO > pairT) { pairT = minO; pdx = mnx * sg; pdz = mnz * sg; pAlong = Math.abs(mnx * fx + mnz * fz) > 0.7; }
+      }
+      if (!hit) continue;
+      if (pairT > best) { best = pairT; bdx = pdx; bdz = pdz; bo = o; bAlong = pAlong; }
+    }
+    if (!bo || !(best > 0)) { this.trafficContact = false; this.trafficPenetration = 0; this.trafficImpact = 0; this._tveh = null; return; }
+    // the shove. Bounded, so a contact can never teleport the rig past a rail in one step, and
+    // exactly the overlap - no margin - so the next frame starts from a clean boundary instead
+    // of a gap the rig has to close again before it can touch.
+    const push = Math.min(best, bAlong ? TRAFFIC_PUSH_MAX : TRAFFIC_SHOVE_RATE);
+    this.pos.x += bdx * push;
+    this.pos.z += bdz * push;
+    this.trafficHits = 1;
+    this.trafficContact = true;
+    this.trafficPenetration = best;
+    this.trafficAlong = bAlong;
+    // --- and what it costs in speed ---
+    // Mass-weighted and inelastic along the road: the closing speed is shared between the two
+    // bodies instead of being handed back to the player. A 40 t rig meeting a 1.5 t car barely
+    // changes speed; two 40 t rigs meeting head-on stop. Nothing reverses the player - a contact
+    // may stop him, never send him backwards - so there is no bounce to take out afterwards.
+    const vAlong = bo.vx * fx + bo.vz * fz;      // the vehicle's own velocity along the rig's heading
+    const pv = this.speed;
+    this.trafficImpact = 0;
+    // One impact per contact, not one per frame: the sideways shove takes several frames to
+    // arrive, and charging the mass exchange on every one of them would multiply the loss by
+    // the number of frames it takes to get clear.
+    const repeat = this._tveh === bo;
+    this._tveh = bo;
+    if (bAlong) {
+      // a solid body in front: the rig may not be driven faster than the vehicle it is touching
+      if (pv > vAlong) {
+        const nN = (this.mass * pv + bo.mass * vAlong) / (this.mass + bo.mass);
+        const target = Math.min(nN, vAlong);
+        this.trafficImpact = +(pv - target).toFixed(3);
+        this.speed = target;
+      }
+    } else if (pv > vAlong && !repeat) {
+      const nN = (this.mass * pv + bo.mass * vAlong) / (this.mass + bo.mass);
+      this.trafficImpact = +(pv - nN).toFixed(3);
+      this.speed = Math.max(0, nN);
+    }
+    // the driveline reads this.speed straight back out at the top of every step, so the loss
+    // has to go back into it or it is overwritten on the next frame
+    this.dl.v = this.speed;
+  }
+
+  collideBarriers(h) {
+    const list = this.barriers;
+    if (!list || !list.length) return;
+    // the rig's own corners, from the one definition both resolvers share
+    const pts = this.rigPoints();
     // Two shapes of barrier. The desert road's rails are axis-aligned: x constant between two
     // z values. The track's rails follow a curve, so each one is a short segment with its own
     // outward normal, and the correction is a vector rather than a push along x.
@@ -1894,6 +2078,9 @@ export class Truck {
     // --- position ---
     this.pos.x += Math.sin(this.yaw) * this.speed * h;
     this.pos.z += Math.cos(this.yaw) * this.speed * h;
+    // traffic first, rails second: if a contact shoves the rig at a rail, the rail resolves last
+    // and the rig never leaves the road. The other order lets a car push him through one.
+    this.collideTraffic(h);
     this.collideBarriers(h);
     this.applyNeedles();
     // two different numbers, and they used to be one: pos.z is how far along the road the
