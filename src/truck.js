@@ -866,10 +866,19 @@ export class Truck {
         const cols = new Float32Array(hp.count * 3);
         for (let i = 0; i < hp.count; i++) {
           const t = (hp.getY(i) / 0.08 + 1) / 2;          // 0 at the bottom edge, 1 at the top
-          const v = 0.0042 + 0.0016 * (1 - t);          // linear: ~3 of 255 in sRGB at the bottom edge
+          // RAISED FROM 0.0042. At 0.0042 this painted ~3 of 255 and, being unlit, it held that
+          // value while the cabin darkened - QA measured (2,2,3) against sky at (177,189,195) one
+          // pixel row below: a 90:1 step and the largest dark area in the frame. 0.0125 linear is
+          // about 32 of 255 in sRGB, inside the 20 to 45 the cabin wants, with the gradient kept.
+          const v = 0.0125 + 0.0050 * (1 - t);
           cols[i*3] = v; cols[i*3+1] = v * 1.05; cols[i*3+2] = v * 1.35;
         }
         hg.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+        // Kept unlit ON PURPOSE, with the value raised instead of the material changed: a lit
+        // header would take its brightness from lights this build has just cut tenfold, so its
+        // result could not be predicted without another frame. An unlit surface at the target
+        // value lands on the number in one build. If the cabin later needs the header to respond
+        // to light, convert it then - the gradient is already in the vertex colours.
         const hdrMat = new THREE.MeshBasicMaterial({ vertexColors: true });
         const hdr = new THREE.Mesh(hg, hdrMat);
         hdr.position.set(0, 2.789, 2.80);
@@ -1465,8 +1474,8 @@ export class Truck {
     // Clear the geometry around the eye's WORLD position - the local (0,0,0) it carries would
     // clear around the cab's origin and look exactly like a seat-clipping bug.
     // The eye's WORLD position is only real once the cab is under the scene: at construction
-    // getWorldPosition() returns the local offset (z 5.735 instead of 11.735) and clearing there
-    // would shift geometry around a point 6 m behind the driver. Run it once, from update().
+    // getWorldPosition() returns the local offset (z 5.735, 6 m behind the driver). Runs once,
+    // from update().
     this.clearAroundEye = () => {
       const kit = this.cabKit;
       if (!kit || !kit.clearAround) return false;
@@ -1593,7 +1602,6 @@ export class Truck {
   }
 
   update(dt, input) {
-    // one-time, guarded: a second clear would shift the cab geometry twice
     if (!this.__clearedAround && typeof this.clearAroundEye === 'function' && this.clearAroundEye()) this.__clearedAround = true;
     this.time += dt;
     // where every vehicle is, once for the whole frame: the world rewrites its instance
