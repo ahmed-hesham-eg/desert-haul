@@ -379,6 +379,19 @@ export class Truck {
   }
 
   async load(renderer, onProgress) {
+    // WARM THE OTHER TWO MODELS BEFORE THE FIRST ONE IS PARSED. The three GLBs are independent
+    // files, but the loader awaits them in series, so the next request is not even issued until
+    // the previous model has been fetched, decoded and added - measured on the waterfall,
+    // scania-v8.glb was not asked for until 21 s into a 28 s load although its URL is a constant
+    // in the bundle. These two prefetches start the transfer now; the later loadGLB calls then
+    // read the same URLs out of the HTTP/service-worker cache and only pay the parse. The parse
+    // order is unchanged, so nothing about what the game builds has moved.
+    {
+      const warm = (u) => { if (!u) return; try { fetch(u).catch(() => {}); } catch (_) {} };
+      warm('./assets/semi_trailer_v2.glb');
+      warm((typeof window !== 'undefined' && window.__TRUCK_CAB_URL) || './assets/scania-v8.glb');
+      if (typeof window !== 'undefined') { window.__BOOT = window.__BOOT || {}; window.__BOOT.glbWarm = true; }
+    }
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
     const ktx2 = new KTX2Loader().setTranscoderPath('./assets/basis/');
