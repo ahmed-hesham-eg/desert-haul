@@ -65,16 +65,15 @@ export const RUN_DEFAULTS = {
   barrierSpeedFloor: 0.25,   // a contact at walking pace still costs a quarter rate
   barrierSpeedCeil: 1.5,     // a 90 km/h hit costs at most 1.5x, never a runaway
   trafficDamagePerDv: 12,    // per m/s of speed lost to a traffic contact
-  trafficMinDv: 0.05,        // below this a contact is a nudge, not a scored event
-  // THE JOLT THE CARGO FEELS IS THE CLOSING SPEED, NOT THE RIG'S SPEED LOSS. A 40 t
-  // rig rear-ending a car at 67 into 60 loses 0.25 km/h and the cargo feels almost
-  // nothing - true, and it is why traffic could cost a whole run in time and cost the
-  // cargo nothing at all. What the load feels is how fast the two bodies came together,
-  // which truck.js already knows: vAlong is the vehicle's own speed, so closing is
-  // pv - vAlong. Pass it as `trafficClosing` and this charges the jolt; leave it out
-  // and the rig's own loss is used, which under-charges every light vehicle.
-  trafficCloseMin: 2.0,      // m/s of closing (7 km/h) that costs nothing: a nudge
-  trafficDamagePerClose: 12, // per m/s of closing above that floor
+  // THE JOLT IS THE RIG'S OWN CHANGE OF SPEED, and the mass ratio is already inside it.
+  // This charged the CLOSING speed for one build, on the reasoning that a 40 t rig
+  // rear-ending a car at 67 into 60 loses almost nothing and the load must feel more.
+  // That was wrong, and QA's own log line showed it: a car closing at 26.88 m/s against a
+  // rig doing 1.15 m/s moves the rig by 0.93 m/s, because the impulse is split by mass -
+  // 41,500 kg against 1,500 kg is 27.7 to 1. Charging the closing speed over-charges every
+  // light vehicle by that ratio and would refuse a load for being brushed by a car.
+  // trafficImpact is pv - target, the rig's own loss, and that is the jolt.
+  trafficMinDv: 0.3,         // a 1 km/h step is a nudge: below this, nothing
   // A RAIL GRIND IS ONE EVENT, WHATEVER ITS LENGTH, and it is charged by WORK rather than
   // by count: the hit term for the depth entered, and a grind term for the metres slid
   // while in contact. Two reasons. A cap on episode length - which this had for one build -
@@ -104,7 +103,15 @@ export const RUN_DEFAULTS = {
   // the barrier or the vehicle and report contact false on the next frame, so a scrape that
   // lasts a second reads contact/no/contact/no at frame rate. This window is what makes one
   // physical contact one event: see the header note.
-  contactHoldSec: 0.2,
+  // ONE SCRAPE THAT KEEPS RE-ARMING IS STILL ONE SCRAPE, and this window has to be longer
+  // than a frame. It was 0.2 s, and one frame of physics in the capture environment is up to
+  // 0.25 s of simulated time (15 sub-steps), so a contact that missed a single frame closed
+  // and re-opened: measured on the live build, "Hit the rail at 32 km/h" logged at 1:07 for
+  // 0.25 s and again at 1:16 for 2.27 s - one scrape, two charges. At 0.75 s a dropped frame
+  // cannot split an episode, and two contacts closer together than that are one incident.
+  contactHoldSec: 0.75,
+
+
 
   // DIMINISHING DAMAGE. The first impact costs full; each one after it costs 15 percent less.
   // Flat damage per impact made a 22 t load all-or-nothing: fourteen contacts at 7 points each
@@ -205,7 +212,7 @@ export class Run {
   /* ---- log ------------------------------------------------------------- */
   // One entry per scored event. `cause` is the plain sentence a player reads;
   // `detail` carries the numbers behind it so the log can be audited later.
-  _log(kind, cause, detail, cost) {
+  _log(kind, cause, detail, cost, raw) {
     const e = {
       t: +this.t.toFixed(2),
       at: formatClock(this.t),
@@ -213,6 +220,10 @@ export class Run {
       cause,
       detail: detail || '',
       cost: num(cost, 0),
+      // `cost` is what the cargo actually lost; `raw` is what the impact was worth before
+      // the cargo ran out. Without it a run whose first hit took the load to zero logs
+      // every later hit as costing nothing, which reads as "no damage" on a destroyed load.
+      raw: num(raw, num(cost, 0)),
     };
     this.faults.push(e);
     return e;
@@ -227,7 +238,7 @@ export class Run {
     const before = this.condition;
     this.condition = Math.max(0, this.condition - pts);
     this.damageTotal += before - this.condition;
-    this._log('impact', cause, detail, before - this.condition);
+    this._log('impact', cause, detail, before - this.condition, pts);
     return before - this.condition;
   }
 
@@ -255,23 +266,15 @@ export class Run {
     const ep = this._traffic;
     if (!ep || ep.scored) return 0;
     const dv = num(sample.trafficImpact, 0);
-    const closingRaw = num(sample.trafficClosing, null);
-    // a zero or absent closing is not a measurement, it is a frame without one: fall back
-    // to the rig's loss rather than charging a nudge and locking the episode
-    const hasClosing = closingRaw !== null && closingRaw > 0;
-    let severity, detail;
-    if (hasClosing) {
-      severity = Math.max(0, closingRaw - this.o.trafficCloseMin);
-      detail = 'closed at ' + (closingRaw * 3.6).toFixed(0) + ' km/h';
-    } else {
-      if (!(dv >= this.o.trafficMinDv)) return 0;   // nothing to charge yet; a later frame may
-      severity = dv;
-      detail = 'rig lost ' + dv.toFixed(2) + ' m/s (closing speed not supplied)';
-    }
-    if (!(severity > 0)) { ep.scored = true; return 0; }   // a nudge, charged as nothing
+    if (!(dv >= this.o.trafficMinDv)) return 0;      // a nudge so far; a later frame may be a hit
     ep.scored = true;
     this.impacts.traffic++;
-    return this._damage((hasClosing ? this.o.trafficDamagePerClose : this.o.trafficDamagePerDv) * severity * this.fragility,
+    // the closing speed is context for the log, not the charge: it is how fast the two
+    // bodies met, and it is 27x the rig's loss when the other body is a car
+    const closing = num(sample.trafficClosing, null);
+    const detail = 'rig lost ' + dv.toFixed(2) + ' m/s' +
+      (closing !== null && closing > 0 ? ' (closed at ' + (closing * 3.6).toFixed(0) + ' km/h)' : '');
+    return this._damage(this.o.trafficDamagePerDv * (dv - this.o.trafficMinDv) * this.fragility,
       'Hit traffic at ' + Math.round(ep.vAt) + ' km/h', detail);
   }
 
@@ -291,8 +294,7 @@ export class Run {
     return before - this.condition;
   }
 
-  // A traffic episode that is still open at the end of the run is already scored; nothing
-  // to do but forget it, so the next run does not inherit it.
+  // A traffic episode is already charged on its first frame; closing it is only bookkeeping.
   _closeTraffic() { this._traffic = null; }
 
   /* ---- lifecycle ------------------------------------------------------- */
@@ -424,30 +426,31 @@ export class Run {
     const lateSec = Math.max(0, this.t - this.deadlineSec);
     const lateness = lateSec / this.deadlineSec;
 
-    // --- score: condition, time against the deadline, distance ---
-    const condPts = this.o.scoreCondition * (this.condition / 100);
-    const timePts = this.o.scoreTime * (1 - Math.min(1, lateness / 0.5));
-    const distPts = this.o.scoreDistance * Math.min(1, this.distanceM / this.routeM);
-    // a refused load cannot earn points for arriving: the screen showed 500 on a run that paid
-    // 0 of 145 with the cargo at 0 percent, which reads as a reward for wrecking the load.
-    const scoreRaw = Math.round(condPts + timePts + distPts);
-
-    // --- money (3.4) ---
+    // --- money (3.4), and the acceptance the score depends on ---
     const timeFactor = lateFactor(lateness, this.o.timeTiers);
     const condFactor = conditionFactor(this.condition, this.o.conditionTiers);
     const payBase = num(this.job.pay, 0);
     // THE FLOOR PROTECTS A DELIVERY THE CUSTOMER ACCEPTED, not one they refused. A load
     // that is late past the last tier pays nothing - the tiers say the load is not wanted
-    // any more - but a load that arrives late or damaged, and is taken, always pays at
-    // least half. 78 of 235 read as a failure; 0 of 235 on a refused load is a decision.
-    // A DESTROYED LOAD IS NOT A DELIVERY. The floor protects a load that arrives intact
-    // but late or marked, not one the player ruined: cargo under the last tier is refused
-    // outright, and paying half for it teaches that the cargo does not matter.
+    // any more - but a load that arrives late or marked, and is taken, always pays at
+    // least half. A DESTROYED LOAD IS NOT A DELIVERY: cargo under the last tier is
+    // refused outright, and paying half for it teaches that the cargo does not matter.
     const accepted = delivered && timeFactor > 0 && condFactor > 0;
-    const refused = delivered && !accepted;
-    const score = accepted ? scoreRaw : 0;
     const earned = payBase * timeFactor * condFactor;
     const payout = accepted ? Math.round(Math.max(payBase * this.o.deliveryFloor, earned)) : 0;
+
+    // --- score: condition, time against the deadline, distance ---
+    // THE SCORE IS THE FACTS AND THE PAYOUT IS THE MONEY. A refused load pays nothing, but
+    // the run still happened: it covered 2 km, it was on time, and the cargo is why it was
+    // refused. Zeroing the score as well hid all of that and put `score 0 (condition 0,
+    // time 0, distance 0)` directly above `time 1x` on the same screen - the screen arguing
+    // with itself. `score` is computed from the facts on every run, and `refused` is the
+    // flag that says why the payout is zero.
+    const condPts = this.o.scoreCondition * (this.condition / 100);
+    const timePts = this.o.scoreTime * (1 - Math.min(1, lateness / 0.5));
+    const distPts = this.o.scoreDistance * Math.min(1, this.distanceM / this.routeM);
+    const score = Math.round(condPts + timePts + distPts);
+
     const fuelUsedL = this.fuelUsedL;
     const fuelCost = Math.round(fuelUsedL * this.o.fuelPricePerL * 100) / 100;
     const tolls = this.tolls;
@@ -470,10 +473,10 @@ export class Run {
       cargo: this.job.cargo,
       weightT: num(this.job.weightT, 0),
       delivered,
-      // THE SCREEN BRANCHES ON THESE TWO AND NOTHING ELSE. It was reading `refused` on a report
-      // that never carried it, so the chip fell through to DELIVERED on a load the customer
-      // refused. Emitting both booleans is what makes the branch reachable.
-      refused,
+      // THE ONE FLAG A SCREEN NEEDS TO TELL A REFUSAL FROM AN ORDINARY ZERO: the run
+      // reached the drop and the load was not taken (too late, or ruined). `delivered`
+      // false is the other case - the run never got there.
+      refused: delivered && !accepted,
       accepted,
       t: +this.t.toFixed(2),
       clock: formatClock(this.t),
@@ -493,10 +496,7 @@ export class Run {
       damagePerImpact: (this.impacts.barrier + this.impacts.traffic) > 0
         ? Math.round((this.damageTotal / (this.impacts.barrier + this.impacts.traffic)) * 10) / 10 : 0,
       score,
-      scoreRaw,
-      breakdown: accepted
-        ? { condition: Math.round(condPts), time: Math.round(timePts), distance: Math.round(distPts) }
-        : { condition: 0, time: 0, distance: 0 },
+      breakdown: { condition: Math.round(condPts), time: Math.round(timePts), distance: Math.round(distPts) },
       payBase,
       timeFactor,
       conditionFactor: condFactor,
@@ -512,6 +512,19 @@ export class Run {
       tolls,
       net,
       faults: this.faults.slice(),
+      // THE HEADER'S NUMBERS, COUNTED ONCE. The screen showed "23 impacts" beside a log
+      // holding 18 rows, and "1 with damage" beside a cargo at 0 percent, because it was
+      // counting its own rows. These are the totals, and `withDamage` counts entries whose
+      // RAW damage was above zero - an impact after the cargo is already gone still happened
+      // and still shook the load, it just had nothing left to take.
+      faultCounts: {
+        total: this.faults.length,
+        impacts: this.faults.filter((f) => f.kind === 'impact').length,
+        barrier: this.impacts.barrier,
+        traffic: this.impacts.traffic,
+        offroad: this.faults.filter((f) => f.kind === 'offroad').length,
+        withDamage: this.faults.filter((f) => f.raw > 0).length,
+      },
     };
     return this.report;
   }
@@ -539,7 +552,7 @@ export class Run {
     const r = this.report;
     if (!r) return [];
     return [
-      r.delivered ? 'DELIVERED' : 'NOT DELIVERED',
+      r.refused ? 'REFUSED' : (r.delivered ? 'DELIVERED' : 'NOT DELIVERED'),
       'score ' + r.score + '  (condition ' + r.breakdown.condition + ', time ' + r.breakdown.time + ', distance ' + r.breakdown.distance + ')',
       'cargo ' + r.condition + '%  ' + (r.impacts.barrier + r.impacts.traffic) +
         ((r.impacts.barrier + r.impacts.traffic) === 1 ? ' impact (' : ' impacts (') +
