@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v72';   // v72: traffic is solid (mass-weighted inelastic, 0.25 m/step ramp), barrier normals flipped outward, traffic r5 oncoming + headlamps + cabover cab + fleet palette
+const CACHE = 'desert-haul-v73';   // v73: HUD port (garage entry + route map + quality persistence), ridge ring dimmed at night, headlight decay 2.0
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
