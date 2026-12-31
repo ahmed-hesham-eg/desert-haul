@@ -278,6 +278,18 @@ function filterTris(mesh, drop) {
 export function dressCab(holder, wheelRig) {
   const g = new THREE.Group();
   g.name = 'cabDressing';
+  // ---- UNITS CONTRACT ---------------------------------------------------------------------
+  // `holder` is the model's own node and it does NOT carry metres: it carries the GLB's units,
+  // about a thirteenth of a metre, and nothing in the model says so. This kit builds in METRES.
+  // Everything the kit makes is therefore parented under `g` and `g` is scaled by 1 / holder's
+  // world scale, so one line reconciles the two frames and every part below is in metres.
+  // This is the third time a frame-of-reference assumption has cost a round: the trim origin was
+  // 0.22 m out, the world z printed the local, and now the model's units. Put the numbers in the
+  // contract, not in a comment somewhere else.
+  holder.updateWorldMatrix(true, false);
+  const HWS = holder.getWorldScale(new THREE.Vector3());
+  const UNIT = HWS.x > 1e-6 ? 1 / HWS.x : 1;
+  g.scale.setScalar(UNIT);
   const col = collector();
 
   // ---- take the model's own roof off, and its old cluster glow with it ----
@@ -318,7 +330,7 @@ export function dressCab(holder, wheelRig) {
     im.name = 'interiorMirrorGlass';
     im.position.set(0, P.roofY - 0.225, 0.9725);
     im.rotation.y = Math.PI;
-    holder.add(im);
+    g.add(im);
   }
   col.box('dark', 0.02, 0.09, 0.02, [0, P.roofY - 0.155, 1.00]);
 
@@ -348,7 +360,7 @@ export function dressCab(holder, wheelRig) {
     glass.name = 'windscreen';
     glass.position.set(0, 1.371, FZ - 0.010);
     glass.rotation.x = -0.06;
-    holder.add(glass);
+    g.add(glass);
     const corner = (x, y, rot) => col.push('trim', new THREE.TorusGeometry(R, 0.030, 8, 12, Math.PI / 2), [x, y, FZ], [0, 0, rot]);
     corner(1.018, 1.084, -Math.PI / 2);
     corner(-1.018, 1.084, Math.PI);
@@ -443,7 +455,7 @@ export function dressCab(holder, wheelRig) {
   };
   const rpmNeedle = needle(-0.48 * (0.5 - 0.235), 0xff5a3c);
   const spdNeedle = needle(0.48 * (0.765 - 0.5), 0xffcf8a);
-  holder.add(cluster);
+  g.add(cluster);
   g.add(cluster.parent === g ? cluster : new THREE.Group());
 
   // ---- centre screen ----
@@ -456,9 +468,20 @@ export function dressCab(holder, wheelRig) {
   screen.position.set(-0.03, 0.055, -0.032);
   screen.rotation.y = Math.PI;
   scr.add(screen);
-  holder.add(scr);
+  g.add(scr);
 
   holder.add(g);
+  g.updateWorldMatrix(true, false);
+  {
+    const gs = g.getWorldScale(new THREE.Vector3());
+    const gb = new THREE.Box3().setFromObject(g);
+    const gsz = gb.getSize(new THREE.Vector3());
+    console.log('HOLDER world scale ' + HWS.toArray().map((v) => v.toFixed(4)).join(',') +
+      ' | KIT normalised to ' + UNIT.toFixed(4) +
+      ' | g world scale after ' + gs.toArray().map((v) => v.toFixed(4)).join(',') +
+      ' | kit box ' + gsz.toArray().map((v) => v.toFixed(3)).join(' x ') +
+      ' (a cabin is about 2.3 x 1.7 x 2.4 m; anything near 0.2 means the normalisation is wrong)');
+  }
 
   // ---- the wheel: hide the cabin model's own, use ours on the same pivot ----
   let wheelSpin = null;
@@ -467,6 +490,22 @@ export function dressCab(holder, wheelRig) {
     wheelRig.spin.traverse((o) => { if (o.isMesh) o.visible = false; });
     kitWheel = buildWheel();
     wheelRig.spin.add(kitWheel);
+    // THE MODEL'S WHEEL FRAME IS NOT IN METRES. buildWheel() builds at OD metres, but the node it
+    // is attached to carries the model's own units - QA measured the kit's wheel at 0.032 m, about
+    // a ninth of 0.360, which is that scale, not a build error. So measure the frame we are in and
+    // undo it: after this the wheel's WORLD diameter is OD, whatever the model's units are.
+    wheelRig.spin.updateWorldMatrix(true, false);
+    {
+      const ws = new THREE.Vector3();
+      wheelRig.spin.getWorldScale(ws);
+      if (ws.x > 1e-6) kitWheel.scale.setScalar(1 / ws.x);
+      kitWheel.updateWorldMatrix(true, true);
+      const bb = new THREE.Box3().setFromObject(kitWheel);
+      const sz = bb.getSize(new THREE.Vector3());
+      console.log('WHEEL world: frame scale ' + ws.x.toFixed(4) + ' undone to ' + kitWheel.scale.x.toFixed(3) +
+        ' | box ' + sz.toArray().map((v) => v.toFixed(3)).join(' x ') +
+        ' | visible ' + kitWheel.visible + ' meshes ' + (() => { let n = 0; kitWheel.traverse((o) => { if (o.isMesh && o.visible) n++; }); return n; })());
+    }
     wheelSpin = wheelRig.spin;
     // sit the wheel where a driver's wheel sits: 0.67 m from the eye and with
     // its crown about 65 percent down the frame, so the cluster reads above it
@@ -483,7 +522,7 @@ export function dressCab(holder, wheelRig) {
   // ---- warm cab light so the dash reads ----
   const l1 = new THREE.PointLight(0xffe9cf, 0.22, 3.0, 2);
   l1.position.set(0.35, 1.50, 0.10);
-  holder.add(l1);
+  g.add(l1);
   const l2 = new THREE.PointLight(0xffd9b0, 0.12, 2.4, 2);
   // Night: the cluster is the one bright thing in a dark cab and in his frames it
   // puts a warm wash on the cowl and the top of the wheel. Short range so it
@@ -492,7 +531,7 @@ export function dressCab(holder, wheelRig) {
   const glow = new THREE.PointLight(0xffb877, 0.06, 0.85, 2);
   glow.name = 'clusterGlow';
   glow.position.set(P.hub.x, 1.03, 0.60);
-  holder.add(glow);
+  g.add(glow);
   // and a faint interior ambient so the dash, console and door cards read as
   // silhouettes at night instead of as void - kept well under the cluster so the
   // cluster stays the brightest thing in the frame
@@ -501,9 +540,9 @@ export function dressCab(holder, wheelRig) {
   const amb = new THREE.PointLight(0x24313f, 0.03, 2.6, 2);
   amb.name = 'cabAmbient';
   amb.position.set(0.0, 1.62, 0.35);
-  holder.add(amb);
+  g.add(amb);
   l2.position.set(-0.45, 1.15, 0.55);
-  holder.add(l2);
+  g.add(l2);
 
   // The driver's eye lands inside the model's own seat shell. Take the seat
   // geometry out of a ball around the eye, so the camera is never embedded in
