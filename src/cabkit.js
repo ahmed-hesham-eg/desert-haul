@@ -207,7 +207,13 @@ function buildWheel() {
   // world z 11.955, which puts the hub 1.25 m ahead of it, and 0.360 m at 1.25 m is 29.0 percent
   // of frame width at hfov 52.7 - the driver's own reference frames measure 28.8. Everything else
   // in this function is a ratio of OD, so this one number resizes the whole wheel.
-  const OD = 0.360;                       // outer diameter, metres
+  // ASSERT ON THE ARTEFACT: this literal is the wheel's size and nothing else. It was reported as
+  // changed to 0.377 on one build when the edit had been a str.replace against a form that no
+  // longer existed - replace on a miss returns the string unchanged and exits clean, so the change
+  // silently did not happen and the report said it had. Read this number back after any edit.
+  // 0.377 m at 1.25 m from the eye is 30.0 percent of frame width at hfov 52.7; his frames measure
+  // 29.4 to 30.3.
+  const OD = 0.377;                       // outer diameter, metres
   const tubeR = OD * 0.028;               // tube diameter 5.6 percent of OD
   const R = OD / 2 - tubeR;               // rim centre line
   const bossR = OD * 0.085;               // boss diameter 17 percent of OD
