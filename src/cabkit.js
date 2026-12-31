@@ -51,7 +51,12 @@ const M = {
   insert: mat({ color: 0x2a2320, roughness: 0.55, metalness: 0.08 }),
   head: mat({ color: 0x0e0b05, map: GRAIN, bumpMap: GRAIN, bumpScale: 0.003, roughness: 0.99 }),
   trim: mat({ color: 0x22252d, map: GRAIN, bumpMap: GRAIN, bumpScale: 0.003, roughness: 0.86 }),
-  chrome: mat({ color: 0xc8ccd2, roughness: 0.2, metalness: 1.0 }),
+  // metalness 1.0 with no environment map means the surface takes its colour ENTIRELY from the
+  // lights - and the cab's HemisphereLight sky is 0xdfe9f5, which is why the wheel's spokes read
+  // blue-grey on the frame. This is a material fix, not a hue fix: a real chrome trim in a cab
+  // with no reflections in it reads as a light grey metal, so the metalness comes down and the
+  // roughness goes up until it shades like metal instead of mirroring the sky.
+  chrome: mat({ color: 0xb9bec6, roughness: 0.45, metalness: 0.25 }),
   dark: mat({ color: 0x191a1c, roughness: 0.55, metalness: 0.15 }),
   rubber: mat({ color: 0x141517, roughness: 0.85 }),
   skin: mat({ color: 0x9d7150, roughness: 0.72, metalness: 0.0 }),
@@ -238,7 +243,10 @@ function buildWheel() {
   // centre boss, its chrome ring and cap
   col.cyl('dark', bossR, bossR * 1.13, OD * 0.117, 24, [0, 0, 0.026], [Math.PI / 2, 0, 0]);
   col.push('chrome', new THREE.TorusGeometry(bossR * 0.94, tubeR * 0.18, 8, 28), [0, 0, 0.085]);
-  col.cyl('chrome', bossR * 0.48, bossR * 0.48, OD * 0.021, 20, [0, 0, 0.098], [Math.PI / 2, 0, 0]);
+  // SEATED, not floating. These sat at z 0.098 - 98 mm proud of the wheel plane - so on screen they
+  // read as loose hardware hanging in front of the rim. The wheel plane is z 0, the rim tube is
+  // OD * 0.028, so the hardware belongs within about one tube radius of the plane.
+  col.cyl('chrome', bossR * 0.48, bossR * 0.48, OD * 0.021, 20, [0, 0, 0.020], [Math.PI / 2, 0, 0]);
   // three spokes: left, right and down, leaving twelve o'clock clear for the cluster
   const spokeLen = R - bossR * 0.80;
   for (const a of [Math.PI, 0, -Math.PI / 2]) {
@@ -249,7 +257,7 @@ function buildWheel() {
   for (const sgn of [-1, 1]) {
     col.box('dark', OD * 0.142, OD * 0.102, OD * 0.072, [sgn * OD * 0.229, 0.004, 0.059], [0, 0, sgn * -0.12]);
     for (let i = 0; i < 2; i++) {
-      col.cyl('chrome', OD * 0.019, OD * 0.019, OD * 0.017, 10, [sgn * (OD * 0.190 + i * OD * 0.075), 0.004, 0.098], [Math.PI / 2, 0, 0]);
+      col.cyl('chrome', OD * 0.019, OD * 0.019, OD * 0.017, 10, [sgn * (OD * 0.190 + i * OD * 0.075), 0.004, 0.016], [Math.PI / 2, 0, 0]);
     }
   }
   col.build(g);
@@ -504,7 +512,10 @@ function dressCabInner(holder, wheelRig, setStage) {
   piece('binnacle_cheek_r', new THREE.BoxGeometry(0.034, 0.215, 0.10), [-0.26, 0, 0.050]);
   const face = new THREE.Mesh(
     new THREE.PlaneGeometry(0.48, 0.20),
-    new THREE.MeshStandardMaterial({ map: clusterTexture(), roughness: 0.45, metalness: 0.12, emissive: 0x161b22, emissiveIntensity: 1.0, side: THREE.DoubleSide })
+    // emissiveIntensity 1.0 made this a flat grey slab: a self-lit plane ignores the cowl's own
+    // shading, so the face read as a placeholder box rather than a dial face set into a binnacle.
+    // Dimmed so the texture carries the brightness and the cowl's geometry does the shading.
+    new THREE.MeshStandardMaterial({ map: clusterTexture(), roughness: 0.45, metalness: 0.12, emissive: 0x0a0d12, emissiveIntensity: 0.35, side: THREE.DoubleSide })
   );
   face.name = 'binnacleFace';
   face.position.set(0, 0, 0);               // on the cowl's back wall                 // set back inside the mouth, clear of the back panel
@@ -525,7 +536,10 @@ function dressCabInner(holder, wheelRig, setStage) {
 
   // ---- centre screen ----
   const scr = new THREE.Group();
-  scr.position.set(-0.30, 0.80, 0.895);
+  // Was at x -0.30, i.e. LEFT of the driver and low at y 0.80 - behind the dash and out of frame,
+  // which is why the dash read as featureless black. His dash carries the screen to the RIGHT of
+  // the wheel, so it moves to x 0.55 (the wheel hub is at P.hub.x 0.49) and up to y 1.00.
+  scr.position.set(0.55, 1.00, 0.895);
   scr.rotation.y = 0.30;
   const t = screenTexture();
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.19),

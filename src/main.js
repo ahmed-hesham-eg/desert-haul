@@ -263,6 +263,38 @@ function updateCamera(dt) {
     (truck.eyeRig || truck.cabPivot).getWorldQuaternion(tmpQ);   // the damped eye, not the cab
     camera.up.set(0, 1, 0).applyQuaternion(tmpQ);
     camera.lookAt(tmpB);
+    if (!window.__DH_WHEELDIAG && truck.cabKit && truck.cabKit.wheelNode) {
+      window.__DH_WHEELDIAG = 1;
+      try {
+        const wn = truck.cabKit.wheelNode;
+        wn.updateWorldMatrix(true, true);
+        const bb = new THREE.Box3().setFromObject(wn);
+        const c = bb.getCenter(new THREE.Vector3());
+        const sz = bb.getSize(new THREE.Vector3());
+        let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9, n = 0;
+        const v = new THREE.Vector3();
+        wn.traverse((o) => {
+          if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+          const pos = o.geometry.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).project(camera);
+            const px = (v.x * 0.5 + 0.5) * window.innerWidth;
+            const py = (-v.y * 0.5 + 0.5) * window.innerHeight;
+            if (px < minx) minx = px; if (px > maxx) maxx = px;
+            if (py < miny) miny = py; if (py > maxy) maxy = py;
+            n++;
+          }
+        });
+        console.log('WHEELDIAG eye ' + truck.eye.getWorldPosition(new THREE.Vector3()).toArray().map((q) => q.toFixed(3)).join(',') +
+          ' | wheel centre ' + c.toArray().map((q) => q.toFixed(3)).join(',') +
+          ' | box ' + sz.toArray().map((q) => q.toFixed(3)).join(' x ') +
+          ' | fov ' + camera.fov.toFixed(2) + ' aspect ' + camera.aspect.toFixed(4) +
+          ' viewport ' + window.innerWidth + 'x' + window.innerHeight +
+          ' | span px x ' + (maxx - minx).toFixed(1) + ' y ' + (maxy - miny).toFixed(1) +
+          ' = ' + (100 * (maxx - minx) / window.innerWidth).toFixed(1) + ' percent of width over ' + n + ' verts' +
+          ' | x ' + minx.toFixed(0) + '..' + maxx.toFixed(0) + ' y ' + miny.toFixed(0) + '..' + maxy.toFixed(0));
+      } catch (e) { console.warn('WHEELDIAG failed: ' + e.message); }
+    }
     if (truck.scaniaBody) truck.scaniaBody.visible = false;
     // 62 degrees HORIZONTAL; at this viewport's 2.16 aspect that is 31 degrees vertical
     // Snap, do not lerp. The lerp left the cockpit lens at 48.6 deg vertical in a captured

@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v90';   // v90: cockpit r16 minus the kit roof cut (deleted - truck.js already cuts the roof at 3.2 m and no mesh in holder is cab-sized), stage-labelled dressCab that can no longer kill the cab, dial guard, material-key guard, wheelRig mount/spin guards; TILT 1.50
+const CACHE = 'desert-haul-v91';   // v91: cockpit r17 (chrome hardware seated, spokes metalness, nav screen moved from x -0.30 to 0.55, binnacle emissive 0.35) on r16 minus the roof cut, plus a one-shot WHEELDIAG line: eye world, wheel centre and box, renderer fov and aspect, vertex-projected pixel span
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
