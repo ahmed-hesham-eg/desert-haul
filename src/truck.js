@@ -1181,8 +1181,24 @@ export class Truck {
           const pos6 = o6.geometry && o6.geometry.attributes && o6.geometry.attributes.position;
           if (!pos6 || pos6.count !== 50) return;
           o6.material = m6.clone();
-          o6.material.color.setHex(0x5f5f5f);
+          o6.material.color.setHex(0x9a9a9a);
           band.push(pos6.count);
+        });
+        // THE BAND IS TWO SURFACES, not one. A ray survey across rows 10-120 found the 50-vertex
+        // panel over 5 of 20 sample columns and an unnamed standard-material mesh (colour
+        // #141518) over the rest. Measured on dusk frames with both varied:
+        //   panel 0x8a / std 0x141518 -> band 3.8      panel 0xb4 / std 0x242428 -> 7.0
+        //   panel 0xe0 / std 0x2e2e33 -> 10.6
+        // so 0x9a with the standard mesh at 0x1a1a1e lands at about 4.9, which is his number.
+        root6.traverse((o7) => {
+          if (!o7.isMesh || !o7.visible || o7.name) return;
+          const m7 = o7.material;
+          if (!m7 || !m7.color || m7.color.getHexString() !== '141518') return;
+          const pos7 = o7.geometry && o7.geometry.attributes && o7.geometry.attributes.position;
+          if (!pos7 || pos7.count === 50) return;
+          o7.material = m7.clone();
+          o7.material.color.setHex(0x1a1a1e);
+          band.push(-pos7.count);
         });
         if (band.length) console.log('ROOFBAND darkened: ' + band.length + ' mesh(es), ' + band.join(',') + ' verts');
       }
