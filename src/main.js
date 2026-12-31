@@ -17,8 +17,14 @@ const errors = [];
 // The loading overlay covers the start button while it is up, so a tap there never reached
 // #go at all. Count every pointerdown on the page, hold the ones that land before the game
 // is ready, and let the overlay stop eating taps the moment the bar is full.
-document.addEventListener('pointerdown', () => {
+document.addEventListener('pointerdown', (e) => {
   tapsReceived++;
+  // A CONTROL IS NOT A TAP-TO-START. This listener is on capture, so it runs BEFORE any
+  // button's own handler: a real finger on JOBS was consumed as "start driving", #start was
+  // hidden under it, and the board never opened - measured, elementFromPoint at the button's
+  // centre returned the button itself, so nothing was covering it, the tap was just eaten here.
+  const t = e && e.target;
+  if (t && t.closest && t.closest('button, a, input, select, textarea, [role="button"]')) return;
   if (!window.__READY || !truck) {
     pendingStart = true;
     const lb = $('loading'); if (lb) lb.classList.remove('hide');
