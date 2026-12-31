@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v124';   // v124: one map renderer (hud.js drawMap retired), hud.css de-duplicated
+const CACHE = 'desert-haul-v125';   // v125: HUD 44px touch floor + .dh-icons right term from the same constant
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

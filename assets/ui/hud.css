@@ -419,7 +419,7 @@
      of the screen belongs to the integrated strip. */
   position: absolute;
   top: calc(12px + env(safe-area-inset-top));
-  right: calc(16px + env(safe-area-inset-right) + 2 * clamp(30px, 8.6vh, 56px) + 2 * clamp(6px, 1.4vh, 10px) + 8px);
+  right: calc(16px + env(safe-area-inset-right) + 2 * clamp(44px, 8.6vh, 56px) + 2 * clamp(6px, 1.4vh, 10px) + 8px);
   display: flex;
   align-items: center;
   gap: clamp(6px, 1.4vh, 10px);
@@ -551,8 +551,8 @@ body #panel .seg button { font-size: 11px; padding: 8px 11px; }
   pointer-events: auto;
 }
 .dh-rnd {
-  width: clamp(30px, 8.6vh, 56px);
-  height: clamp(30px, 8.6vh, 56px);
+  width: clamp(44px, 8.6vh, 56px);
+  height: clamp(44px, 8.6vh, 56px);
   padding: 0;
   border-radius: 50%;
   border: 1px solid transparent;
@@ -581,21 +581,11 @@ body.cam-cockpit .dh-icons { display: none !important; }
 
 
 /* ===== integrated strip + utility row (HUD lane) ===== */
-.dh-icons {
-  /* utility icons live with the other utility icons now: same row, same y and
-     same size as the camera and sun, growing leftwards from them. The bottom
-     of the screen belongs to the integrated strip. */
-  position: absolute;
-  top: calc(12px + env(safe-area-inset-top));
-  right: calc(16px + env(safe-area-inset-right) + 2 * clamp(30px, 8.6vh, 56px) + 2 * clamp(6px, 1.4vh, 10px) + 8px);
-  display: flex;
-  align-items: center;
-  gap: clamp(6px, 1.4vh, 10px);
-  pointer-events: auto;
-}
 .dh-ico {
-  width: clamp(30px, 8.6vh, 56px);
-  height: clamp(30px, 8.6vh, 56px);
+  /* 44px floor: the touch minimum. 8.6vh is 33.5px on a 390px-high phone,
+     which put every top icon under the minimum at the smaller viewport. */
+  width: clamp(44px, 8.6vh, 56px);
+  height: clamp(44px, 8.6vh, 56px);
   border-radius: 50%;
   border: 1px solid transparent;
   background: transparent;

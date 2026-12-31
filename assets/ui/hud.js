@@ -293,8 +293,11 @@
         /* directly under the icon row, right margin 16 px: the row is a
            fixed grid and anything inserted beside it lands under an icon */
         btn.style.position = 'fixed';
-        btn.style.width = r.width + 'px';
-        btn.style.height = r.height + 'px';
+        /* 44px floor: this copies the row's icon size, and if that ever
+           resolves smaller the button would ship under the touch minimum */
+        const sz = Math.max(44, Math.round(r.width));
+        btn.style.width = sz + 'px';
+        btn.style.height = sz + 'px';
         btn.style.right = '16px';
         btn.style.left = 'auto';
         btn.style.top = Math.round(r.bottom + 10) + 'px';
