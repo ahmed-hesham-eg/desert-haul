@@ -1292,8 +1292,15 @@ export class Truck {
             side: THREE.DoubleSide
           });
           const mFlat = (hex) => new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide });
-          const add = (geo, mat, cx, cy, dz) => {
+          // PER-ELEMENT STANDOFFS. One 4 mm default for the whole stack is what the measurement
+          // could not distinguish: E5, the switch bank, is the element a player actually sees and
+          // it was the one at zero visibility. These are the specified clearances from the fitted
+          // surface, and each element's own parts sit a few millimetres proud of its base so the
+          // ring, the disc and the highlight keep their relative relief.
+          const PROUD = { E1: 0.004, E2: 0.004, E3: 0.0015, E4: 0.003, E5: 0.006, E6: 0.001 };
+          const add = (geo, mat, cx, cy, dz, tag) => {
             const m = new THREE.Mesh(geo, mat);
+            m.userData.dash = tag || null;
             m.position.copy(at(cx, cy, dz));
             m.renderOrder = 3;
             grp.add(m);
@@ -1319,22 +1326,22 @@ export class Truck {
           cx2.fillText('142 km', 24, 34);
           const cvTex = new THREE.CanvasTexture(cv);
           cvTex.colorSpace = THREE.SRGBColorSpace;
-          add(new THREE.PlaneGeometry(0.36 * W, 0.47 * H), new THREE.MeshBasicMaterial({ map: cvTex, side: THREE.DoubleSide }), 0.18, 0.565, 0.006);
+          add(new THREE.PlaneGeometry(0.36 * W, 0.47 * H), new THREE.MeshBasicMaterial({ map: cvTex, side: THREE.DoubleSide }), 0.18, 0.565, PROUD.E1, 'E1');
           tags.push('E1');
 
           // E2 plate: 0.35-0.64 x, 0.22-0.49 y - a shallow raised plate with a lit top edge.
-          add(new THREE.BoxGeometry(0.29 * W, 0.27 * H, 0.010), mStd(0x2a2d31, 0x0e1012, 0.72), 0.495, 0.355, 0.004);
-          add(new THREE.BoxGeometry(0.29 * W, 0.010 * H, 0.011), mStd(0x9aa0a6, 0x2a2e32, 0.55), 0.495, 0.232, 0.006);
+          add(new THREE.BoxGeometry(0.29 * W, 0.27 * H, 0.010), mStd(0x2a2d31, 0x0e1012, 0.72), 0.495, 0.355, PROUD.E2, 'E2');
+          add(new THREE.BoxGeometry(0.29 * W, 0.010 * H, 0.011), mStd(0x9aa0a6, 0x2a2e32, 0.55), 0.495, 0.232, PROUD.E2 + 0.002, 'E2');
           tags.push('E2');
 
           // E3 round vent: 0.56-0.68 x, 0.13-0.36 y - a bright ring with a dark throat.
-          add(new THREE.TorusGeometry(0.024, 0.0030, 10, 28), mStd(0x8e9499, 0x24282c, 0.48), 0.62, 0.245, 0.010);
-          add(new THREE.CircleGeometry(0.021, 24), mStd(0x0a0b0c, 0x000000, 0.95), 0.62, 0.245, 0.004);
+          add(new THREE.TorusGeometry(0.024, 0.0030, 10, 28), mStd(0x8e9499, 0x24282c, 0.48), 0.62, 0.245, PROUD.E3 + 0.0085, 'E3');
+          add(new THREE.CircleGeometry(0.021, 24), mStd(0x0a0b0c, 0x000000, 0.95), 0.62, 0.245, PROUD.E3 + 0.0025, 'E3');
           tags.push('E3');
 
           // E4 louvre: 0.61-0.78 x, 0.35-0.44 y - four slats.
           for (let i = 0; i < 4; i++) {
-            add(new THREE.BoxGeometry(0.17 * W, 0.0030, 0.008), mStd(0x7d8287, 0x1e2226, 0.55), 0.695, 0.395 + (i - 1.5) * 0.0075, 0.008);
+            add(new THREE.BoxGeometry(0.17 * W, 0.0030, 0.008), mStd(0x7d8287, 0x1e2226, 0.55), 0.695, 0.395 + (i - 1.5) * 0.0075, PROUD.E4 + 0.005, 'E4');
           }
           tags.push('E4');
 
@@ -1342,14 +1349,14 @@ export class Truck {
           for (let r5 = 0; r5 < 2; r5++) {
             for (let c5 = 0; c5 < 4; c5++) {
               const fx5 = 0.72 + c5 * 0.062, fy5 = 0.60 + r5 * 0.215;
-              add(new THREE.TorusGeometry(0.0085, 0.0016, 8, 20), mStd(0xb9bfc4, 0x33383c, 0.45), fx5, fy5, 0.011);
-              add(new THREE.CircleGeometry(0.0072, 18), mStd(0x0d0e10, 0x000000, 0.95), fx5, fy5, 0.005);
+              add(new THREE.TorusGeometry(0.0085, 0.0016, 8, 20), mStd(0xb9bfc4, 0x33383c, 0.45), fx5, fy5, PROUD.E5 + 0.005, 'E5');
+              add(new THREE.CircleGeometry(0.0072, 18), mStd(0x0d0e10, 0x000000, 0.95), fx5, fy5, PROUD.E5 - 0.001, 'E5');
             }
           }
           tags.push('E5');
 
           // E6 diagonal seam: 0.67-0.81 x, 0.00-0.80 y - a bright parting line, 12 degrees off vertical.
-          const seam = add(new THREE.BoxGeometry(0.0012, 0.80 * H, 0.0016), mStd(0x9aa0a6, 0x2e3236, 0.5), 0.74, 0.40, 0.009);
+          const seam = add(new THREE.BoxGeometry(0.0012, 0.80 * H, 0.0016), mStd(0x9aa0a6, 0x2e3236, 0.5), 0.74, 0.40, PROUD.E6 + 0.008, 'E6');
           seam.rotation.z = -0.21;
           tags.push('E6');
 
@@ -1369,11 +1376,23 @@ export class Truck {
             // group's bounding box - the box passed twice while every element was buried.
             const cp = new THREE.Vector3();
             let minC = Infinity;
+            // PER ELEMENT, NOT JUST THE MINIMUM: the group minimum said OK twice while every
+            // element was buried, because one proud element masks five behind the surface.
+            const perElem = {};
             for (const ch of grp.children) {
               ch.getWorldPosition(cp);
               const d = cp.clone().sub(new THREE.Vector3(cp.x, cp.y, planeZ(cp.x, cp.y))).dot(NRM);
               if (d < minC) minC = d;
+              const tg = ch.userData && ch.userData.dash;
+              if (tg && !(perElem[tg] < d)) perElem[tg] = d;
             }
+            console.log('DASHSTACK per element ' + Object.keys(perElem).sort().map(function (k) {
+              return k + ' ' + (perElem[k] * 1000).toFixed(1) + 'mm' + (perElem[k] > 0 ? '' : ' BURIED');
+            }).join(', '));
+            window.__DASHSTACK_ELEM = perElem;
+            const buried = Object.keys(perElem).filter(function (k) { return !(perElem[k] > 0); });
+            if (buried.length) console.error('DASHSTACK BURIED ELEMENTS: ' + buried.join(','));
+            console.error('DASHSTACK spec ' + JSON.stringify(PROUD) + ' measured ' + JSON.stringify(perElem));
             const okZ = minC > 0;
             console.log('DASHSTACK world z ' + wb.min.z.toFixed(3) + '-' + wb.max.z.toFixed(3)
               + ' | min clearance ' + (minC * 1000).toFixed(1) + ' mm ' + (okZ ? 'OK' : 'BURIED'));

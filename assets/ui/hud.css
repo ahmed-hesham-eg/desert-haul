@@ -708,6 +708,10 @@ body.ctrl-buttons .dh-steer { opacity: 1; }
   font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase;
   color: var(--dh-green);
 }
+/* three outcomes, three colours, and the colour has to agree with the number beside it */
+.dh-end__tag--ok { color: var(--dh-green); }
+.dh-end__tag--warn { color: #e0a63c; }
+.dh-end__tag--bad { color: #e0413c; }
 .dh-end__job {
   font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
   color: var(--dh-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
