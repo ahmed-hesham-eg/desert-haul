@@ -544,8 +544,62 @@ export function installMirrors(model, cabNode, opts) {
     });
     return hex ? (byColour[String(hex).replace('#', '')] || null) : byColour;
   };
+  // THE TWO BLOWN PANELS IN THE REFLECTION. Raycasting the mirror target found them: two blocks of
+  // 160+ luma at columns 79-104 and 160-180, rows 47-57, both on one unnamed GLB mesh carrying
+  // material 0x85878d - a light grey that a flat sky-lit panel turns into the brightest thing in a
+  // field whose mean is 18.7. The material is shared by 31 meshes (sceneAudit says so, 3 visible),
+  // so it is CLONED onto that mesh and never mutated: a fix in one place must not become a defect
+  // in four. Found by raycast rather than by name, because `Object_17` is a GLB-assigned name that
+  // can renumber when the model is rebuilt.
+  const tamePanels = (colour = 0x2b2e33) => {
+    if (!renderer || !interior || !interior.rt || !interior.cam) return { done: false, why: 'no mirror' };
+    const w = interior.rt.width, h = interior.rt.height;
+    const buf = new Uint8Array(w * h * 4);
+    renderer.readRenderTargetPixels(interior.rt, 0, 0, w, h, buf);
+    const shell = model.getObjectByName('cabInterior');
+    const was = shell ? shell.visible : null;
+    if (shell) shell.visible = false;
+    const rc = new THREE.Raycaster();
+    const touched = [];
+    for (let py = 0; py < h; py++) {
+      for (let px = 0; px < w; px++) {
+        const i = ((h - 1 - py) * w + px) * 4;
+        const l = 0.3 * buf[i] + 0.6 * buf[i + 1] + 0.1 * buf[i + 2];
+        if (l < 160) continue;
+        const ndc = new THREE.Vector2((px + 0.5) / w * 2 - 1, ((h - py - 0.5) / h) * 2 - 1);
+        rc.setFromCamera(ndc, interior.cam);
+        // NOT the first hit. The mirror camera sits behind the cab's rear window, so the first
+        // thing a ray meets at 1.3 m is that glass - grey, sky-lit and shared with 31 meshes -
+        // and taming IT changed nothing in the target (546 bright pixels before and after, twice,
+        // with 3.5 s to re-render). The panels being tamed are BEHIND the glass, so the hit is
+        // the first one past it.
+        // THE FIRST HIT CARRYING THE PANEL'S MATERIAL, not the first hit. The mirror camera sits
+        // behind the cab's rear window, so hits[0] is the trailer's front wall at 1.2 m in a
+        // #1e1f22 - taming that darkens the wall and leaves the panels blazing. And the raycast
+        // hides cabInterior but still walks the whole scene, so it can return something the
+        // mirror pass never draws. Select by material colour, which is what we are actually
+        // taming, and leave every other surface alone.
+        const hits = rc.intersectObjects(scene.children, true);
+        const carries = (x) => x && x.object && x.object.material && !Array.isArray(x.object.material)
+          && x.object.material.color && x.object.material.color.getHexString() === '85878d';
+        const hit = hits.find(carries) || hits[0];
+        if (!hit || !hit.object || !hit.object.material || hit.object.material.name === 'tamedPanel') continue;
+        const mesh = hit.object;
+        const old = mesh.material;
+        const nm = old.clone();
+        nm.name = 'tamedPanel';
+        nm.color = new THREE.Color(colour);
+        nm.roughness = 1.0;
+        nm.metalness = 0.0;
+        mesh.material = nm;
+        touched.push({ name: mesh.name || '(unnamed)', from: old.color.getHexString(), dist: +hit.distance.toFixed(2) });
+      }
+    }
+    if (shell) shell.visible = was;
+    return { done: true, touched };
+  };
   if (typeof window !== 'undefined') {
-    window.__MIRRORS = { probe: probeMirror, readRt: readRtImage, pickRt, sceneAudit, get interior() { return interior; }, get glass() { return interiorMesh; } };
+    window.__MIRRORS = { probe: probeMirror, readRt: readRtImage, pickRt, sceneAudit, tamePanels, get interior() { return interior; }, get glass() { return interiorMesh; } };
   }
 
   model.add(group);

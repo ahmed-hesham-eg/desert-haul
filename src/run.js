@@ -132,6 +132,24 @@ export const RUN_DEFAULTS = {
   conditionTiers: [[90, 1.0], [70, 0.85], [45, 0.55], [20, 0.3]],
 };
 
+// THE SENTENCE AND THE NUMBER BESIDE IT MUST BE THE SAME QUANTITY. When the cargo is already
+// destroyed the points are still computed and none can be taken, so a row that said "0 points
+// of load shaken loose" next to a raw of 10 contradicted itself in words - on the saturated
+// case, which is exactly what a destroyed load produces. Say what happened instead.
+function damageWords(raw, taken, suffix) {
+  const n = Math.max(0, Math.round(raw));
+  const base = n + (n === 1 ? ' point' : ' points') + ' of load shaken loose';
+  let tail = '';
+  if (n > 0 && taken <= 0) tail = ', none left to take';
+  else if (taken > 0 && taken < n) tail = ', ' + taken + ' taken';
+  return base + tail + (suffix || '');
+}
+
+// 0.4 s late must not print as 0:00 beside a deadline that also prints 4:08
+function lateText(sec) {
+  return sec < 10 ? (Math.round(sec * 10) / 10) + ' s' : formatClock(sec);
+}
+
 export function formatClock(sec) {
   const s = Math.max(0, Math.round(Number(sec) || 0));
   const m = Math.floor(s / 60);
@@ -202,6 +220,7 @@ export class Run {
     this.fuelUsedL = 0;            // litres burnt on THIS run, accumulated from the truck
     this._litreLast = null;
     this._deadlineLogged = false;
+    this._deadlineRow = null;
     this.offroadM = 0;             // metres driven off the tarmac on this run
     this._offroad = null;          // open excursion: { t0, m }
     this._lastOdo = null;
@@ -276,37 +295,67 @@ export class Run {
     // the closing speed is context for the log, not the charge: it is how fast the two
     // bodies met, and it is 27x the rig's loss when the other body is a car
     const closing = num(sample.trafficClosing, null);
-    // THREE NUMBERS, SEPARATE, FIXED ORDER: speed at contact is the row's cause, then what the
-    // contact cost the rig in m/s, then the closing speed. It read "Hit traffic at 17 km/h (rig
-    // lost 1.23 m/s (closed at 110 km/h))" - a number inside a parenthetical inside another.
+    // THREE NUMBERS, SEPARATE, FIXED ORDER (user's instruction 2026-12-31): speed at contact is
+    // the row's cause, then what the contact cost the rig in m/s, then the closing speed. Every
+    // loop patch since has been cut from a base without this and puts the nested form back.
     const detail = 'cost ' + dv.toFixed(2) + ' m/s' +
       (closing !== null && closing > 0 ? ', closing ' + (closing * 3.6).toFixed(0) + ' km/h' : '');
     return this._damage(this.o.trafficDamagePerDv * (dv - this.o.trafficMinDv) * this.fragility,
       'Hit traffic at ' + Math.round(ep.vAt) + ' km/h', detail, 'traffic');
   }
 
-  // Charge an excursion when it ends: one log line per excursion, not one per frame, and
-  // a rate rather than a bump, so it does not consume the impact decay.
-  _closeOffroad() {
+  // THE EXCURSION IS PRICED AS IT HAPPENS, not only when it ends. The condition percentage is
+  // what the player actually watches, and a truck driving through the sand used to show no
+  // damage at all until it came back - which teaches that leaving the road is free until you
+  // return, and a player who never returns never sees a cost. One row, written when the truck
+  // leaves, whose cost tracks the charge while it is open and whose wording says "so far".
+  _accrueOffroad() {
     const ex = this._offroad;
-    this._offroad = null;
     if (!ex) return 0;
+    const due = Math.round(ex.m / 100 * this.o.offroadDamagePer100m);
+    if (due <= ex.raw) return 0;          // nothing has changed since the last frame
+    ex.raw = due;
+    // what can actually be taken, which is nothing once the cargo is already destroyed - the
+    // points still accrue, so the row keeps saying so rather than reading as free
+    const take = Math.min(due - ex.charged, this.condition);
+    if (take > 0) {
+      this.condition -= take;
+      this.damageTotal += take;
+      ex.charged += take;
+    }
+    ex.row.cost = ex.charged;
+    ex.row.raw = ex.raw;
+    ex.row.detail = 'off the road, ' + Math.round(ex.m) + ' m in, ' +
+      damageWords(ex.raw, ex.charged, ' so far');
+    return Math.max(0, take);
+  }
+
+  // Finalise an excursion: one log line per excursion, not one per frame, and a rate rather
+  // than a bump, so it does not consume the impact decay.
+  _closeOffroad(atFinish) {
+    const ex = this._offroad;
+    if (!ex) return 0;
+    this._accrueOffroad();                 // charge the metres driven since the last frame
+    this._offroad = null;
     const pts = Math.round(ex.m / 100 * this.o.offroadDamagePer100m);
-    // a wheel on the shoulder is not an excursion, and it leaves no row behind
+    // a wheel on the shoulder is not an excursion: no row, and nothing charged for it
     if (ex.m < this.o.offroadMinExcursionM || pts < this.o.minScoredDamage) {
       const i = this.faults.indexOf(ex.row);
       if (i >= 0) this.faults.splice(i, 1);
+      if (ex.charged > 0) {
+        this.condition = Math.min(100, this.condition + ex.charged);
+        this.damageTotal -= ex.charged;
+      }
       return 0;
     }
-    const before = this.condition;
-    this.condition = Math.max(0, this.condition - pts);
-    this.damageTotal += before - this.condition;
     // the row is already in the log at the moment it started; this fills in what it cost
-    ex.row.detail = 'back on at ' + formatClock(this.t) + ' after ' + Math.round(ex.m) +
-      ' m, ' + (before - this.condition) + ' points of load shaken loose';
-    ex.row.cost = before - this.condition;
+    ex.row.detail = (atFinish
+      ? 'still off the road when the run ended, ' + Math.round(ex.m) + ' m'
+      : 'back on at ' + formatClock(this.t) + ' after ' + Math.round(ex.m) + ' m') +
+      ', ' + damageWords(pts, ex.charged);
+    ex.row.cost = ex.charged;
     ex.row.raw = pts;
-    return before - this.condition;
+    return ex.charged;
   }
 
   // A traffic episode is already charged on its first frame; closing it is only bookkeeping.
@@ -363,12 +412,14 @@ export class Run {
         // the log at the moment it ENDED - damage arriving while the player was already back on
         // the tarmac. In a log ordered by time that is a lie about when it happened, and it also
         // hides the one moment the player could still do something about it.
-        this._offroad = { t0: this.t, m: 0, row: this._log('offroad', 'Off the road', 'still off the road', 0) };
+        this._offroad = { t0: this.t, m: 0, charged: 0, raw: 0,
+          row: this._log('offroad', 'Off the road', 'off the road, nothing charged yet', 0) };
       }
       this._offroad.m += odoDelta;
       this.offroadM += odoDelta;
+      this._accrueOffroad();
     } else if (this._offroad) {
-      this._closeOffroad();
+      this._closeOffroad(false);   // came back on the road: fill in the distance
     }
 
     // --- fuel: the truck's own litres, differenced between frames ---
@@ -419,8 +470,11 @@ export class Run {
     // --- the deadline is a moment, so it gets one log line, not one per frame ---
     if (!this._deadlineLogged && this.t > this.deadlineSec) {
       this._deadlineLogged = true;
-      this._log('deadline', 'Crossed the deadline',
-        'clock ' + formatClock(this.t) + ', deadline was ' + formatClock(this.deadlineSec), 0);
+      // what the crossing COSTS is not known at the stroke - the pay keeps dropping after it -
+      // so the row says the deadline now and the cost is filled in at the finish. "clock 4:08,
+      // deadline was 4:08" was two identical figures that read as a bug.
+      this._deadlineRow = this._log('deadline', 'Crossed the deadline',
+        'deadline was ' + formatClock(this.deadlineSec), 0);
     }
     return this;
   }
@@ -436,12 +490,16 @@ export class Run {
       const tail = Object.assign({}, s);
       if (tail.barrierContact === undefined) tail.barrierContact = false;
       if (tail.trafficContact === undefined) tail.trafficContact = false;
+      // an excursion is not a contact: if the sample does not say the truck came back, it is
+      // still in the sand, and defaulting that to false closed the row as "back on the road"
+      // when the run ended. The truck's position has not changed; keep it.
+      if (tail.offroad === undefined) tail.offroad = !!this._offroad;
       this.tick(tail);
     }
     // a contact or an excursion still open when the run ends is scored, not thrown away
     this._closeBarrier();
     this._closeTraffic();
-    this._closeOffroad();
+    this._closeOffroad(true);
     this.state = 'done';
 
     const delivered = this.distanceM >= this.routeM - 1;
@@ -458,6 +516,11 @@ export class Run {
     // least half. A DESTROYED LOAD IS NOT A DELIVERY: cargo under the last tier is
     // refused outright, and paying half for it teaches that the cargo does not matter.
     const accepted = delivered && timeFactor > 0 && condFactor > 0;
+    // the deadline row is written at the stroke and priced at the finish
+    if (this._deadlineRow && lateSec > 0) {
+      this._deadlineRow.detail = 'deadline was ' + formatClock(this.deadlineSec) + ', ' +
+        lateText(lateSec) + ' late, time paid at ' + timeFactor + 'x';
+    }
     const earned = payBase * timeFactor * condFactor;
     const payout = accepted ? Math.round(Math.max(payBase * this.o.deliveryFloor, earned)) : 0;
 
@@ -471,17 +534,31 @@ export class Run {
     const condPts = this.o.scoreCondition * (this.condition / 100);
     const timePts = this.o.scoreTime * (1 - Math.min(1, lateness / 0.5));
     const distPts = this.o.scoreDistance * Math.min(1, this.distanceM / this.routeM);
-    // A REFUSED LOAD DOES NOT SCORE. Time and distance are only worth points on a load that
-    // was taken: 300 for being quick and 200 for going far, printed beside a payout of 0 and a
-    // loss of 19.62, reads as a win next to a loss and teaches that the cargo does not matter.
-    // The breakdown keeps its shape so a delivered run still reads condition / time / distance,
-    // and a refusal reads 0 / 0 / 0 with the reason attached rather than three unearned numbers.
-    const scoreParts = accepted
+    // A REFUSED LOAD SCORES 0, and the breakdown says why instead of showing points nobody
+    // earned. This REVERSES the earlier rule (refused explains a zero payout, the score still
+    // tells the truth about the drive): on screen, 500 SCORE with condition 0 / time 300 /
+    // distance 200 sat beside -19.62 LOSS, and 300 of those points were paid for being quick
+    // with cargo the customer would not take. Time and distance are earned on a delivered load
+    // and on nothing else. `scoreNote` carries the sentence; one place computes it.
+    const score = accepted ? Math.round(condPts + timePts + distPts) : 0;
+    const breakdown = accepted
       ? { condition: Math.round(condPts), time: Math.round(timePts), distance: Math.round(distPts) }
       : { condition: 0, time: 0, distance: 0 };
-    const score = scoreParts.condition + scoreParts.time + scoreParts.distance;
-    const scoreNote = accepted ? null
-      : (delivered ? 'refused: no points for a load that was not taken' : 'not delivered: no points');
+    // THE NOTE NAMES THE REASON THE LOAD WAS REFUSED, and there are two of them: the cargo is
+    // below the bottom condition tier, or the run is so late the time ladder pays nothing. A
+    // note that always blamed the cargo told a player with an intact load and a slow drive that
+    // their cargo was at fault. The threshold is the ladder's own bottom rung, not the pay floor.
+    const cargoOut = condFactor <= 0;
+    const lateOut = timeFactor <= 0;
+    const refuseFloorPct = Math.round(this.o.conditionTiers[this.o.conditionTiers.length - 1][0]);
+    const scoreNote = accepted ? '' : !delivered
+      ? 'No score: ' + Math.round(Math.max(0, this.routeM - this.distanceM)) + ' m short of the drop.'
+      : 'No score: ' + (cargoOut && lateOut
+        ? 'the load is ' + lateText(lateSec) + ' late and the cargo is at ' + Math.round(this.condition) + '%'
+        : lateOut
+          ? 'the load is ' + lateText(lateSec) + ' late, past the point the customer takes it'
+          : 'cargo at ' + Math.round(this.condition) + '%, below the ' + refuseFloorPct + '% the customer accepts') +
+        '. A refused load pays and scores nothing.';
 
     const fuelUsedL = this.fuelUsedL;
     const fuelCost = Math.round(fuelUsedL * this.o.fuelPricePerL * 100) / 100;
@@ -528,7 +605,7 @@ export class Run {
       damagePerImpact: (this.impacts.barrier + this.impacts.traffic) > 0
         ? Math.round((this.damageTotal / (this.impacts.barrier + this.impacts.traffic)) * 10) / 10 : 0,
       score,
-      breakdown: scoreParts,
+      breakdown,
       scoreNote,
       payBase,
       timeFactor,
@@ -587,11 +664,13 @@ export class Run {
     return [
       r.refused ? 'REFUSED' : (r.delivered ? 'DELIVERED' : 'NOT DELIVERED'),
       r.scoreNote
-        ? 'score ' + r.score + '  (' + r.scoreNote + ')'
+        ? 'score 0  ' + r.scoreNote
         : 'score ' + r.score + '  (condition ' + r.breakdown.condition + ', time ' + r.breakdown.time + ', distance ' + r.breakdown.distance + ')',
-      'cargo ' + r.condition + '%  ' + (r.impacts.barrier + r.impacts.traffic) +
-        ((r.impacts.barrier + r.impacts.traffic) === 1 ? ' impact (' : ' impacts (') +
-        r.impacts.traffic + ' traffic, ' + r.impacts.barrier + ' rail)  ' + r.damagePerImpact + ' pts each',
+      'cargo ' + r.condition + '%  ' + ((r.impacts.barrier + r.impacts.traffic) === 0
+        ? 'no impacts'
+        : (r.impacts.barrier + r.impacts.traffic) +
+          ((r.impacts.barrier + r.impacts.traffic) === 1 ? ' impact (' : ' impacts (') +
+          r.impacts.traffic + ' traffic, ' + r.impacts.barrier + ' rail)  ' + r.damagePerImpact + ' pts each'),
       'pay ' + r.payout + ' of ' + r.payBase + '  (time ' + r.timeFactor + 'x, cargo ' + r.conditionFactor + 'x)',
       'fuel ' + r.fuelUsedL + ' L  =  ' + r.fuelCost + '   tolls ' + r.tolls +
         (r.offroadM ? '   off-road ' + r.offroadM + ' m' : ''),

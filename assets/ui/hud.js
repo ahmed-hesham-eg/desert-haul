@@ -404,7 +404,11 @@
          and full distance reads as one story instead of two. Formatted, never
          summed - the panel does no arithmetic on the game's numbers. */
       const bd = rep.breakdown && typeof rep.breakdown === 'object' ? rep.breakdown : null;
-      const bdTxt = bd ? ['condition', 'time', 'distance']
+      /* A zero score with a zero breakdown is not a breakdown, it is a void run:
+         the note says why and the three zeros beside it would only be noise. */
+      const bdZero = !!bd && ['condition', 'time', 'distance']
+        .every((k) => bd[k] == null || bd[k] === 0);
+      const bdTxt = bd && !(rep.score === 0 && bdZero) ? ['condition', 'time', 'distance']
         .filter((k) => bd[k] != null).map((k) => k + ' ' + num(bd[k])).join(' \u00b7 ') : null;
       const s4 = stat('score', rep.score != null ? num(rep.score) : null, null, bdTxt);
       [s1, s2, s3, s4].forEach((s) => { if (s) stats.appendChild(s); });
@@ -418,9 +422,14 @@
       if (!voidRun && rep.floored === true) {
         card.appendChild(el('p', 'dh-end__note dh-end__note--dim', 'Payout at the minimum delivery rate.'));
       }
-      if (voidRun) {
-        /* Name the toll only when one was charged: the report carries `tolls`,
-           and a gravel job with tolls 0 was being told it had paid a toll. */
+      /* THE REASON IS THE MODEL'S SENTENCE, NOT THE PANEL'S GUESS. A refusal has
+         four causes - cargo ruined, too slow, both, never arrived - and only the
+         report knows which; composing one from `condition` told late drivers
+         their cargo was at fault when it was untouched. `scoreNote` is printed
+         verbatim when the report carries it. */
+      if (rep.scoreNote) {
+        card.appendChild(el('p', 'dh-end__note', String(rep.scoreNote)));
+      } else if (voidRun) {
         const tolls = typeof rep.tolls === 'number' ? rep.tolls : 0;
         const why = loss
           ? (tolls > 0 ? ' - the fuel and the toll were still paid.' : ' - the fuel was still paid.')
