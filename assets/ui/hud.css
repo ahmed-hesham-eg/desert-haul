@@ -209,11 +209,16 @@
 
 /* ============================ minimap =================================== */
 .dh-map {
-  position: absolute;
-  left: calc(8px + env(safe-area-inset-left));
-  top: calc(8px + env(safe-area-inset-top));
-  width: clamp(64px, 26vh, 108px);
-  height: clamp(64px, 26vh, 108px);
+  /* fixed, not absolute: the map must land in the corner whatever the
+     document flow does around it, and the offset must not depend on a
+     positioned ancestor existing. 14 px clears the screen edge and the
+     safe-area inset covers a notched phone. */
+  position: fixed;
+  left: calc(14px + env(safe-area-inset-left));
+  top: calc(14px + env(safe-area-inset-top));
+  z-index: 3;
+  width: clamp(64px, 23vh, 166px);   /* his disc is 0.1037 of frame width = 166 px at 1600x720; 108 was 35 percent small and made the route a 0.8 px line */
+  height: clamp(64px, 23vh, 166px);
   border-radius: 50%;
   overflow: hidden;
   background: rgba(4, 6, 8, .82);
@@ -576,17 +581,6 @@ body.cam-cockpit .dh-icons { display: none !important; }
 
 
 /* ===== integrated strip + utility row (HUD lane) ===== */
-.dh-map {
-  position: absolute;
-  left: calc(14px + env(safe-area-inset-left));
-  top: calc(14px + env(safe-area-inset-top));
-  width: clamp(64px, 26vh, 108px);
-  height: clamp(64px, 26vh, 108px);
-  border-radius: 50%;
-  overflow: hidden;
-  background: rgba(4, 6, 8, .82);
-  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .40), 0 4px 14px rgba(0, 0, 0, .55);
-}
 .dh-map canvas { width: 100%; height: 100%; display: block; }
 .dh-map__n {
   position: absolute;
