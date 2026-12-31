@@ -1241,15 +1241,7 @@ export class Truck {
           // world transform into each element here, then parent to the truck: the stack keeps the
           // world position it was measured at and now moves with the cab.
           const truckRoot = (this && this.root) ? this.root : root;
-          truckRoot.updateMatrixWorld(true);
-          const invT = truckRoot.matrixWorld.clone().invert();
-          grp.updateMatrixWorld(true);
-          for (const ch of grp.children) {
-            ch.position.applyMatrix4(invT);
-          }
           truckRoot.add(grp);
-          const twp = truckRoot.getWorldPosition(new THREE.Vector3());
-          console.log('DASHSTACK parented to the truck root; root world ' + twp.x.toFixed(3) + ',' + twp.y.toFixed(3) + ',' + twp.z.toFixed(3));
           const at = (fx, fy, dz) => new THREE.Vector3(xL + (xR - xL) * fx, yT + (yB - yT) * fy, zAt(fx) + (dz || 0));
           const mStd = (hex, emis, rough) => new THREE.MeshStandardMaterial({
             color: hex, emissive: emis || 0x000000, emissiveIntensity: 1,
@@ -1318,6 +1310,24 @@ export class Truck {
           seam.rotation.z = -0.21;
           tags.push('E6');
 
+          // THE 6.000 m IS SUBTRACTED HERE, AFTER THE ELEMENTS EXIST. The conversion was written
+          // where the group is created, when it still had no children, so it converted nothing and
+          // the group stayed 6.000 m ahead of the dash - measured on the live page: stack world z
+          // 18.978-19.124 against the dash's 12.94-13.19, every element 7.3-7.4 m from the eye
+          // where the dash is 1.46-1.52. Convert now, then ASSERT the group's own world box, so a
+          // reparent that did not take cannot pass a lookup again.
+          {
+            truckRoot.updateMatrixWorld(true);
+            const invT = truckRoot.matrixWorld.clone().invert();
+            for (const ch of grp.children) ch.position.applyMatrix4(invT);
+            truckRoot.updateMatrixWorld(true);
+            const wb = new THREE.Box3().setFromObject(grp);
+            const okZ = wb.min.z > 12.5 && wb.max.z < 13.6;
+            console.log('DASHSTACK world z ' + wb.min.z.toFixed(3) + '-' + wb.max.z.toFixed(3)
+              + ' (dash is 12.94-13.19) ' + (okZ ? 'OK' : 'WRONG'));
+            if (!okZ) console.error('DASHSTACK PLACEMENT FAILED: world z ' + wb.min.z.toFixed(3) + '-' + wb.max.z.toFixed(3));
+            window.__DASHSTACK_Z = [wb.min.z, wb.max.z];
+          }
           console.log('DASHSTACK built: ' + tags.join(',') + ' hostScale ' + HS + ' rect ' + [xL,xR,yT,yB].map(function(n){return n.toFixed(3);}).join(','));
           // CLUSTER SHRINK: the cluster is the model's Gauge_Faces and its two needles plus the
           // kit's binnacle cowl - three separate meshes and a group, so each is scaled AND its

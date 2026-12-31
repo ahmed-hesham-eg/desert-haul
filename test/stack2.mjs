@@ -1,0 +1,14 @@
+import puppeteer from 'puppeteer-core';
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+const p=await b.newPage(); await p.setViewport({width:1598,height:719,deviceScaleFactor:1});
+const logs=[]; p.on('console',m=>{const t=m.text(); if(/DASHSTACK|CRASH/.test(t)) logs.push(t.slice(0,200));});
+await p.goto('http://127.0.0.1:8123/?cb='+Date.now(),{waitUntil:'domcontentloaded'});
+await p.waitForFunction('window.__READY===true',{timeout:60000});
+const z=await p.evaluate(()=>window.__DASHSTACK_Z||null);
+await p.evaluate(()=>{ if(window.__startGame) window.__startGame(); });
+await new Promise(r=>setTimeout(r,900));
+await p.keyboard.press('c'); await new Promise(r=>setTimeout(r,1000));
+await p.screenshot({path:'/downloads/stack-fixed-v139.png'});
+const rect=await p.evaluate(()=>{const g=window.__truck.root.getObjectByName('dashStack'); const box=new (g.position.constructor)(), wp=new (g.position.constructor)(); g.getWorldPosition(wp); return {parent: g.parent===window.__truck.root ? 'truckRoot' : (g.parent&&g.parent.name)||'?', world:wp.toArray().map(v=>+v.toFixed(3)), children:g.children.length};});
+console.log(JSON.stringify({logs,z,rect},null,1));
+await b.close();
