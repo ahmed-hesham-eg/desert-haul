@@ -2504,6 +2504,17 @@ export class Truck {
   _applyCrash(target, from) {
     const drop = from - target;
     if (!(drop > 0.05)) { this.speed = target; this.dl.v = target; this._crash = null; return; }
+    // ONE RAMP PER COLLISION, NOT ONE PER CONTACT FRAME. collideTraffic() runs on every frame
+    // the rig is touching something, so re-arming the ramp each time took a fresh 60 Hz bite and
+    // reset its clock: measured `CRASH ramp: 3 ms wall, 100 ms simulated, drop 0.24, 6 frames`
+    // where a 0.30 s ramp should take 18 steps at 60 Hz. A ramp already heading to the same
+    // target keeps its rate and its clock; only a new target starts a new ramp.
+    const live = this._crash;
+    if (live && Math.abs(live.target - target) < 0.05) {
+      this.trafficCrashTotal = +((this.trafficCrashTotal || 0) + Math.max(0, (from - target) - live.drop)).toFixed(3);
+      this.trafficImpact = +drop.toFixed(3);
+      return;
+    }
     this._crash = { target, rate: drop / 0.30, drop, t0: (typeof performance !== 'undefined' ? performance.now() : 0), simMs: 0, frames: 0 };
     this.trafficCrashTotal = +((this.trafficCrashTotal || 0) + drop).toFixed(3);
     this.trafficCrashes = (this.trafficCrashes || 0) + 1;

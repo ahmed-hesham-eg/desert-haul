@@ -285,9 +285,11 @@
      arithmetic the game does not do, so the screen cannot disagree with the
      run it describes.
      Seam: DesertHud.showEnd(report) or a 'dh:run-end' event whose detail is
-     the report. Fields read: status, job, payout, net, score, conditionPct,
-     faults[{ t, kind, desc, delta }]. Anything absent is left out rather than
-     filled with a zero, so a missing number never reads as a real one. */
+     the report. Fields read from run.finish(): title (falls back to job),
+     payout, net, condition, score, floored, delivered/refused/accepted, and
+     faults[{ at|t, kind, cause, detail, cost }]. Nothing is derived and
+     anything absent is left out rather than zero-filled, so a missing number
+     never reads as a real one. */
   (function endScreen() {
     let root = null, card = null;
     const num = (n, d) => (typeof n === 'number' && isFinite(n))
@@ -332,10 +334,16 @@
       const refused = rep.refused === true;
       const notDelivered = !refused && rep.delivered === false;
       const voidRun = refused || notDelivered;
-      const tag = rep.status || (refused ? 'LOAD REFUSED' : notDelivered ? 'NOT DELIVERED' : 'DELIVERED');
+      /* The outcome comes from the booleans, not from `status`: `status` is the
+         mission's state and reads RUNNING while the run is live. Only when the
+         report carries none of the three booleans does the string get a say. */
+      const known = refused || notDelivered || rep.delivered === true || rep.accepted === true;
+      const tag = refused ? 'LOAD REFUSED' : notDelivered ? 'NOT DELIVERED'
+        : known ? 'DELIVERED' : String(rep.status || 'RUN OVER');
       const head = el('div', 'dh-end__head');
       head.appendChild(el('span', 'dh-end__tag', String(tag)));
-      if (rep.job) head.appendChild(el('span', 'dh-end__job', String(rep.job)));
+      const jobName = rep.title != null ? rep.title : rep.job;
+      if (jobName != null) head.appendChild(el('span', 'dh-end__job', String(jobName)));
       card.appendChild(head);
 
       /* A void run pays nothing, and a ruined load can leave the net negative
@@ -351,7 +359,10 @@
          severity: red at zero, amber below half. A run that pays 118 of 235 with
          the cargo at 0 must read as "it paid what survived", not as a screen
          whose numbers disagree. */
-      const cond = rep.conditionPct;
+      /* `condition` is the report's field, 0-100. `conditionPct` was a name I
+         built against before the API was published and does not exist in it;
+         it is kept only as a read alias so an older caller still renders. */
+      const cond = rep.condition != null ? rep.condition : rep.conditionPct;
       const s3 = stat('condition', cond != null ? num(cond, 1) + '%' : null,
         cond == null ? null : (cond <= 0 ? 'dh-end__stat--bad' : (cond < 50 ? 'dh-end__stat--warn' : null)));
       const s4 = stat('score', rep.score != null ? num(rep.score) : null);
@@ -360,6 +371,12 @@
       /* The note says what happened once, not twice: the tag already carries
          REFUSED / NOT DELIVERED. When the net is negative it says where the
          money went, because a loss with no payout needs an explanation. */
+      /* `floored` means the payout came from the 50 percent delivery floor, not
+         from the multipliers. Saying so is the difference between a number the
+         player can account for and one that looks like arithmetic that failed. */
+      if (!voidRun && rep.floored === true) {
+        card.appendChild(el('p', 'dh-end__note dh-end__note--dim', 'Payout at the minimum delivery rate.'));
+      }
       if (voidRun) {
         const why = loss ? ' - the fuel and the toll were still paid.'
           : ' - nothing was paid for this run.';
@@ -389,7 +406,8 @@
           li.appendChild(el('time', null, clock(at)));
           li.appendChild(el('i', 'dh-end__kind dh-end__kind--' + String(f.kind || 'x').toLowerCase(), String(f.kind || '')));
           li.appendChild(el('span', 'dh-end__desc', detail ? cause + ' (' + detail + ')' : cause));
-          if (cost != null && cost !== '') {
+          /* a zero cost is not information - START and DELIVERY carry one */
+          if (cost != null && cost !== '' && !(typeof cost === 'number' && cost === 0)) {
             const d = typeof cost === 'number' ? (cost > 0 ? '+' : '') + num(cost, 1) : String(cost);
             li.appendChild(el('b', 'dh-end__delta', d));
           }
