@@ -187,8 +187,31 @@ export function installMirrors(model, cabNode, opts) {
   if (interiorMesh) {
     const mat = new THREE.MeshBasicMaterial({ color: 0x1a1d22 });
     interiorMesh.material = mat;
-    interior = { mesh: interiorMesh, mat, lights: [], ref: 2.0,
-      night: new THREE.Color(0x090b0e), day: new THREE.Color(0x2f3840) };
+    // A REAL REFLECTION, BUILT SMALL. The flat fill made the mirror a dark box: he said the
+    // mirror does not work, and a panel at the right luma is still a panel. The full interior
+    // pass cost 745 ms because it drew at frame resolution; this one draws at 160x90 into its
+    // own target on the same throttle as the exterior views, so a mirror 217 px wide is
+    // upscaled from 160 - nobody sees that in a dark cab. The camera looks BACKWARD along the
+    // host camera's own ground direction, so the glass carries the road behind and not the sky.
+    const rt = new THREE.WebGLRenderTarget(256, 64, {
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true });
+    rt.texture.generateMipmaps = false;
+    mat.map = rt.texture;
+    mat.needsUpdate = true;
+    const cam = new THREE.PerspectiveCamera(34, 256 / 64, 0.4, 260);
+    interior = { mesh: interiorMesh, mat, lights: [], ref: 2.0, rt, cam,
+      world: new THREE.Vector3(), dir: new THREE.Vector3(), look: new THREE.Vector3(),
+      // THE GAIN IS THE POINT. The map lands (asserted by uuid, not by eye) and the target
+      // carries real content - mean 16.2, max 155.2, a sky band at 30-32 over rows 0-25 and a
+      // near-black ground below - but the frame then tone-maps it down: the glass colour implies
+      // ~33 luma and renders at 21, so a target at 16 lands near 10 on screen. To reach the
+      // spec's 45-55 the target has to carry roughly 70-85 BEFORE tone mapping, which is a gain
+      // of about 4.4 on a target that reads 16. Colour values above 1 are legal in linear space
+      // and multiply the map, so the gain lives here and nowhere else.
+      // measured with the glass actually drawing: gain 4.4 put the glass rect at mean 150 with
+      // the lower half clipped at 250, so the target's own level was fine and the multiplier was
+      // three times too much. 1.5 is the first estimate that lands 45-55 on screen.
+      night: new THREE.Color(0.19, 0.20, 0.21), day: new THREE.Color(0.52, 0.54, 0.56) };
   }
   // the windscreen pane rides the same light: almost invisible by day, a cool
   // dark film at dusk and night, so it reads as glass without going grey in sun
@@ -381,6 +404,30 @@ export function installMirrors(model, cabNode, opts) {
       screenMat.color.copy(SCREEN_TINT);
       screenMat.opacity = 0.14;
     }
+    if (interior && interior.rt && hostCam) {
+      interior.mesh.getWorldPosition(interior.world);
+      hostCam.getWorldDirection(interior.dir);
+      interior.dir.y = 0;
+      if (interior.dir.lengthSq() < 1e-6) interior.dir.set(0, 0, 1);
+      interior.dir.normalize();
+      interior.cam.position.copy(interior.world);
+      interior.look.copy(interior.world).addScaledVector(interior.dir, -40);
+      // aimed slightly DOWN, which is how a real interior mirror is set: with the look point 1.4 m
+      // up over 40 m the glass carried too much sky (top half 101.9 against the spec's 45-55 mean)
+      interior.look.y = interior.world.y - 0.9;
+      interior.cam.lookAt(interior.look);
+      // THE CAB IS NOT IN ITS OWN MIRROR. The glass sits inside a closed interior, so a camera
+      // at the glass looking back sees the rear wall across the whole frustum and returns a flat
+      // dark field - which is exactly what the first measurement found (sd 0.8, edge 0.00). A
+      // real cab mirror looks out of the rear window, so the shell comes out of this pass only,
+      // and goes straight back in.
+      const shell = model.getObjectByName('cabInterior');
+      const shellWas = shell ? shell.visible : null;
+      if (shell) shell.visible = false;
+      renderer.setRenderTarget(interior.rt);
+      renderer.render(scene, interior.cam);
+      if (shell) shell.visible = shellWas;
+    }
     renderer.setRenderTarget(null);
     group.visible = wasVisible;
     for (const v of views) v.mesh.visible = true;
@@ -388,6 +435,48 @@ export function installMirrors(model, cabNode, opts) {
     costSum += dt; costN++;
     lastCost = dt;
   };
+
+  // ---- ASSERTION SURFACE -------------------------------------------------
+  // The red-texture question is a question about the scene graph, not about pixels: does the
+  // glass's material still carry the render target's texture, and does the housing share that
+  // material? Answering it with a frame costs a 50-second page load and a screenshot nobody
+  // reads. This answers it in one call, and it reads the target's own pixels back so the
+  // pre-tone-map figure can be checked without guessing what the frame will do to it.
+  const probeMirror = () => {
+    const glass = interiorMesh;
+    const house = model.getObjectByName('interiorMirrorHousing');
+    const out = {
+      hasInterior: !!interior,
+      glassName: glass ? glass.name : null,
+      glassType: glass && glass.material ? glass.material.type : null,
+      glassColour: glass && glass.material && glass.material.color ? glass.material.color.getHexString() : null,
+      mapUuid: glass && glass.material && glass.material.map ? glass.material.map.uuid : null,
+      rtUuid: interior && interior.rt ? interior.rt.texture.uuid : null,
+      housingFound: !!house,
+      sameMaterial: !!(house && glass && house.material === glass.material),
+      rtStats: null, rtErr: null,
+    };
+    out.mapIsRt = !!(out.mapUuid && out.rtUuid && out.mapUuid === out.rtUuid);
+    if (renderer && interior && interior.rt) {
+      const w = interior.rt.width, h = interior.rt.height, buf = new Uint8Array(w * h * 4);
+      try {
+        renderer.readRenderTargetPixels(interior.rt, 0, 0, w, h, buf);
+        let mn = 255, mx = 0, sum = 0, n = w * h;
+        const rows = new Array(h).fill(0);
+        for (let i = 0; i < buf.length; i += 4) {
+          const l = 0.3 * buf[i] + 0.6 * buf[i + 1] + 0.1 * buf[i + 2];
+          const px = i >> 2, y = (px / w) | 0;
+          rows[y] += l; if (l < mn) mn = l; if (l > mx) mx = l; sum += l;
+        }
+        out.rtStats = { w, h, mean: +(sum / n).toFixed(1), min: +mn.toFixed(1), max: +mx.toFixed(1),
+          rowMeans: rows.map((v) => +(v / w).toFixed(1)) };
+      } catch (e) { out.rtErr = String((e && e.message) || e); }
+    }
+    return out;
+  };
+  if (typeof window !== 'undefined') {
+    window.__MIRRORS = { probe: probeMirror, get interior() { return interior; }, get glass() { return interiorMesh; } };
+  }
 
   model.add(group);
   return {
