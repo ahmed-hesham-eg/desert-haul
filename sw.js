@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v70';   // v69: traffic (24 same-direction vehicles, 2 draw calls, near lane at 2.15 m to the right) and mirrors (two heads, four reflection targets, warmed behind the loading bar)
+const CACHE = 'desert-haul-v71';   // v71: adaptive resolution floor 0.50 (68 ms/frame at 0.70 vs 0.50, measured), rail contact correction, pathPlace exposed to the HUD map as window.__path
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
