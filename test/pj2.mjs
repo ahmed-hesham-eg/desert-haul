@@ -1,0 +1,12 @@
+import puppeteer from 'puppeteer-core';
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']});
+const p=await b.newPage(); await p.setViewport({width:844,height:390,isMobile:true,hasTouch:true});
+const errs=[]; p.on('console',m=>{if(m.type()==='error')errs.push(m.text().slice(0,160));});
+await p.goto('http://127.0.0.1:8123/?cb='+Date.now(),{waitUntil:'domcontentloaded'});
+await p.waitForFunction('window.__READY===true',{timeout:70000});
+const geo=await p.evaluate(()=>{ const b=document.getElementById('jobsBtn'); const r=b.getBoundingClientRect(); const cx=r.left+r.width/2, cy=r.top+r.height/2; const el=document.elementFromPoint(cx,cy); const cs=getComputedStyle(b); return {rect:[Math.round(r.left),Math.round(r.top),Math.round(r.width),Math.round(r.height)], cx:Math.round(cx), cy:Math.round(cy), hit:el?el.tagName+'#'+el.id+'.'+el.className:null, disp:cs.display, vis:cs.visibility, op:cs.opacity, pe:cs.pointerEvents, z:cs.zIndex}; });
+await p.mouse.click(geo.cx, geo.cy);
+await new Promise(r=>setTimeout(r,700));
+const after=await p.evaluate(()=>({open: !!(window.DesertJobs&&window.DesertJobs.isOpen&&window.DesertJobs.isOpen()), started: !!(window.__STATS&&window.__STATS.started)||document.body.classList.contains('playing'), startOn: document.getElementById('start').className}));
+console.log(JSON.stringify({geo,after,errs:errs.slice(0,4)},null,1));
+await b.close();
