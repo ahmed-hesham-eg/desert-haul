@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v81';   // v81: cockpit r6+r7 - kit normalised to the holder's real units (0.0774), so the whole cabin appears; header at 32; wheel world diameter OD
+const CACHE = 'desert-haul-v82';   // v82: cockpit r8+r9 - kit z origin +1.78 m (dash, vents, A-pillars come forward), full Vector3 wheel un-ovaled, OD 0.377, clearAround radius in model units, mirror z logged; eye pitched up 2.4 deg
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

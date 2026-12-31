@@ -1082,6 +1082,15 @@ export class Truck {
       // that later.
       const kit = dressCab(holder, wheelRig);
       this.cabKit = kit;
+      // Object_6 is the MODEL's own 0.533 m rim. The kit hides it at dress time, but it came back
+      // visible on v81 at world z 10.56 - 1.17 m behind the eye, so it does not render yet. That
+      // makes it a latent double wheel: anything that moves the cab or the eye brings a second rim
+      // in behind the kit's. Hidden here, explicitly, by name, after everything else has run.
+      {
+        let hid = 0;
+        root.traverse((o) => { if (o.isMesh && /^Object_6$/.test(o.name || '') && o.visible) { o.visible = false; hid++; } });
+        console.log('MODEL WHEEL re-hidden: Object_6 x' + hid);
+      }
       if (kit) console.log('CABKIT dressed: ' + kit.calls + ' parts, roof cut ' + kit.roofCut);
       // RE-POINT: the inline wheel this file used to build created a node named `steeringRim`, and
       // two blocks below this one look that name up - the cluster shift and the cluster cowl. The
@@ -1451,7 +1460,7 @@ export class Truck {
     // to 1.356 m ahead of it. In cabPivot space, so the cab's absolute position does not matter.
     // window.__CAB_EYE (set from URL params in main.js) overrides this whole object - a build that
     // "did not move" may simply have been overridden.
-    const EY = 2.461, EZ = 5.735, TILT = 2.00;
+    const EY = 2.461, EZ = 5.735, TILT = -0.40;  // was 2.00: the horizon sat at 36 percent of frame height, his centre column reads 43.8, which is 7.8 percent = about 2.4 degrees up. Negative TILT aims the eye target ABOVE the eye, which pushes the horizon DOWN the frame.
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.568, y: EY, z: EZ, tx: 0.568, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
     // A rigid eye means the whole dash swings up the frame on every throttle input - 12 percent
@@ -1473,9 +1482,7 @@ export class Truck {
     // the eye moved back 0.31 m, which is the direction that walks the camera into the seat back.
     // Clear the geometry around the eye's WORLD position - the local (0,0,0) it carries would
     // clear around the cab's origin and look exactly like a seat-clipping bug.
-    // The eye's WORLD position is only real once the cab is under the scene: at construction
-    // getWorldPosition() returns the local offset (z 5.735, 6 m behind the driver). Runs once,
-    // from update().
+    // the eye's world position is only real once the cab is under the scene; runs once from update()
     this.clearAroundEye = () => {
       const kit = this.cabKit;
       if (!kit || !kit.clearAround) return false;
