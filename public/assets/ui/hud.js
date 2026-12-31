@@ -270,6 +270,110 @@
     requestAnimationFrame(frame);
   })();
 
+  /* ---- 6e. end screen ---------------------------------------------------
+     The run report, laid out to be read after the fact: what the job paid,
+     what it cost in condition, the score, and every fault with the time it
+     happened and what caused it. Data in, pixels out - no scoring here and no
+     arithmetic the game does not do, so the screen cannot disagree with the
+     run it describes.
+     Seam: DesertHud.showEnd(report) or a 'dh:run-end' event whose detail is
+     the report. Fields read: status, job, payout, net, score, conditionPct,
+     faults[{ t, kind, desc, delta }]. Anything absent is left out rather than
+     filled with a zero, so a missing number never reads as a real one. */
+  (function endScreen() {
+    let root = null, card = null;
+    const num = (n, d) => (typeof n === 'number' && isFinite(n))
+      ? n.toLocaleString('en-US', { maximumFractionDigits: d == null ? 0 : d }) : null;
+    const clock = (t) => {
+      if (typeof t === 'number') {
+        const m = Math.floor(t / 60), sec = Math.floor(t % 60);
+        return m + ':' + (sec < 10 ? '0' : '') + sec;
+      }
+      return typeof t === 'string' ? t : '';
+    };
+    const el = (tag, cls, text) => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text != null) e.textContent = text;
+      return e;
+    };
+    function build() {
+      if (root) return;
+      root = el('div', 'dh-end');
+      root.id = 'dhEnd';
+      card = el('div', 'dh-end__card');
+      root.appendChild(card);
+      root.addEventListener('click', (e) => { if (e.target === root) hide(); });
+      document.body.appendChild(root);
+    }
+    function stat(label, value, cls) {
+      if (value == null) return null;
+      const w = el('div', 'dh-end__stat' + (cls ? ' ' + cls : ''));
+      w.appendChild(el('b', null, value));
+      w.appendChild(el('em', null, label));
+      return w;
+    }
+    function show(rep) {
+      if (!rep || typeof rep !== 'object') return;
+      build();
+      card.textContent = '';
+      const head = el('div', 'dh-end__head');
+      head.appendChild(el('span', 'dh-end__tag', rep.status || 'RUN OVER'));
+      if (rep.job) head.appendChild(el('span', 'dh-end__job', String(rep.job)));
+      card.appendChild(head);
+
+      const stats = el('div', 'dh-end__stats');
+      const money = (n) => (n == null ? null : n.toLocaleString('en-US'));
+      const s1 = stat('net', rep.net != null ? money(rep.net) : null, 'dh-end__stat--lead');
+      const s2 = stat('payout', rep.payout != null ? money(rep.payout) : null);
+      const s3 = stat('condition', rep.conditionPct != null ? num(rep.conditionPct, 1) + '%' : null);
+      const s4 = stat('score', rep.score != null ? num(rep.score) : null);
+      [s1, s2, s3, s4].forEach((s) => { if (s) stats.appendChild(s); });
+      if (stats.childNodes.length) card.appendChild(stats);
+
+      const faults = Array.isArray(rep.faults) ? rep.faults : [];
+      const fl = el('div', 'dh-end__faults');
+      const fh = el('div', 'dh-end__fh');
+      fh.appendChild(el('span', null, faults.length === 1 ? 'fault' : 'faults'));
+      fh.appendChild(el('b', null, String(faults.length)));
+      fl.appendChild(fh);
+      if (!faults.length) {
+        fl.appendChild(el('p', 'dh-end__none', 'clean run - nothing logged'));
+      } else {
+        const ul = el('ul', 'dh-end__list');
+        faults.forEach((f) => {
+          const li = el('li', 'dh-end__row');
+          li.appendChild(el('time', null, clock(f.t)));
+          li.appendChild(el('i', 'dh-end__kind dh-end__kind--' + String(f.kind || 'x').toLowerCase(), String(f.kind || '')));
+          li.appendChild(el('span', 'dh-end__desc', String(f.desc || '')));
+          if (f.delta != null && f.delta !== '') {
+            const d = typeof f.delta === 'number' ? (f.delta > 0 ? '+' : '') + num(f.delta, 1) : String(f.delta);
+            li.appendChild(el('b', 'dh-end__delta', d));
+          }
+          ul.appendChild(li);
+        });
+        fl.appendChild(ul);
+      }
+      card.appendChild(fl);
+      const go = el('button', 'dh-end__go', 'CONTINUE');
+      go.type = 'button';
+      go.addEventListener('click', hide);
+      card.appendChild(go);
+      root.classList.add('on');
+    }
+    function hide() { if (root) root.classList.remove('on'); }
+    /* hud.js assigns window.DesertHud itself further down this file, so the
+       seam is bound on the next tick to land on the object the game keeps -
+       binding it here would be overwritten a few lines later. */
+    setTimeout(() => {
+      const api = window.DesertHud = window.DesertHud || {};
+      api.showEnd = show;
+      api.hideEnd = hide;
+      api.isEndOpen = () => !!(root && root.classList.contains('on'));
+    }, 0);
+    window.addEventListener('dh:run-end', (e) => show(e && e.detail));
+  })();
+
   /* ---- 6c. quality choice ------------------------------------------------
      The row already works on the shipped build (qCap in main.js, honoured at
      setPixelRatio), but the pick is not kept across a reload. Store it, show

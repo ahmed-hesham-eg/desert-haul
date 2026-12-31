@@ -25,6 +25,19 @@
 // the build's own ROAD_LEN. 2,003 m is the length world.js builds today.
 export const JOB_DEFAULTS = { routeLengthM: 2003 };
 
+// THE UNIT IS THE GAME'S OWN CREDITS. Not EGP, not dollars, not any real
+// currency: a job board needs a pay figure and this build has no economy to
+// take one from, so the numbers are authored design data and are labelled as
+// credits wherever they are shown.
+//
+// THE PAY SCALE IS SET AGAINST THE FUEL BILL, not against a real currency.
+// Fuel is measured from the truck (about 2.1 L over this route) and priced at
+// 3.6 credits a litre in RUN_DEFAULTS, so a run's diesel is 7.56 credits: 12.6
+// percent of the cheapest job's pay and 7.9 percent of the dearest, before the
+// cement job's toll adds 12 more. That share is the whole design: at the first
+// pass (pay 480-820, fuel 1.45/L) diesel was half a percent of the payout and
+// the economy was a row in a table rather than a system.
+//
 // targetKmh is the average speed the deadline assumes over the whole route.
 // 36 km/h is a relaxed run; 52 km/h means holding most of the road near the
 // truck's comfortable top speed, which is why that job pays the most.
@@ -34,7 +47,7 @@ export const JOBS = [
     title: 'Bagged gravel',
     cargo: 'bagged gravel',
     weightT: 22,
-    pay: 480,
+    pay: 60,
     targetKmh: 36,
     toll: 0,
     // how much of an impact the cargo passes on. Gravel in bags barely cares.
@@ -46,7 +59,7 @@ export const JOBS = [
     title: 'Water tanks',
     cargo: 'water tanks',
     weightT: 16,
-    pay: 640,
+    pay: 78,
     targetKmh: 44,
     toll: 0,
     fragility: 1.0,
@@ -57,9 +70,9 @@ export const JOBS = [
     title: 'Cement pallets',
     cargo: 'cement pallets',
     weightT: 26,
-    pay: 820,
+    pay: 96,
     targetKmh: 52,
-    toll: 35,
+    toll: 12,
     // pallets are the fragile one: the same jolt costs this cargo more.
     fragility: 1.2,
     note: 'Heaviest, tightest, and the only route with a toll. Pays the most and punishes a bad line.',
@@ -102,8 +115,9 @@ export class JobBoard {
       routeM: this.routeLengthM,
       deadlineSec,
       // what the job is worth per tonne, so a player can see why the heavy
-      // tight job pays more than the light loose one
-      payPerTonne: j.weightT > 0 ? Math.round(j.pay / j.weightT) : null,
+      // tight job pays more than the light loose one. One decimal, because the
+      // three jobs round to 3 / 5 / 4 as integers and that hides the whole point.
+      payPerTonne: j.weightT > 0 ? Math.round((j.pay / j.weightT) * 10) / 10 : null,
     };
   }
 

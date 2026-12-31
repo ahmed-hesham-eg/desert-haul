@@ -106,10 +106,11 @@ eq('clean condition', A.condition, 100);
 eq('clean score (full marks)', A.score, 1000);
 eq('clean breakdown', A.breakdown.condition + '/' + A.breakdown.time + '/' + A.breakdown.distance, '500/300/200');
 eq('clean delivered', A.delivered, true);
-eq('clean payout is the full pay', A.payout, 640);
+eq('clean payout is the full pay', A.payout, 78);
 near('clean fuel used', A.fuelUsedL, 2.1, 0.001);
-near('clean fuel cost', A.fuelCost, 3.05, 0.001);
-near('clean net', A.net, 636.95, 0.001);
+near('clean fuel cost', A.fuelCost, 7.56, 0.001);
+near('clean fuel share of pay', A.fuelSharePct, 9.7, 0.05);
+near('clean net', A.net, 70.44, 0.001);
 eq('clean log has 2 entries (start, delivery)', A.faults.length, 2);
 ok('clean log has no impact', !A.faults.some((f) => f.kind === 'impact'));
 
@@ -126,7 +127,8 @@ for (const s of drive({
 })) crash.tick(s);
 const B = crash.finish({ t: 185, odometer: ROUTE, litresUsed: 2.4 });
 console.log('  score ' + B.score + '  condition ' + B.condition + '%  payout ' + B.payout +
-  '  (time ' + B.timeFactor + 'x, cargo ' + B.conditionFactor + 'x)  net ' + B.net);
+  '  (time ' + B.timeFactor + 'x, cargo ' + B.conditionFactor + 'x)  net ' + B.net +
+  '  fuel share ' + B.fuelSharePct + '%');
 console.log('  faults (' + B.faults.length + '):\n' + crash.faultLogText().split('\n').map((l) => '    ' + l).join('\n'));
 eq('rail damage (0.42 m at 58 km/h)', 100 - B.condition, 27);
 eq('one scored barrier event', B.impacts.barrier, 1);
@@ -135,7 +137,8 @@ eq('crash condition', B.condition, 73);
 eq('crash score', B.score, 788);
 eq('late 21 s of 164 = 13 percent -> 0.6x pay', B.timeFactor, 0.6);
 eq('cargo at 73 percent -> 0.85x pay', B.conditionFactor, 0.85);
-eq('crash payout', B.payout, 326);
+eq('crash payout', B.payout, 40);
+near('crash net', B.net, 31.36, 0.001);
 eq('crash log has 5 entries (start, 2 impacts, deadline, delivery)', B.faults.length, 5);
 ok('deadline line is in the log', B.faults.some((f) => f.kind === 'deadline'));
 ok('the two logs are visibly different', crash.faultLogText() !== clean.faultLogText());
@@ -146,38 +149,54 @@ ok('a nudge below 0.05 m/s is not scored', (() => {
   return r.finish({ t: 164, odometer: ROUTE, litresUsed: 2 }).impacts.traffic === 0;
 })());
 
-/* ---- C: three jobs, one identical drive -------------------------------- */
-console.log('\n=== C. THREE JOBS, THE SAME 164 s DRIVE (3.4 net margin) ===');
-const same = drive({ metres: ROUTE, seconds: 164, litres: 2.1 });
-const margins = [];
-for (const id of ['gravel', 'water', 'cement']) {
+/* ---- C: three jobs, three paces ---------------------------------------- */
+// The economy's whole claim is that the best job depends on how fast you can
+// actually drive. Three paces, the same route, the same 2.1 L: the ranking has
+// to change every time, and it has to change for the authored reasons (pay,
+// toll, and the deadline each job sets) rather than by luck.
+console.log('\n=== C. THREE JOBS AT THREE PACES (3.4 net margin) ===');
+function driveJob(id, seconds, litres) {
   const job = new JobBoard({ routeLengthM: ROUTE }).accept(id);
-  const r = new Run(job).start({ t: 0, litresUsed: 400, odometer: 0 });
-  for (const s of same) r.tick(s);
-  const rep = r.finish({ t: 164, odometer: ROUTE, litresUsed: 2.1 });
-  margins.push(rep);
-  console.log('  ' + id.padEnd(7) + ' pay ' + String(rep.payBase).padStart(4) +
-    ' x' + rep.timeFactor + ' = ' + String(rep.payout).padStart(4) +
-    '  - fuel ' + rep.fuelCost + ' - toll ' + rep.tolls + '  = NET ' + rep.net +
-    (rep.lateSec ? '   (' + rep.lateSec + ' s late on a ' + formatClock(rep.deadlineSec) + ' deadline)' : '   (on time)'));
+  const r = new Run(job).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (const s of drive({ metres: ROUTE, seconds, litres })) r.tick(s);
+  return r.finish({ t: seconds, odometer: ROUTE, litresUsed: litres });
 }
-eq('gravel nets the same as water when the drive is the same pace? no - gravel is looser', margins[0].timeFactor, 1);
-eq('water is on time at exactly its deadline', margins[1].lateSec, 0);
-eq('cement is late on the same drive', margins[2].lateSec, 25);
-ok('the three margins are all different',
-  new Set(margins.map((m) => m.net)).size === 3,
-  margins.map((m) => m.net).join(' / '));
-ok('the tolled job still nets more than gravel when driven fast', (() => {
-  const job = new JobBoard({ routeLengthM: ROUTE }).accept('cement');
-  const r = new Run(job).start({ t: 0, litresUsed: 0 });
-  for (const s of drive({ metres: ROUTE, seconds: 139, litres: 2.1 })) r.tick(s);
-  return r.finish({ t: 139, odometer: ROUTE, litresUsed: 2.1 }).net > margins[0].net;
-})());
+const IDS = ['gravel', 'water', 'cement'];
+const paces = [
+  { name: 'fast  139 s', seconds: 139, want: ['cement', 'water', 'gravel'] },
+  { name: 'middle 164 s', seconds: 164, want: ['water', 'gravel', 'cement'] },
+  { name: 'slow  185 s', seconds: 185, want: ['gravel', 'water', 'cement'] },
+];
+const runs = {};
+for (const pace of paces) {
+  const reps = IDS.map((id) => driveJob(id, pace.seconds, 2.1));
+  const order = reps.slice().sort((a, b) => b.net - a.net).map((r) => r.job);
+  runs[pace.name] = reps;
+  console.log('  ' + pace.name);
+  for (const r of reps) {
+    console.log('    ' + r.job.padEnd(7) + ' pay ' + String(r.payBase).padStart(3) +
+      ' x' + r.timeFactor + ' = ' + String(r.payout).padStart(3) +
+      '  - fuel ' + r.fuelCost.toFixed(2) + ' (' + r.fuelSharePct + '%) - toll ' + String(r.tolls).padStart(2) +
+      '  = NET ' + String(r.net).padStart(7) + (r.lateSec ? '   ' + r.lateSec + ' s late' : '   on time'));
+  }
+  ok('ranking at ' + pace.name, order.join(',') === pace.want.join(','), order.join(' > '));
+}
+const fast = runs['fast  139 s'];
+eq('the tolled job wins when it is driven to its deadline', fast[2].net > fast[1].net, true);
+eq('and it loses when driven at the middle pace', runs['middle 164 s'][2].net < runs['middle 164 s'][1].net, true);
+eq('and it costs money when it is driven slowly', runs['slow  185 s'][2].net < 0, true);
+eq('no two paces rank the three jobs the same', new Set(paces.map((p) => p.want.join(','))).size, 3);
+near('gravel diesel share of its pay', fast[0].fuelSharePct, 12.6, 0.05);
+near('water diesel share of its pay', fast[1].fuelSharePct, 9.7, 0.05);
+near('cement diesel share of its pay', fast[2].fuelSharePct, 7.9, 0.05);
+near('cement running cost with the toll', (fast[2].fuelCost + fast[2].tolls) / fast[2].payBase * 100, 20.375, 0.001);
+ok('every pace leaves three different margins',
+  paces.every((p) => new Set(runs[p.name].map((r) => r.net)).size === 3));
 
 /* ---- D: inputs that are named, not invented ---------------------------- */
 console.log('\n=== D. NAMED INPUTS ===');
-eq('fuel price default is a stated placeholder', RUN_DEFAULTS.fuelPricePerL, 1.45);
-eq('tolls default to the job own toll', margins[2].tolls, 35);
+eq('fuel price default is authored and stated', RUN_DEFAULTS.fuelPricePerL, 3.6);
+eq('tolls default to the job own toll', fast[2].tolls, 12);
 ok('a toll override is honoured', (() => {
   const job = new JobBoard({ routeLengthM: ROUTE }).accept('cement');
   const r = new Run(job, { tollsPaid: 0 }).start({ t: 0, litresUsed: 0 });
@@ -186,7 +205,7 @@ ok('a toll override is honoured', (() => {
 })());
 ok('the report is plain JSON and survives a round trip', (() => {
   const back = JSON.parse(JSON.stringify(B));
-  return back.score === 788 && back.faults.length === 5 && back.faults[1].cause.includes('rail');
+  return back.score === 788 && back.faults.length === 5 && back.faults[1].cause.includes('rail') && back.fuelSharePct > 0;
 })());
 
 console.log('\n' + (failures ? failures + ' FAILURE(S)' : 'ALL CHECKS PASS') + '\n');
