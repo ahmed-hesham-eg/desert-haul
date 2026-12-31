@@ -643,7 +643,12 @@ export class Truck {
       // The Scania GLB is the whole truck, not just the cab. In the driver's seat we
       // only want the interior: keep the cabin shell, the wheel, the column and the
       // two needles, hide the body, glass, chassis and wheels.
-      const KEEP = ['Object_17', 'Object_18', 'Object_6', 'SteeringWheel', 'SteeringColumn', 'Needle_Speedo', 'Needle_Tacho', 'Gauge_Faces'];
+      // The model's own instrument face and its two needles are NOT kept any more: the cockpit
+      // kit draws the whole cluster (six gauges, centre column, its own needles) on a canvas, and
+      // the model's Gauge_Faces was sitting in front of it - which is why the kit's cluster never
+      // appeared in any frame and the instrument kept reading as a placeholder. Keeping them was
+      // right while the kit had no cluster. Revert by putting the three names back in this array.
+      const KEEP = ['Object_17', 'Object_18', 'Object_6', 'SteeringWheel', 'SteeringColumn'];
       let kept = 0, hidden = 0;
       root.traverse((o2) => {
         if (!o2.isMesh) return;
@@ -1492,7 +1497,11 @@ export class Truck {
       this.eyeRig.updateWorldMatrix(true, true);
       const eyeW = this.eye.getWorldPosition(new THREE.Vector3());
       kit.clearAround(eyeW);
-      console.log('CLEARAROUND at eye world ' + eyeW.toArray().map((v) => v.toFixed(3)).join(','));
+      // Print the three values that decide whether a "wall" frame is real: where the page was
+      // loaded from, whether the eye was overridden by a URL parameter, and where the camera is.
+      console.log('CLEARAROUND at eye world ' + eyeW.toArray().map((v) => v.toFixed(3)).join(',')
+        + ' | href ' + (typeof location !== 'undefined' ? location.href : 'n/a')
+        + ' | __CAB_EYE ' + (typeof window !== 'undefined' && window.__CAB_EYE ? JSON.stringify(window.__CAB_EYE) : 'unset'));
       return true;
     };
     console.log('CLEARAROUND deferred to the first update');

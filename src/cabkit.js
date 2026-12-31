@@ -85,6 +85,10 @@ function collector() {
       const merged = mergeGeometries(list, false);
       if (!merged) continue;
       const mesh = new THREE.Mesh(merged, M[key]);
+      // NAME EVERY KIT MESH. Merged by material, the kit is a dozen meshes and none of them had a
+      // name, so no external scan, hide or exclusion could address one without counting them. A
+      // `kit_<material>` name costs nothing and makes the kit addressable from outside.
+      mesh.name = 'kit_' + key;
       mesh.receiveShadow = true;
       mesh.castShadow = false;
       parent.add(mesh);
@@ -944,17 +948,25 @@ function dressCabInner(holder, wheelRig, setStage) {
     // wheel sat. When the raked frame lands, this line is the whole correction - nothing else needs
     // re-deriving, because the rake is applied about the wheel's own centre and moving the centre
     // does not change the angle.
-    // 0.28 is the briefed drop. The rake is expected to want roughly 0.14 of it back, which reads
-    // 0.14 here. Change this number, not the arithmetic below it.
-    const WHEEL_DROP = 0.28;
+    // 0.20, set from the first raked frame: the rim's apex sat at row 565 against his 470-480, so
+    // 85 px too low, and at 1.2016 m with the 1298 px focal that is 0.078 m - 0.28 less 0.078
+    // rounds to 0.20. Change this number, not the arithmetic below it.
+    const WHEEL_DROP = 0.20;
     {
       wheelRig.mount.updateWorldMatrix(true, false);
       const spinBefore = new THREE.Vector3(); wheelRig.spin.getWorldPosition(spinBefore);
       const pq = new THREE.Quaternion(); wheelRig.mount.parent.getWorldQuaternion(pq);
       const cq = new THREE.Quaternion(); wheelRig.mount.getWorldQuaternion(cq);
-      const rakeQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), RAKE);
-      // ABOUT WORLD x, so the top of the wheel goes away from the driver whatever the model's own
-      // chain is doing - the mount's parent carries about 180 + 15 + 97.5 + 97.5 degrees.
+      // ABOUT THE WHEEL'S OWN HORIZONTAL AXIS, NOT WORLD X. World x is only the wheel's horizontal
+      // axis if the wheel's plane happens to be the xy-plane of the world, and QA's measurement says
+      // it is not: the silhouette was already 1.16 taller than wide before the rake, and 72 degrees
+      // about world x took it to 1.35. A disc rotated about an axis that is not its own horizontal
+      // can only ever get taller. So the axis is taken from the wheel's own world orientation -
+      // buildWheel() builds the rim in its local xy-plane, so local +x IS the wheel's horizontal -
+      // and the rake is applied about that, expressed in the world.
+      const wq = kitWheel.getWorldQuaternion(new THREE.Quaternion());
+      const axisWorld = new THREE.Vector3(1, 0, 0).applyQuaternion(wq).normalize();
+      const rakeQ = new THREE.Quaternion().setFromAxisAngle(axisWorld, RAKE);
       wheelRig.mount.quaternion.copy(pq.clone().invert().multiply(rakeQ.clone().multiply(cq)));
       wheelRig.mount.updateWorldMatrix(true, true);
       // The rake turns the wheel about the MOUNT'S ORIGIN, not the wheel's centre, so put the
@@ -964,7 +976,8 @@ function dressCabInner(holder, wheelRig, setStage) {
       const ps = new THREE.Vector3(); wheelRig.mount.parent.getWorldScale(ps);
       const localFix = fix.clone().applyQuaternion(pq.clone().invert()).divide(ps);
       wheelRig.mount.position.add(localFix);
-      console.log('WHEEL raked ' + (RAKE * 180 / Math.PI).toFixed(1) + ' deg about world x; centre shifted ' +
+      console.log('WHEEL raked ' + (RAKE * 180 / Math.PI).toFixed(1) + ' deg about the wheel axis ' +
+        axisWorld.toArray().map((v) => v.toFixed(3)).join(',') + ' (world); centre shifted ' +
         fix.length().toFixed(3) + ' m by the rotation, corrected by ' +
         localFix.toArray().map((v) => v.toFixed(3)).join(',') + ' in mount-local');
     }

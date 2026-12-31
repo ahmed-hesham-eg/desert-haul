@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v99';   // v99: cabkit r30 whole (md5 ed635a2d) - kitWheel fixed, T-bar wheel, 72 deg rake, six-gauge cluster, dash skin, left-side window surround
+const CACHE = 'desert-haul-v101';   // v101: cabkit r32 whole (md5 1d5f00c3) WHEEL_DROP 0.20 + rake about the wheel's own axis; model Gauge_Faces/Needle_Speedo/Needle_Tacho no longer kept so the kit's cluster can be seen
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
