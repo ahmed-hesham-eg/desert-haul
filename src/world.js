@@ -611,17 +611,34 @@ export const TIME_PRESETS = [
   },
   {
     id: 'dusk',
-    sunEl: 0.075, sunAz: -0.62, sunCol: 0xffa464, sunI: 2.1,
-    sky: [[0.00, '#0d1b35'], [0.34, '#232d47'], [0.62, '#4d4351'], [0.80, '#754d3e'],
-          [0.90, '#8d633e'], [0.96, '#9b7d59'], [1.00, '#a18f75']],
-    cloudTop: '232,188,176', cloudBase: '132,104,110', cloudA: 0.55, veil: '242,206,168',
+    // the sun has just gone: a cooler light and a much smaller warm bloom, because the bloom is
+    // what paints the sky orange. His dusk frame has no warm bloom in it at all - the sky is
+    // neutral grey with the warmth only in the last degrees above the horizon.
+    sunEl: 0.075, sunAz: -0.62, sunCol: 0xffcfb4, sunI: 1.8,
+    // Dusk is a GREY evening, not an orange one. His dusk frame measures (41,42,43) R-B -2 in
+    // the upper sky and (55,57,56) R-B -1 near the horizon: neutral, and brighter toward the
+    // horizon. Ours measured R-B +20 at the same luminance - a 22-unit swing toward orange -
+    // because the warm takeover started at 0.62 of the gradient and ran to the horizon. The
+    // shape (brighter low) was already right; only the hue was wrong. Warmth is kept in the last
+    // two stops, where a sunset has it, and everything above them is neutral slate.
+    // The cockpit only ever sees the lowest few degrees of sky, and his frame measures THOSE as
+    // neutral too - (55,57,56) R-B -1 just above the horizon. So the warmth is confined to the
+    // last stop, which is the haze line itself, and the whole visible band is neutral slate.
+    sky: [[0.00, '#0d1b35'], [0.34, '#232d47'], [0.62, '#3f4350'], [0.80, '#4a4c50'],
+          [0.90, '#555452'], [0.96, '#5e5b56'], [1.00, '#6a655d']],
+    cloudTop: '212,206,200', cloudBase: '122,118,120', cloudA: 0.55, veil: '214,208,198',
     groundHex: '#947f66', envGround: ['#8c7459', '#583e26', '#302218'],
-    haze: 0xa3937a, fogD: 0.00055,
+    // the haze IS the visible dusk sky: the shader mixes it in over the last few degrees, and
+    // the cockpit sees nothing but those, which is why changing the gradient alone moved the
+    // cockpit reading by nothing at all. Neutral grey here is what makes the band neutral.
+    // the haze has to meet the sky's own horizon luminance or the two seamed: cooling the sky
+    // to 106 at the horizon left this at 144 and the audit caught a 27.8 luma step.
+    haze: 0x6a6d70, fogD: 0.00055,
     hemiSky: 0x93a9cc, hemiGround: 0x4b4136, hemiI: 0.42,
     envI: 0.38, envNeutral: 0.55, exposure: 1.0,
-    disc: [1.0, 0.78, 0.50], discGain: 3.0,
-    halo: [1.0, 0.62, 0.34], haloGain: 0.50,
-    wash: [1.0, 0.55, 0.28], washGain: 0.18,
+    disc: [1.0, 0.88, 0.74], discGain: 2.4,
+    halo: [0.92, 0.88, 0.86], haloGain: 0.30,
+    wash: [0.92, 0.88, 0.84], washGain: 0.09,
     shadowBias: -0.0007, normalBias: 1.0, ortho: 80, stars: 0, night: 0, ridge: 0.85,
   },
   {
@@ -3124,7 +3141,6 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   const api = {
     sun, sunDir, horizon: HAZE,
-    pathPlace,          // (along, lateral) -> { x, z, yaw }; the HUD map reads the route through this
     road: { segments: ROAD_SEGMENTS, width: roadWidth, centre },
     furniture: plan,
     barriers,
@@ -3132,6 +3148,11 @@ export async function buildWorld(scene, renderer, onProgress) {
     marks: wheelMarks,
     get marksDebug() { return marksDebug; },
     traffic,
+    // RESTORED, NOT ADDED: the lane's world.js dropped this line and it is the contract the HUD's
+    // route map reads the route through. The build gate fails without it (build.sh greps for this
+    // exact comment), which is how it was caught rather than shipped - the third time a lane file
+    // cumulative on an older base has silently reverted it.
+    pathPlace,          // (along, lateral) -> { x, z, yaw }; the HUD map reads the route through this
     update(truckPos, camPos) {
       // progress along the route, derived here so the integrator keeps calling the update it
       // already calls; a control can also drive it through timeOfDay.set()
