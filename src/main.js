@@ -1061,30 +1061,43 @@ function finishRoute() {
   const mm = Math.floor(secs / 60), ss = Math.floor(secs % 60);
   const fmt = (v) => (Math.round(v * 10) / 10).toFixed(1);
   const el = $('doneStats');
-  if (el) {
-    el.innerHTML = '<b>' + fmt(km) + ' km</b> driven &middot; <b>' + mm + ':' + (ss < 10 ? '0' + ss : ss) + '</b> on the road<br>' +
-      'average <b>' + fmt(avg) + ' km/h</b> &middot; top <b>' + Math.round(topKmh) + ' km/h</b>';
-    if (currentRun) {
+  // #doneStats lived inside #done, and #done was deleted. Gating the whole end-of-run path on
+  // that element meant a missing node silently skipped currentRun.finish(), the report and the
+  // end screen, while everything after the block still ran: the body got route-done, the HUD
+  // hid, and the player was left on a blank screen after two kilometres. The stats box is
+  // optional now; the run finishing is not.
+  const statsHtml = '<b>' + fmt(km) + '</b> km driven &middot; <b>' + mm + ':' + (ss < 10 ? '0' + ss : ss) + '</b> on the road<br>' +
+    'average <b>' + fmt(avg) + ' km/h</b> &middot; top <b>' + Math.round(topKmh) + ' km/h</b>';
+  if (el) el.innerHTML = statsHtml;
+  if (currentRun) {
+    try {
+      currentRun.finish({ t: simSeconds, odometer: truck ? (truck.odometer || 0) : 0, litresUsed: truck ? (truck.litresUsed || 0) : 0 });
+      if (el) el.innerHTML += '<br>' + currentRun.reportLines().join('<br>');
+      // THE GOOD END SCREEN, with the fault log he was promised. #done stays as the fallback
+      // until this has rendered correctly in a real run: two end screens is a defect, but a
+      // missing one is worse. The HUD also binds showEnd itself; the event is the seam.
       try {
-        currentRun.finish({ t: simSeconds, odometer: truck ? (truck.odometer || 0) : 0, litresUsed: truck ? (truck.litresUsed || 0) : 0 });
-        el.innerHTML += '<br>' + currentRun.reportLines().join('<br>');
-        // THE GOOD END SCREEN, with the fault log he was promised. #done stays as the fallback
-        // until this has rendered correctly in a real run: two end screens is a defect, but a
-        // missing one is worse. The HUD also binds showEnd itself; the event is the seam.
-        try {
-          const rep = currentRun && currentRun.report;
-          if (rep) {
-            // CALL IT, DO NOT ONLY ANNOUNCE IT. Measured on the built page with a genuine report
-            // from run.finish(): the 'dh:run-end' event alone opened nothing - the page stayed on
-            // the HUD with no CONDITION/PAYOUT/FAULTS block and no page error. showEnd is the
-            // documented seam, so it is called directly, and the event is kept for anything else
-            // that wants to listen.
-            if (window.DesertHud && window.DesertHud.showEnd) window.DesertHud.showEnd(rep);
-            else document.dispatchEvent(new CustomEvent('dh:run-end', { detail: rep }));
-            document.dispatchEvent(new CustomEvent('dh:run-end', { detail: rep }));
-          }
-        } catch (e) { console.warn('end screen failed: ' + (e && e.message)); }
-      } catch (e) { console.warn('run finish failed: ' + (e && e.message)); }
+        const rep = currentRun && currentRun.report;
+        if (rep) {
+          // CALL IT, DO NOT ONLY ANNOUNCE IT. Measured on the built page with a genuine report
+          // from run.finish(): the 'dh:run-end' event alone opened nothing - the page stayed on
+          // the HUD with no CONDITION/PAYOUT/FAULTS block and no page error. showEnd is the
+          // documented seam, so it is called directly, and the event is kept for anything else
+          // that wants to listen.
+          if (window.DesertHud && window.DesertHud.showEnd) window.DesertHud.showEnd(rep);
+          else document.dispatchEvent(new CustomEvent('dh:run-end', { detail: rep }));
+          document.dispatchEvent(new CustomEvent('dh:run-end', { detail: rep }));
+        }
+      } catch (e) {
+        // a swallowed exception here is what turned a one-line bug into a blank screen
+        console.error('end screen failed: ' + (e && e.message));
+        document.body.dataset.endError = 'screen: ' + (e && e.message);
+        document.dispatchEvent(new CustomEvent('dh:end-error', { detail: String(e && e.message) }));
+      }
+    } catch (e) {
+      console.error('run finish failed: ' + (e && e.message));
+      document.body.dataset.endError = 'finish: ' + (e && e.message);
+      document.dispatchEvent(new CustomEvent('dh:end-error', { detail: String(e && e.message) }));
     }
   }
   // the cockpit cluster is drawn in the 3D scene, so CSS cannot hide it: the panel is

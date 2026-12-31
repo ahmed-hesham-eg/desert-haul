@@ -379,7 +379,16 @@
       const loss = typeof rep.net === 'number' && rep.net < 0;
       const s1 = stat(loss ? 'loss' : 'net', rep.net != null ? money(rep.net) : null,
         (voidRun || loss) ? 'dh-end__stat--bad' : 'dh-end__stat--lead');
-      const s2 = stat('payout', rep.payout != null ? money(rep.payout) : null);
+      /* A payout of 0 needs its denominator: "0 of 145" with the multipliers
+         beside it is the difference between "you got nothing" and "you got
+         nothing because the cargo was destroyed". Formatted, never multiplied. */
+      const mult = (n) => (typeof n === 'number' && isFinite(n) ? String(+n.toFixed(2)) : null);
+      const payTxt = rep.payout != null
+        ? money(rep.payout) + (rep.payBase != null ? ' of ' + money(rep.payBase) : '') : null;
+      const multTxt = [rep.timeFactor != null ? 'time ' + mult(rep.timeFactor) + 'x' : null,
+        rep.conditionFactor != null ? 'cargo ' + mult(rep.conditionFactor) + 'x' : null]
+        .filter(Boolean).join(' \u00b7 ') || null;
+      const s2 = stat('payout', payTxt, null, multTxt);
       /* The condition is the number that explains a short net, so it carries the
          severity: red at zero, amber below half. A run that pays 118 of 235 with
          the cargo at 0 must read as "it paid what survived", not as a screen
@@ -440,7 +449,11 @@
         fh.appendChild(el('span', 'dh-end__fhcost',
           'showing ' + faults.length + ' of ' + total));
       }
-      const costRows = faults.filter((f) => {
+      /* `faultCounts.withDamage` counts rows whose RAW damage was non-zero, which
+         is not the same as rows that cost anything: once the cargo is gone every
+         later hit costs 0 and still hit something. The panel printed its own
+         cost-based count and called it damage - it now prints the report's. */
+      const costRows = fc && typeof fc.withDamage === 'number' ? fc.withDamage : faults.filter((f) => {
         const c = f.cost != null ? f.cost : f.delta;
         return typeof c === 'number' && c !== 0;
       }).length;

@@ -287,14 +287,22 @@ export class Run {
   _closeOffroad() {
     const ex = this._offroad;
     this._offroad = null;
-    if (!ex || ex.m < this.o.offroadMinExcursionM) return 0;
+    if (!ex) return 0;
     const pts = Math.round(ex.m / 100 * this.o.offroadDamagePer100m);
-    if (pts < this.o.minScoredDamage) return 0;
+    // a wheel on the shoulder is not an excursion, and it leaves no row behind
+    if (ex.m < this.o.offroadMinExcursionM || pts < this.o.minScoredDamage) {
+      const i = this.faults.indexOf(ex.row);
+      if (i >= 0) this.faults.splice(i, 1);
+      return 0;
+    }
     const before = this.condition;
     this.condition = Math.max(0, this.condition - pts);
     this.damageTotal += before - this.condition;
-    this._log('offroad', 'Off the road for ' + Math.round(ex.m) + ' m',
-      'left at ' + formatClock(ex.t0) + ', ' + pts + ' points of load shaken loose', before - this.condition);
+    // the row is already in the log at the moment it started; this fills in what it cost
+    ex.row.detail = 'back on at ' + formatClock(this.t) + ' after ' + Math.round(ex.m) +
+      ' m, ' + (before - this.condition) + ' points of load shaken loose';
+    ex.row.cost = before - this.condition;
+    ex.row.raw = pts;
     return before - this.condition;
   }
 
@@ -346,7 +354,14 @@ export class Run {
     const odoDelta = (odo !== null && this._lastOdo !== null) ? Math.max(0, odo - this._lastOdo) : 0;
     if (odo !== null) this._lastOdo = odo;
     if (s.offroad) {
-      if (!this._offroad) this._offroad = { t0: this.t, m: 0 };
+      if (!this._offroad) {
+        // THE ROW IS STAMPED WHEN THE TRUCK LEAVES THE ROAD, and the distance fills in when it
+        // comes back. It used to be written on close, so a 534 m excursion at t 89 appeared in
+        // the log at the moment it ENDED - damage arriving while the player was already back on
+        // the tarmac. In a log ordered by time that is a lie about when it happened, and it also
+        // hides the one moment the player could still do something about it.
+        this._offroad = { t0: this.t, m: 0, row: this._log('offroad', 'Off the road', 'still off the road', 0) };
+      }
       this._offroad.m += odoDelta;
       this.offroadM += odoDelta;
     } else if (this._offroad) {
