@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v77';   // v77: rpm readout prints the actual rpm again (610 at idle, not 6)
+const CACHE = 'desert-haul-v78';   // v78: ridge ring tinted per preset (dusk 0.85, night 0.07), tail flare on, clearAround runs once at the real world eye
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
