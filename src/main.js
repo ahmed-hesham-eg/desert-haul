@@ -338,6 +338,10 @@ if (typeof document !== 'undefined') {
         if (truck.dl) truck.dl.mass = truck.mass;
         console.log('JOBS weightT ' + d.weightT + ' -> truck mass ' + truck.mass);
       }
+      // TAKE JOB HAS TO LEAVE THE BOARD, or the player is left looking at it with the truck
+      // behind: measured, the board stayed open after a pick, #start stayed hidden and a real
+      // pointer held on the throttle for 3.5 s read 0 km/h. Close it, then start.
+      try { if (window.DesertJobs && window.DesertJobs.close) window.DesertJobs.close(); } catch (_) {}
       if (currentJob && !started) { if (window.__startGame) window.__startGame(); }
       else if (currentJob) { startRun(); }
     } catch (err) { console.warn('job pick failed: ' + (err && err.message)); }

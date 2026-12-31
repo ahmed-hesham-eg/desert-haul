@@ -127,13 +127,22 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 export class Run {
   /* job: the object JobBoard.accept() returned (id, title, cargo, weightT, pay,
-     toll, fragility, routeM, deadlineSec). opts: any RUN_DEFAULTS override. */
+     toll, fragility, routeM, deadlineSec). opts: any RUN_DEFAULTS override.
+
+     THE JOB MUST CARRY ITS DEADLINE, and this refuses to invent one. The mission
+     card said "by 3:20" while its own countdown ran to 3:30, because the card
+     and the run each had their own deadline; a run that computes its own is how
+     that happens. The deadline is computed once, in jobs.js, and this reads it. */
   constructor(job, opts = {}) {
     if (!job || !job.id) throw new Error('Run needs a job');
+    if (!isFinite(job.deadlineSec)) {
+      throw new Error('Run needs job.deadlineSec - use the object JobBoard.accept() returned, ' +
+        'not a raw entry from JOBS: the deadline is computed once, in jobs.js');
+    }
     this.job = job;
     this.o = Object.assign({}, RUN_DEFAULTS, opts || {});
     this.routeM = Number(job.routeM) > 0 ? Number(job.routeM) : this.o.routeLengthM;
-    this.deadlineSec = num(job.deadlineSec, null);
+    this.deadlineSec = Math.round(job.deadlineSec);
     this.fragility = num(job.fragility, 1);
     this.tolls = this.o.tollsPaid === null || this.o.tollsPaid === undefined
       ? num(job.toll, 0) : num(this.o.tollsPaid, 0);
@@ -294,7 +303,7 @@ export class Run {
     }
 
     // --- the deadline is a moment, so it gets one log line, not one per frame ---
-    if (!this._deadlineLogged && this.deadlineSec !== null && this.t > this.deadlineSec) {
+    if (!this._deadlineLogged && this.t > this.deadlineSec) {
       this._deadlineLogged = true;
       this._log('deadline', 'Crossed the deadline',
         'clock ' + formatClock(this.t) + ', deadline was ' + formatClock(this.deadlineSec), 0);
@@ -321,8 +330,8 @@ export class Run {
     this.state = 'done';
 
     const delivered = this.distanceM >= this.routeM - 1;
-    const lateSec = this.deadlineSec === null ? 0 : Math.max(0, this.t - this.deadlineSec);
-    const lateness = this.deadlineSec ? lateSec / this.deadlineSec : 0;
+    const lateSec = Math.max(0, this.t - this.deadlineSec);
+    const lateness = lateSec / this.deadlineSec;
 
     // --- score: condition, time against the deadline, distance ---
     const condPts = this.o.scoreCondition * (this.condition / 100);
@@ -387,13 +396,18 @@ export class Run {
   /* ---- what the HUD and the end screen read ---------------------------- */
   // mission card: the same three strings DesertHud.setMission() already takes
   mission() {
-    const left = this.deadlineSec === null ? null : this.deadlineSec - this.t;
+    const left = this.deadlineSec - this.t;
+    // BOTH STRINGS FROM THE ONE DEADLINE, and the deadline itself is handed over
+    // as a field so a screen never has to derive it. "by 3:20" and a countdown to
+    // 3:30 on the same line is what happens when two places each compute one.
     return {
       job: this.job.title || this.job.id,
       objective: 'Deliver ' + num(this.job.weightT, 0) + ' t of ' + (this.job.cargo || 'cargo') +
         ' by ' + formatClock(this.deadlineSec),
       status: 'COND ' + Math.round(this.condition) + '% \u00b7 ' +
-        (left === null ? formatClock(this.t) : (left >= 0 ? formatClock(left) + ' left' : '+' + formatClock(-left) + ' late')),
+        (left >= 0 ? formatClock(left) + ' left' : '+' + formatClock(-left) + ' late'),
+      deadline: formatClock(this.deadlineSec),
+      deadlineSec: this.deadlineSec,
     };
   }
 

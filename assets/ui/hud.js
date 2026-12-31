@@ -504,7 +504,17 @@
       return true;
     }
     window.DesertJobs = { open: open, close: close, isOpen: () => !!(root && root.classList.contains('on')) };
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && root && root.classList.contains('on')) close(); });
+    document.addEventListener('keydown', (e) => {
+      if (!root || !root.classList.contains('on')) return;
+      if (e.key === 'Escape') { close(); return; }
+      /* Space is the handbrake in the driving controls, so a focused row would
+         otherwise do nothing on the key a button is supposed to answer to.
+         Enter already works because the row is a real button. */
+      if (e.key === ' ' || e.key === 'Spacebar') {
+        const row = e.target && e.target.closest ? e.target.closest('.dh-jobs__row') : null;
+        if (row) { e.preventDefault(); e.stopPropagation(); sel = Number(row.dataset.i) || 0; paint(); }
+      }
+    }, true);
   })();
 
   /* ---- 6c. quality choice ------------------------------------------------
