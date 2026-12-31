@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v111';   // v111: the model's cabin shell Object_17 (6,281 verts, 6 m wide) no longer kept - it was the brown wall; CABRAY diagnostic removed
+const CACHE = 'desert-haul-v112';   // v112: Object_17 (the model's own cab) kept again and lit from the inside by CABFILL - the brown wall was an unlit cab, not a wrong mesh
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

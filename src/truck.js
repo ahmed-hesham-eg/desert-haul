@@ -666,12 +666,13 @@ export class Truck {
       // the model's Gauge_Faces was sitting in front of it - which is why the kit's cluster never
       // appeared in any frame and the instrument kept reading as a placeholder. Keeping them was
       // right while the kit had no cluster. Revert by putting the three names back in this array.
-      // Object_17 IS NOT KEPT ANY MORE. It is the model's cabin shell - 6,281 verts, 6.05 x 3.17 x
-      // 2.53 m, world (0, 1.78, 8.31) - and it is the brown wall: hiding that one mesh alone turns
-      // the binnacle region from mean 46.8 / stdev 0.7 (a flat wash) to 20.3 / 10.0, which is the
-      // good cockpit. The kit builds the interior now, so the shell has nothing left to do except
-      // sit between the eye and the work.
-      const KEEP = ['Object_18', 'Object_6', 'SteeringWheel', 'SteeringColumn'];
+      // Object_17 STAYS. It is the model's own cab - 6,281 verts, 6.05 x 3.17 x 2.53 m, world
+      // (0, 1.78, 8.31) - and it looked like a flat brown wall because nothing inside the cab was
+      // lighting it: its material is a lit MeshStandardMaterial and the sun is on the outside. One
+      // point light at the driver's head, tested in-page, turns it into a dash, a door card, an
+      // A-pillar and a window frame. The light is CABFILL below. Hiding the shell instead leaves
+      // the kit alone in a sparse box, which is worse.
+      const KEEP = ['Object_17', 'Object_18', 'Object_6', 'SteeringWheel', 'SteeringColumn'];
       let kept = 0, hidden = 0;
       root.traverse((o2) => {
         if (!o2.isMesh) return;
@@ -1536,6 +1537,18 @@ export class Truck {
     this.eyeRig.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
     this.eyeBaseY = eyeFit.y; this.eyeBaseZ = eyeFit.z;
     cabPivot.add(this.eyeRig);
+    // THE CAB HAS NEVER BEEN LIT FROM THE INSIDE. Object_17 - the model's own cab - is a lit
+    // MeshStandardMaterial, and every light we had was outside it or below it, so its inner faces
+    // rendered as one flat brown surface (measured stdev 0.7 over the binnacle box, i.e. no shape
+    // at all). This is one warm point light at the driver's head, the same test that turned that
+    // flat wash into a dash, a door card, an A-pillar and a window frame in a single frame.
+    {
+      const cabDriverFill = new THREE.PointLight(0xfff2e0, 3.0, 6.0, 1.0);
+      cabDriverFill.position.set(eyeFit.x, eyeFit.y, eyeFit.z);
+      cabDriverFill.name = 'cabDriverFill';
+      cabPivot.add(cabDriverFill);
+      console.log('CABFILL driver fill at ' + [eyeFit.x, eyeFit.y, eyeFit.z].map((v) => v.toFixed(3)).join(',') + ' | 0xfff2e0 i3.0 d6.0 decay1');
+    }
     this.eye = new THREE.Object3D();
     this.eye.position.set(0, 0, 0);
     this.eyeRig.add(this.eye);
