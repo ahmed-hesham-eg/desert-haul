@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v84';   // v84: cockpit r11 - the roof cut's 0.165 is now METRES (0.165 * UNIT = 2.13 model units), so the cut can reach the roof for the first time
+const CACHE = 'desert-haul-v85';   // v85: cockpit r12 - roof cut 0.165 is METRES (0.165 * UNIT), roofCut now accumulates instead of being overwritten, and the cut announces every /body/i match plus a scan summary so bodyMesh NULL can be told from a cut that finds nothing
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
