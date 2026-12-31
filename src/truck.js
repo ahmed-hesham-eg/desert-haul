@@ -332,7 +332,7 @@ export class Truck {
     // a flat colour where the truck should be is not a game - but only a stopped transfer is.
     const STALL_MS = 8000;   // no bytes for 8 s is a stall
     const PARSE_MS = 20000;  // bytes are in; allow for decode before calling it a stall
-    const CAP_MS = 45000;    // total for both attempts, so 'failed' still lands bounded
+    const CAP_MS = 60000;    // total for all three attempts, so 'failed' still lands bounded
     const t0 = Date.now();
     // A cold-load test needs the 3.2 MB GLB to come down again, not just the page: a ?cb= on
     // the page busts the HTML, the worker and nothing else, so every "cold" run was a cache
@@ -351,7 +351,7 @@ export class Truck {
         const left = Math.max(0, CAP_MS - (Date.now() - t0));
         timer = setTimeout(() => {
           if (settled) return;
-          if (attemptNo === 0) { attempt(1); return; }
+          if (attemptNo < 2) { attempt(attemptNo + 1); return; }
           finish(reject, new Error('model timed out: ' + url));
         }, Math.max(1, Math.min(ms, left)));
       };
@@ -370,7 +370,7 @@ export class Truck {
           if (typeof window !== 'undefined' && window.__noteProgress) window.__noteProgress();
           if (onProgress) onProgress({ loaded: ev && ev.loaded || 0, total: ev && ev.total || 0, url });
         }, (err) => {
-          if (n === 0) { attempt(1); return; }
+          if (n < 2) { attempt(n + 1); return; }
           finish(reject, err || new Error('model failed: ' + url));
         });
       };

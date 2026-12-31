@@ -200,6 +200,313 @@
   })();
 
   /* ---- 6. API ---------------------------------------------------------- */
+  /* ---- 6d. steering-angle gauge -----------------------------------------
+     A slow-manoeuvring aid, not a control and not furniture: it exists only
+     while __STATS.slowManoeuvre is true - the integrator's own below-15 km/h
+     flag - and is removed from the screen above it rather than dimmed.
+     SOURCE: __STATS.steerAngle (radians of wheel rotation) sets the needle,
+     __STATS.steerLockDeg sets where the arc ends are, and the 3D wheel reads
+     the same steerAngle - so the arc's ends ARE the lock by construction and
+     nothing here is tuned against the wheel by eye. The printed number is
+     __STATS.roadDeg, degrees at the road wheels.
+     Fallbacks, both the same rule rather than a new one: steerLockDeg absent ->
+     __STATS.steer (-1..+1, the same ratio); slowManoeuvre absent -> speed < 15. */
+  (function steeringGauge() {
+    const hudEl = $('hud');
+    if (!hudEl || document.getElementById('dhGauge')) return;
+    const HALF = Math.PI * 50 / 2;            /* arc length of one half, r=50 */
+    /* The ONE inferred number here: used only while __STATS.steerLockDeg is
+       absent, i.e. on today's deployed build. When the integrator's lock
+       reaches the page the arc and the printed degrees both come from it and
+       this constant stops being read. */
+    const LOCK_FALLBACK_DEG = 45;
+    const wrap = document.createElement('div');
+    wrap.id = 'dhGauge';
+    wrap.className = 'dh-gauge';
+    wrap.setAttribute('aria-hidden', 'true');
+    wrap.innerHTML =
+      '<svg viewBox="0 0 130 76">' +
+        '<path class="dh-gauge__bg" d="M65 16 A50 50 0 0 0 15 66"/>' +
+        '<path class="dh-gauge__bg" d="M65 16 A50 50 0 0 1 115 66"/>' +
+        '<path class="dh-gauge__fill" id="dhGaugeL" d="M65 16 A50 50 0 0 0 15 66"/>' +
+        '<path class="dh-gauge__fill" id="dhGaugeR" d="M65 16 A50 50 0 0 1 115 66"/>' +
+        '<line class="dh-gauge__lock" x1="21" y1="66" x2="15" y2="66"/>' +
+        '<line class="dh-gauge__lock" x1="109" y1="66" x2="115" y2="66"/>' +
+        '<line class="dh-gauge__lock" x1="65" y1="20" x2="65" y2="26"/>' +
+        '<line class="dh-gauge__needle" id="dhGaugeN" x1="65" y1="28" x2="65" y2="42"/>' +
+        '<text class="dh-gauge__num" id="dhGaugeNum" x="65" y="60">0&#176;</text>' +
+      '</svg>';
+    hudEl.appendChild(wrap);
+    const L = document.getElementById('dhGaugeL'), R = document.getElementById('dhGaugeR');
+    const N = document.getElementById('dhGaugeN'), T = document.getElementById('dhGaugeNum');
+    [L, R].forEach((p) => { p.style.strokeDasharray = HALF + ' ' + HALF; p.style.strokeDashoffset = HALF; });
+    let shown = false, lastTxt = '';
+    /* Driven by a 60 ms timer, NOT by requestAnimationFrame. QA caught the
+       gauge frozen on a right-turn reading for 1.4 s while the wheel turned
+       left: an rAF callback only runs when a frame is produced, so in a heavy
+       view the gauge updates at the render rate or slower and shows the
+       opposite side of the last one. The strip's own mirror in this file
+       already uses setInterval for exactly this reason - a readout must not be
+       hostage to the renderer. 60 ms is about 16 Hz: faster than the eye needs,
+       slower than the physics, and cheap because every write is guarded. */
+    const frame = () => {
+      const s = window.__STATS;
+      if (s) {
+        const lockRad = (typeof s.steerLockDeg === 'number' && s.steerLockDeg > 0)
+          ? s.steerLockDeg * Math.PI / 180 : 0;
+        let f = 0;                                   /* -1 .. +1 of the lock */
+        if (lockRad > 0 && typeof s.steerAngle === 'number') f = s.steerAngle / lockRad;
+        else if (typeof s.steer === 'number') f = s.steer;
+        f = Math.max(-1, Math.min(1, f));
+        const slow = typeof s.slowManoeuvre === 'boolean'
+          ? s.slowManoeuvre
+          : (typeof s.speed === 'number' ? s.speed < 15 : false);
+        if (slow !== shown) { shown = slow; wrap.classList.toggle('on', slow); }
+        if (slow) {
+          N.setAttribute('transform', 'rotate(' + (f * 90).toFixed(1) + ',65,66)');
+          L.style.strokeDashoffset = (f < 0 ? HALF * (1 + f) : HALF).toFixed(1);
+          R.style.strokeDashoffset = (f > 0 ? HALF * (1 - f) : HALF).toFixed(1);
+          const deg = typeof s.roadDeg === 'number'
+            ? Math.round(s.roadDeg)
+            : Math.round(f * (lockRad > 0 ? lockRad : LOCK_FALLBACK_DEG * Math.PI / 180) * 180 / Math.PI);
+          const txt = Math.abs(deg) + '\u00b0' + (deg ? (deg > 0 ? ' R' : ' L') : '');
+          if (txt !== lastTxt) { T.textContent = txt; lastTxt = txt; }
+        }
+      }
+    };
+    frame();
+    setInterval(frame, 60);
+  })();
+
+  /* ---- 6e. end screen ---------------------------------------------------
+     The run report, laid out to be read after the fact: what the job paid,
+     what it cost in condition, the score, and every fault with the time it
+     happened and what caused it. Data in, pixels out - no scoring here and no
+     arithmetic the game does not do, so the screen cannot disagree with the
+     run it describes.
+     Seam: DesertHud.showEnd(report) or a 'dh:run-end' event whose detail is
+     the report. Fields read: status, job, payout, net, score, conditionPct,
+     faults[{ t, kind, desc, delta }]. Anything absent is left out rather than
+     filled with a zero, so a missing number never reads as a real one. */
+  (function endScreen() {
+    let root = null, card = null;
+    const num = (n, d) => (typeof n === 'number' && isFinite(n))
+      ? n.toLocaleString('en-US', { maximumFractionDigits: d == null ? 0 : d }) : null;
+    const clock = (t) => {
+      if (typeof t === 'number') {
+        const m = Math.floor(t / 60), sec = Math.floor(t % 60);
+        return m + ':' + (sec < 10 ? '0' : '') + sec;
+      }
+      return typeof t === 'string' ? t : '';
+    };
+    const el = (tag, cls, text) => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text != null) e.textContent = text;
+      return e;
+    };
+    function build() {
+      if (root) return;
+      root = el('div', 'dh-end');
+      root.id = 'dhEnd';
+      card = el('div', 'dh-end__card');
+      root.appendChild(card);
+      root.addEventListener('click', (e) => { if (e.target === root) hide(); });
+      document.body.appendChild(root);
+    }
+    function stat(label, value, cls) {
+      if (value == null) return null;
+      const w = el('div', 'dh-end__stat' + (cls ? ' ' + cls : ''));
+      w.appendChild(el('b', null, value));
+      w.appendChild(el('em', null, label));
+      return w;
+    }
+    function show(rep) {
+      if (!rep || typeof rep !== 'object') return;
+      build();
+      card.textContent = '';
+      const head = el('div', 'dh-end__head');
+      head.appendChild(el('span', 'dh-end__tag', rep.status || 'RUN OVER'));
+      if (rep.job) head.appendChild(el('span', 'dh-end__job', String(rep.job)));
+      card.appendChild(head);
+
+      const stats = el('div', 'dh-end__stats');
+      const money = (n) => (n == null ? null : n.toLocaleString('en-US'));
+      const s1 = stat('net', rep.net != null ? money(rep.net) : null, 'dh-end__stat--lead');
+      const s2 = stat('payout', rep.payout != null ? money(rep.payout) : null);
+      const s3 = stat('condition', rep.conditionPct != null ? num(rep.conditionPct, 1) + '%' : null);
+      const s4 = stat('score', rep.score != null ? num(rep.score) : null);
+      [s1, s2, s3, s4].forEach((s) => { if (s) stats.appendChild(s); });
+      if (stats.childNodes.length) card.appendChild(stats);
+
+      const faults = Array.isArray(rep.faults) ? rep.faults : [];
+      const fl = el('div', 'dh-end__faults');
+      const fh = el('div', 'dh-end__fh');
+      fh.appendChild(el('span', null, faults.length === 1 ? 'fault' : 'faults'));
+      fh.appendChild(el('b', null, String(faults.length)));
+      fl.appendChild(fh);
+      if (!faults.length) {
+        fl.appendChild(el('p', 'dh-end__none', 'clean run - nothing logged'));
+      } else {
+        const ul = el('ul', 'dh-end__list');
+        faults.forEach((f) => {
+          const li = el('li', 'dh-end__row');
+          li.appendChild(el('time', null, clock(f.t)));
+          li.appendChild(el('i', 'dh-end__kind dh-end__kind--' + String(f.kind || 'x').toLowerCase(), String(f.kind || '')));
+          li.appendChild(el('span', 'dh-end__desc', String(f.desc || '')));
+          if (f.delta != null && f.delta !== '') {
+            const d = typeof f.delta === 'number' ? (f.delta > 0 ? '+' : '') + num(f.delta, 1) : String(f.delta);
+            li.appendChild(el('b', 'dh-end__delta', d));
+          }
+          ul.appendChild(li);
+        });
+        fl.appendChild(ul);
+      }
+      card.appendChild(fl);
+      const go = el('button', 'dh-end__go', 'CONTINUE');
+      go.type = 'button';
+      go.addEventListener('click', hide);
+      card.appendChild(go);
+      root.classList.add('on');
+    }
+    function hide() { if (root) root.classList.remove('on'); }
+    /* hud.js assigns window.DesertHud itself further down this file, so the
+       seam is bound on the next tick to land on the object the game keeps -
+       binding it here would be overwritten a few lines later. */
+    setTimeout(() => {
+      const api = window.DesertHud = window.DesertHud || {};
+      api.showEnd = show;
+      api.hideEnd = hide;
+      api.isEndOpen = () => !!(root && root.classList.contains('on'));
+    }, 0);
+    window.addEventListener('dh:run-end', (e) => show(e && e.detail));
+  })();
+
+  /* ---- 6f. job board -----------------------------------------------------
+     Three rows, one detail card, one green commit. The board renders what
+     JobBoard.offer() hands it and derives nothing: every figure on screen is a
+     field, formatted, and the only arithmetic is picking which one is loud.
+     Seam: DesertJobs.open(jobs, { returnTo, clock }), DesertJobs.close(), and
+     one 'dhjobs:pick' event carrying { id, weightT } - the weight rides along
+     so main can put the load on the truck without looking the job up again.
+     `clock` is the caller's formatter (src/run.js's formatClock); the local one
+     below is a fallback for the harness only, never the two-lane answer. */
+  (function jobBoard() {
+    let root = null, listEl = null, cardEl = null;
+    let jobs = [], sel = 0, returnTo = 'start', clockFn = null;
+    const el = (tag, cls, text) => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text != null) e.textContent = text;
+      return e;
+    };
+    const fmtClock = (sec) => {
+      if (typeof clockFn === 'function') return clockFn(sec);
+      const n = Math.max(0, Math.round(Number(sec) || 0));
+      const m = Math.floor(n / 60), r = n % 60;
+      return m + ':' + (r < 10 ? '0' : '') + r;
+    };
+    const cr = (n) => (typeof n === 'number' ? n.toLocaleString('en-US', { maximumFractionDigits: 0 }) : String(n == null ? '' : n));
+    function build() {
+      if (root) return;
+      root = el('div', 'dh-jobs');
+      root.id = 'dhJobs';
+      const head = el('div', 'dh-jobs__head');
+      const back = el('button', 'dh-jobs__back', 'BACK');
+      back.type = 'button';
+      back.addEventListener('click', close);
+      head.appendChild(back);
+      head.appendChild(el('h2', 'dh-jobs__title', 'JOBS'));
+      root.appendChild(head);
+      const body = el('div', 'dh-jobs__body');
+      listEl = el('div', 'dh-jobs__list');
+      cardEl = el('div', 'dh-jobs__card');
+      body.appendChild(listEl);
+      body.appendChild(cardEl);
+      root.appendChild(body);
+      document.body.appendChild(root);
+    }
+    function row(job, i) {
+      const b = el('button', 'dh-jobs__row' + (i === sel ? ' on' : ''));
+      b.type = 'button';
+      b.dataset.i = String(i);
+      const bar = el('i', 'dh-jobs__bar');
+      if (job.toll) bar.classList.add('dh-jobs__bar--toll');
+      b.appendChild(bar);
+      const name = el('span', 'dh-jobs__name', String(job.title || '').toUpperCase());
+      const sub = el('em', null, cr(job.weightT) + ' t \u00b7 ' + (job.payPerTonne != null ? Number(job.payPerTonne).toFixed(1) : '-') + ' CR/t');
+      name.appendChild(sub);
+      b.appendChild(name);
+      const pay = el('b', 'dh-jobs__pay', cr(job.pay));
+      pay.appendChild(el('i', null, 'CR'));
+      b.appendChild(pay);
+      b.appendChild(el('time', 'dh-jobs__dl', fmtClock(job.deadlineSec)));
+      b.addEventListener('click', () => { sel = i; paint(); });
+      return b;
+    }
+    function field(label, value, cls, note) {
+      const r = el('div', 'dh-jobs__field');
+      r.appendChild(el('i', null, label));
+      const b = el('b', cls || null, value);
+      if (note) b.appendChild(el('em', null, note));
+      r.appendChild(b);
+      return r;
+    }
+    function paint() {
+      if (!root) return;
+      listEl.textContent = '';
+      cardEl.textContent = '';
+      if (!jobs.length) {
+        listEl.appendChild(el('p', 'dh-jobs__empty', 'NO JOBS ON THE BOARD'));
+        return;
+      }
+      jobs.forEach((j, i) => listEl.appendChild(row(j, i)));
+      const job = jobs[Math.max(0, Math.min(sel, jobs.length - 1))];
+      const head = el('div', 'dh-jobs__chead');
+      const nm = el('div', 'dh-jobs__cname');
+      nm.appendChild(el('b', null, String(job.title || '')));
+      nm.appendChild(el('i', null, 'JOB ' + (sel + 1) + ' OF ' + jobs.length));
+      head.appendChild(nm);
+      cardEl.appendChild(head);
+      const rows = el('div', 'dh-jobs__fields');
+      rows.appendChild(field('CARGO', cr(job.weightT) + ' t ' + String(job.cargo || '').toLowerCase()));
+      rows.appendChild(field('DEADLINE', fmtClock(job.deadlineSec), null,
+        job.targetKmh ? Math.round(job.targetKmh) + ' km/h average' : null));
+      rows.appendChild(field('PAY', cr(job.pay) + ' CR'));
+      rows.appendChild(field('TOLL', job.toll ? cr(job.toll) + ' CR' : 'none', job.toll ? 'dh-jobs__toll' : 'dh-jobs__dim'));
+      rows.appendChild(field('PAY PER TONNE', (job.payPerTonne != null ? Number(job.payPerTonne).toFixed(1) : '-') + ' CR'));
+      cardEl.appendChild(rows);
+      if (job.note) cardEl.appendChild(el('p', 'dh-jobs__note', String(job.note)));
+      const go = el('button', 'dh-jobs__go', 'TAKE JOB');
+      go.type = 'button';
+      go.addEventListener('click', () => {
+        document.dispatchEvent(new CustomEvent('dhjobs:pick', { detail: { id: job.id, weightT: job.weightT } }));
+      });
+      cardEl.appendChild(go);
+    }
+    function open(js, opts) {
+      build();
+      jobs = Array.isArray(js) ? js : [];
+      sel = 0;
+      opts = opts || {};
+      returnTo = opts.returnTo === 'done' ? 'done' : 'start';
+      clockFn = typeof opts.clock === 'function' ? opts.clock : null;
+      paint();
+      document.body.classList.add('dh-jobs-open');
+      root.classList.add('on');
+      return true;
+    }
+    function close() {
+      if (!root) return false;
+      root.classList.remove('on');
+      document.body.classList.remove('dh-jobs-open');
+      document.dispatchEvent(new CustomEvent('dhjobs:closed', { detail: { returnTo: returnTo } }));
+      return true;
+    }
+    window.DesertJobs = { open: open, close: close, isOpen: () => !!(root && root.classList.contains('on')) };
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && root && root.classList.contains('on')) close(); });
+  })();
+
   /* ---- 6c. quality choice ------------------------------------------------
      The row already works on the shipped build (qCap in main.js, honoured at
      setPixelRatio), but the pick is not kept across a reload. Store it, show

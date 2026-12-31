@@ -647,3 +647,127 @@ body.route-done .dh-mission, body.route-done #dhStrip { display: none !important
    live-looking control that does nothing. The chevrons become the steering. */
 body.ctrl-buttons #wheel { opacity: 0; pointer-events: none; }
 body.ctrl-buttons .dh-steer { opacity: 1; }
+
+/* ==================== steering-angle gauge ==============================
+   A slow-manoeuvring aid, not a control: below 15 km/h the wheel's angle as an
+   arc either side of centre, the lock marked at each end, and the road-wheel
+   angle printed small inside it. Absent above that speed - removed, not dimmed,
+   so it never becomes furniture beside a speed strip, a tacho and a gear stack.
+   Its box derives from the wheel's own clamp, so raising the wheel carries the
+   gauge with it instead of leaving a copied constant behind. Named dh-gauge
+   because .dh-steer is already the wheel's chevrons. */
+.dh-gauge {
+  position: absolute;
+  left: calc(4px + env(safe-area-inset-left));
+  width: clamp(126px, 46vh, 200px);
+  bottom: calc(6px + env(safe-area-inset-bottom) + clamp(126px, 46vh, 200px) + 8px);
+  display: none;
+  justify-content: center;
+  pointer-events: none;
+  font-family: var(--dh-font);
+}
+.dh-gauge.on { display: flex; }
+.dh-gauge svg { display: block; width: clamp(110px, 30vh, 130px); height: auto; overflow: visible; }
+.dh-gauge path { fill: none; stroke-linecap: round; stroke-width: 5.5; }
+.dh-gauge__bg { stroke: var(--dh-line); }
+.dh-gauge__fill { stroke: var(--dh-green); }
+.dh-gauge__lock { stroke: var(--dh-dim); stroke-width: 2.5; stroke-linecap: round; }
+.dh-gauge__needle { stroke: var(--dh-ink); stroke-width: 4; stroke-linecap: round;
+                    filter: drop-shadow(0 0 3px rgba(0, 0, 0, .8)); }
+.dh-gauge__num { fill: var(--dh-dim); font-family: var(--dh-font); font-size: 14px;
+                 font-weight: 800; font-style: italic; letter-spacing: .03em;
+                 text-anchor: middle; }
+
+/* ========================== end screen ==================================
+   The run report, read after the fact. Same panel, same maroon, same accent as
+   the garage and the mission card, because it is the same app: a card over the
+   world, a headline, four numbers, then the fault log in the order it happened.
+   The numbers are the game's - this screen formats them and never computes one.
+   Anything the report does not carry is left out rather than shown as zero. */
+.dh-end {
+  position: fixed; inset: 0; z-index: 60;
+  display: none; align-items: center; justify-content: center;
+  background: rgba(16, 5, 9, .74);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  font-family: var(--dh-font);
+}
+.dh-end.on { display: flex; }
+.dh-end__card {
+  width: min(720px, 92vw);
+  max-height: 90vh;
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 14px 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--dh-panel);
+  border: 1px solid var(--dh-line);
+  border-radius: 14px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, .6);
+  color: var(--dh-ink);
+}
+.dh-end__head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.dh-end__tag {
+  font-size: 11px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase;
+  color: var(--dh-green);
+}
+.dh-end__job {
+  font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--dh-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dh-end__stats {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px;
+  padding: 8px 0 10px; border-top: 1px solid var(--dh-line); border-bottom: 1px solid var(--dh-line);
+}
+.dh-end__stat { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dh-end__stat b {
+  font-family: var(--dh-num-font); font-size: 26px; font-weight: 700; line-height: 1.05;
+  letter-spacing: -.01em; white-space: nowrap;
+}
+.dh-end__stat--lead b { color: var(--dh-green); }
+.dh-end__stat em {
+  font-size: 9px; font-style: normal; font-weight: 700; letter-spacing: .14em;
+  text-transform: uppercase; color: var(--dh-dim);
+}
+.dh-end__faults { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.dh-end__fh {
+  display: flex; align-items: baseline; gap: 6px;
+  font-size: 9px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--dh-dim);
+}
+.dh-end__fh b { color: var(--dh-ink); font-size: 10px; }
+.dh-end__list {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-direction: column; gap: 2px;
+  max-height: 34vh; overflow-y: auto;
+}
+.dh-end__row {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 3px 0; border-top: 1px solid rgba(255, 255, 255, .07);
+  font-size: 12px; line-height: 1.25;
+}
+.dh-end__row time {
+  font-family: var(--dh-num-font); font-size: 11px; color: var(--dh-dim);
+  min-width: 34px; text-align: right; flex: none;
+}
+.dh-end__kind {
+  flex: none; font-style: normal; font-size: 8px; font-weight: 800; letter-spacing: .1em;
+  padding: 2px 5px; border-radius: 3px; text-transform: uppercase;
+  color: var(--dh-ink); background: rgba(255, 255, 255, .10);
+}
+.dh-end__kind--impact { color: #fff; background: rgba(230, 59, 52, .55); }
+.dh-end__kind--deadline { color: #fff; background: rgba(230, 59, 52, .35); }
+.dh-end__kind--delivery { color: var(--dh-ink); background: rgba(51, 209, 122, .28); }
+.dh-end__desc { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dh-end__delta { flex: none; font-family: var(--dh-num-font); font-size: 11px; color: var(--dh-red); }
+.dh-end__none { margin: 2px 0; font-size: 12px; color: var(--dh-dim); }
+.dh-end__go {
+  align-self: flex-end; min-height: 44px; min-width: 132px; padding: 0 20px;
+  border: 1px solid rgba(51, 209, 122, .45); border-radius: 10px;
+  background: rgba(51, 209, 122, .16); color: var(--dh-ink);
+  font-family: var(--dh-font); font-size: 12px; font-weight: 800; letter-spacing: .12em;
+  text-transform: uppercase; cursor: pointer;
+}
+.dh-end__go:active { background: rgba(51, 209, 122, .3); }
+@media (max-height: 460px) {
+  .dh-end__card { gap: 6px; padding: 10px 12px; }
+  .dh-end__stat b { font-size: 21px; }
+  .dh-end__list { max-height: 30vh; }
+  .dh-end__row { font-size: 11px; padding: 2px 0; }
+}

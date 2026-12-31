@@ -1029,7 +1029,14 @@ export async function buildWorld(scene, renderer, onProgress) {
   // progress at all, so a fixed clock was the only thing it could do.
   const STALL_MS = 8000;    // SILENCE, not elapsed time: every chunk resets it
   const TEX_CAP_MS = 45000; // a trickle that never stops still has to end somewhere
-  const fetchBytes = (url) => new Promise((resolve, reject) => {
+  const fetchBytes = (rawUrl) => new Promise((resolve, reject) => {
+    // carry the page's cache-bust token onto the texture URLs too, or a retry re-asks the
+    // service worker for the same bytes that just failed
+    let url = rawUrl;
+    try {
+      const cb = new URLSearchParams(location.search).get('cb');
+      if (cb && !/[?&]cb=/.test(url)) url += (url.includes('?') ? '&' : '?') + 'cb=' + encodeURIComponent(cb);
+    } catch (_) {}
     const t0 = Date.now();
     let settled = false, timer = null;
     const stop = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v); };

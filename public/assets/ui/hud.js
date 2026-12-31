@@ -241,6 +241,14 @@
     const N = document.getElementById('dhGaugeN'), T = document.getElementById('dhGaugeNum');
     [L, R].forEach((p) => { p.style.strokeDasharray = HALF + ' ' + HALF; p.style.strokeDashoffset = HALF; });
     let shown = false, lastTxt = '';
+    /* Driven by a 60 ms timer, NOT by requestAnimationFrame. QA caught the
+       gauge frozen on a right-turn reading for 1.4 s while the wheel turned
+       left: an rAF callback only runs when a frame is produced, so in a heavy
+       view the gauge updates at the render rate or slower and shows the
+       opposite side of the last one. The strip's own mirror in this file
+       already uses setInterval for exactly this reason - a readout must not be
+       hostage to the renderer. 60 ms is about 16 Hz: faster than the eye needs,
+       slower than the physics, and cheap because every write is guarded. */
     const frame = () => {
       const s = window.__STATS;
       if (s) {
@@ -265,9 +273,9 @@
           if (txt !== lastTxt) { T.textContent = txt; lastTxt = txt; }
         }
       }
-      requestAnimationFrame(frame);
     };
-    requestAnimationFrame(frame);
+    frame();
+    setInterval(frame, 60);
   })();
 
   /* ---- 6e. end screen ---------------------------------------------------
@@ -372,6 +380,131 @@
       api.isEndOpen = () => !!(root && root.classList.contains('on'));
     }, 0);
     window.addEventListener('dh:run-end', (e) => show(e && e.detail));
+  })();
+
+  /* ---- 6f. job board -----------------------------------------------------
+     Three rows, one detail card, one green commit. The board renders what
+     JobBoard.offer() hands it and derives nothing: every figure on screen is a
+     field, formatted, and the only arithmetic is picking which one is loud.
+     Seam: DesertJobs.open(jobs, { returnTo, clock }), DesertJobs.close(), and
+     one 'dhjobs:pick' event carrying { id, weightT } - the weight rides along
+     so main can put the load on the truck without looking the job up again.
+     `clock` is the caller's formatter (src/run.js's formatClock); the local one
+     below is a fallback for the harness only, never the two-lane answer. */
+  (function jobBoard() {
+    let root = null, listEl = null, cardEl = null;
+    let jobs = [], sel = 0, returnTo = 'start', clockFn = null;
+    const el = (tag, cls, text) => {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text != null) e.textContent = text;
+      return e;
+    };
+    const fmtClock = (sec) => {
+      if (typeof clockFn === 'function') return clockFn(sec);
+      const n = Math.max(0, Math.round(Number(sec) || 0));
+      const m = Math.floor(n / 60), r = n % 60;
+      return m + ':' + (r < 10 ? '0' : '') + r;
+    };
+    const cr = (n) => (typeof n === 'number' ? n.toLocaleString('en-US', { maximumFractionDigits: 0 }) : String(n == null ? '' : n));
+    function build() {
+      if (root) return;
+      root = el('div', 'dh-jobs');
+      root.id = 'dhJobs';
+      const head = el('div', 'dh-jobs__head');
+      const back = el('button', 'dh-jobs__back', 'BACK');
+      back.type = 'button';
+      back.addEventListener('click', close);
+      head.appendChild(back);
+      head.appendChild(el('h2', 'dh-jobs__title', 'JOBS'));
+      root.appendChild(head);
+      const body = el('div', 'dh-jobs__body');
+      listEl = el('div', 'dh-jobs__list');
+      cardEl = el('div', 'dh-jobs__card');
+      body.appendChild(listEl);
+      body.appendChild(cardEl);
+      root.appendChild(body);
+      document.body.appendChild(root);
+    }
+    function row(job, i) {
+      const b = el('button', 'dh-jobs__row' + (i === sel ? ' on' : ''));
+      b.type = 'button';
+      b.dataset.i = String(i);
+      const bar = el('i', 'dh-jobs__bar');
+      if (job.toll) bar.classList.add('dh-jobs__bar--toll');
+      b.appendChild(bar);
+      const name = el('span', 'dh-jobs__name', String(job.title || '').toUpperCase());
+      const sub = el('em', null, cr(job.weightT) + ' t \u00b7 ' + (job.payPerTonne != null ? Number(job.payPerTonne).toFixed(1) : '-') + ' CR/t');
+      name.appendChild(sub);
+      b.appendChild(name);
+      const pay = el('b', 'dh-jobs__pay', cr(job.pay));
+      pay.appendChild(el('i', null, 'CR'));
+      b.appendChild(pay);
+      b.appendChild(el('time', 'dh-jobs__dl', fmtClock(job.deadlineSec)));
+      b.addEventListener('click', () => { sel = i; paint(); });
+      return b;
+    }
+    function field(label, value, cls, note) {
+      const r = el('div', 'dh-jobs__field');
+      r.appendChild(el('i', null, label));
+      const b = el('b', cls || null, value);
+      if (note) b.appendChild(el('em', null, note));
+      r.appendChild(b);
+      return r;
+    }
+    function paint() {
+      if (!root) return;
+      listEl.textContent = '';
+      cardEl.textContent = '';
+      if (!jobs.length) {
+        listEl.appendChild(el('p', 'dh-jobs__empty', 'NO JOBS ON THE BOARD'));
+        return;
+      }
+      jobs.forEach((j, i) => listEl.appendChild(row(j, i)));
+      const job = jobs[Math.max(0, Math.min(sel, jobs.length - 1))];
+      const head = el('div', 'dh-jobs__chead');
+      const nm = el('div', 'dh-jobs__cname');
+      nm.appendChild(el('b', null, String(job.title || '')));
+      nm.appendChild(el('i', null, 'JOB ' + (sel + 1) + ' OF ' + jobs.length));
+      head.appendChild(nm);
+      cardEl.appendChild(head);
+      const rows = el('div', 'dh-jobs__fields');
+      rows.appendChild(field('CARGO', cr(job.weightT) + ' t ' + String(job.cargo || '').toLowerCase()));
+      rows.appendChild(field('DEADLINE', fmtClock(job.deadlineSec), null,
+        job.targetKmh ? Math.round(job.targetKmh) + ' km/h average' : null));
+      rows.appendChild(field('PAY', cr(job.pay) + ' CR'));
+      rows.appendChild(field('TOLL', job.toll ? cr(job.toll) + ' CR' : 'none', job.toll ? 'dh-jobs__toll' : 'dh-jobs__dim'));
+      rows.appendChild(field('PAY PER TONNE', (job.payPerTonne != null ? Number(job.payPerTonne).toFixed(1) : '-') + ' CR'));
+      cardEl.appendChild(rows);
+      if (job.note) cardEl.appendChild(el('p', 'dh-jobs__note', String(job.note)));
+      const go = el('button', 'dh-jobs__go', 'TAKE JOB');
+      go.type = 'button';
+      go.addEventListener('click', () => {
+        document.dispatchEvent(new CustomEvent('dhjobs:pick', { detail: { id: job.id, weightT: job.weightT } }));
+      });
+      cardEl.appendChild(go);
+    }
+    function open(js, opts) {
+      build();
+      jobs = Array.isArray(js) ? js : [];
+      sel = 0;
+      opts = opts || {};
+      returnTo = opts.returnTo === 'done' ? 'done' : 'start';
+      clockFn = typeof opts.clock === 'function' ? opts.clock : null;
+      paint();
+      document.body.classList.add('dh-jobs-open');
+      root.classList.add('on');
+      return true;
+    }
+    function close() {
+      if (!root) return false;
+      root.classList.remove('on');
+      document.body.classList.remove('dh-jobs-open');
+      document.dispatchEvent(new CustomEvent('dhjobs:closed', { detail: { returnTo: returnTo } }));
+      return true;
+    }
+    window.DesertJobs = { open: open, close: close, isOpen: () => !!(root && root.classList.contains('on')) };
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && root && root.classList.contains('on')) close(); });
   })();
 
   /* ---- 6c. quality choice ------------------------------------------------

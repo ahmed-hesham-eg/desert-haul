@@ -1,0 +1,34 @@
+import http from "node:http"; import fs from "node:fs"; import path from "node:path";
+import puppeteer from "puppeteer-core";
+const ROOT="/workspace/tp-fresh";
+const MIME={".html":"text/html",".js":"text/javascript",".css":"text/css",".glb":"model/gltf-binary",".ogg":"audio/ogg",".webp":"image/webp",".jpg":"image/jpeg",".png":"image/png",".wasm":"application/wasm",".json":"application/json",".webmanifest":"application/manifest+json"};
+const srv=http.createServer((q,s)=>{const u=decodeURIComponent(q.url.split("?")[0]);const f=path.join(ROOT,u==="/"?"/index.html":u);if(!fs.existsSync(f)||fs.statSync(f).isDirectory()){s.writeHead(404);s.end("nf");return;}s.writeHead(200,{"content-type":MIME[path.extname(f)]||"application/octet-stream","cache-control":"no-store"});fs.createReadStream(f).pipe(s);});
+await new Promise(r=>srv.listen(0,"127.0.0.1",r)); const port=srv.address().port;
+const b=await puppeteer.launch({executablePath:"/usr/bin/google-chrome",headless:true,args:["--no-sandbox","--disable-dev-shm-usage","--enable-unsafe-swiftshader","--use-gl=angle","--use-angle=swiftshader","--window-size=1598,719"]});
+const p=await b.newPage(); await p.setViewport({width:1598,height:719});
+await p.goto("http://127.0.0.1:"+port+"/index.html",{waitUntil:"domcontentloaded",timeout:60000});
+await p.waitForFunction("window.__READY === true",{timeout:120000});
+const go=await p.evaluate(()=>{const r=document.getElementById("go").getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};});
+await p.mouse.click(go.x,go.y);
+await p.waitForFunction("window.__STATS && window.__STATS.started === true",{timeout:30000});
+await p.keyboard.press("c"); await new Promise(r=>setTimeout(r,1200));
+const out=await p.evaluate(()=>{
+  const THREE=window.__THREE, scene=window.__scene; let cam=null; scene.traverse(o=>{if(o.isCamera)cam=o;});
+  scene.updateMatrixWorld(true);
+  const proj=(v)=>{const q=v.clone().project(cam);return (q.x+1)/2;};
+  let rim=null, faces=null; scene.traverse(o=>{if(o.name==="kit_wheelRim")rim=o; if(o.name==="Gauge_Faces")faces=o;});
+  const chain=[]; let n=rim; while(n&&chain.length<8){chain.push(n.name||n.type); n=n.parent;}
+  const v=new THREE.Vector3();
+  const peak=()=>{const pos=rim.geometry.attributes.position; let bx=0,by=9; for(let i=0;i<pos.count;i++){v.fromBufferAttribute(pos,i).applyMatrix4(rim.matrixWorld); const q=v.clone().project(cam); const sy=(1-q.y)/2; if(sy<by){by=sy;bx=(q.x+1)/2;}} return [bx,by];};
+  const base=peak();
+  const holder=rim.parent; const x0=holder.position.x;
+  holder.position.x=x0+0.10; holder.updateMatrixWorld(true); const p1=peak();
+  const d=(p1[0]-base[0])/0.10;
+  const need=0.5637; const dx=(need-base[0])/d;
+  holder.position.x=x0+dx; holder.updateMatrixWorld(true); const p2=peak();
+  holder.position.x=x0; holder.updateMatrixWorld(true);
+  const bc=new THREE.Box3().setFromObject(faces); const c=new THREE.Vector3(); bc.getCenter(c);
+  return {chain, holderName:holder.name||holder.type, holderX:x0, base, deriv:d, dx, after:p2, dialsX:proj(c), camPos:[cam.position.x,cam.position.y,cam.position.z]};
+});
+console.log(JSON.stringify(out));
+await b.close(); srv.close();

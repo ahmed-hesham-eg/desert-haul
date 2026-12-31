@@ -34,6 +34,12 @@ FILES = [
     'src/index.html', 'src/main.js', 'src/world.js', 'src/truck.js', 'src/veh.js',
     'src/interior.js', 'src/cabkit.js', 'src/controls.js', 'src/wheel.js', 'src/wheelsplit.js',
     'src/driveline.js', 'src/road.js', 'src/track.js', 'src/version.js',
+    # These three were MISSING from this list while main.js imported them: the repo could not
+    # rebuild the bundle it was serving. The FILES check only validates referenced ASSETS, not
+    # module imports, so it failed closed on every missing asset and silently on every missing
+    # module. Add any new src/*.js here at the same time as the import.
+    'src/mirrors.js', 'src/lamps.js', 'src/minimap.js',
+    'src/jobs.js', 'src/run.js',
     'assets/ui/hud.css', 'assets/ui/hud.js', 'assets/ui/garage.css', 'assets/ui/garage.js',
 ]
 
