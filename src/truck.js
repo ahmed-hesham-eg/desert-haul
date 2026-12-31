@@ -1662,6 +1662,21 @@ export class Truck {
   }
 
   update(dt, input) {
+    // CAMERA WALK INSTRUMENTATION. The cockpit camera copies the eye's WORLD position every frame
+    // (main.js:259-266), and eyeRig.position is set once from eyeFit with only its .y rewritten -
+    // so if the camera walks, one of these three is moving. Log on change, with a timestamp, so the
+    // walk names its own author instead of us sampling different moments of it.
+    if (this.eyeRig && this.eyeRig.parent) {
+      const piv = this.eyeRig.parent;
+      const wp = new THREE.Vector3(); piv.getWorldPosition(wp);
+      const k = wp.x.toFixed(4) + '|' + piv.position.x.toFixed(4) + '|' + this.eyeRig.position.x.toFixed(4);
+      if (this.__eyeKey !== k) {
+        this.__eyeKey = k;
+        console.log('EYEWALK pivot world x ' + wp.x.toFixed(4) + ' | pivot local x ' + piv.position.x.toFixed(4)
+          + ' | eyeRig local x ' + this.eyeRig.position.x.toFixed(4)
+          + ' | t ' + ((typeof performance !== 'undefined') ? performance.now().toFixed(0) : '?'));
+      }
+    }
     if (!this.__clearedAround && typeof this.clearAroundEye === 'function' && this.clearAroundEye()) this.__clearedAround = true;
     this.time += dt;
     // where every vehicle is, once for the whole frame: the world rewrites its instance
