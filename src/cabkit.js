@@ -333,36 +333,53 @@ export function dressCab(holder, wheelRig) {
   // ---- take the model's own roof off, and its old cluster glow with it ----
   let roofCut = 0;
   let bodyMesh = null;
-  // DIAGNOSTIC, and a real bug it exposes: roofCut was ASSIGNED, not accumulated, so with more
-  // than one /body/i mesh the last one overwrote the count - and if the last match had nothing
-  // above the cut, `roof cut 0` printed even though the cut had worked. It accumulates now, and
-  // every match announces itself so `roof cut 0` can be told apart from `bodyMesh null`.
-  let meshesSeen = 0, bodyMatches = 0;
-  holder.traverse((o) => {
-    if (!o.isMesh || !o.geometry) return;
-    meshesSeen++;
-    const nm = o.name || '';
-    if (/cluster_glow/.test(nm)) { o.visible = false; return; }
-    if (!/body/i.test(nm)) return;
-    bodyMatches++;
-    o.geometry.computeBoundingBox();
-    bodyMesh = o;
+  // THE MATCH, and why it is geometry rather than a name. This traverse used to test `/body/i`
+  // against the mesh name. THIS MODEL HAS NO SUCH NAME - QA listed the whole cab: Object_2 through
+  // Object_32, Gauge_Faces, Needle_Speedo, Needle_Tacho, wheel_FL/FR/RL/RR, Interior_Details - so
+  // bodyMesh stayed null on every build, and BOTH the roof cut and clearAround have been no-ops
+  // since the kit landed. `roof cut 0` was never "nothing to cut"; it was "nothing was ever found".
+  // Matching by name would fix today and break on the next re-export, so the match is by GEOMETRY,
+  // which is what the cut actually means: the largest mesh in the cab that is not an instrument,
+  // a needle or a wheel. Ties go to the mesh whose top is highest, because the shell is what has
+  // a roof. The candidates are logged by triangle count so the choice is visible on the console.
+  {
+    const skip = /gauge|needle|wheel_|interior_details|cluster_glow/i;
+    const cands = [];
+    holder.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      const nm = o.name || '';
+      if (/cluster_glow/.test(nm)) { o.visible = false; return; }
+      if (skip.test(nm)) return;
+      o.geometry.computeBoundingBox();
+      const bb = o.geometry.boundingBox;
+      const tris = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+      cands.push({ o, nm, tris, top: bb.max.y, size: bb.getSize(new THREE.Vector3()) });
+    });
+    cands.sort((a, b) => (b.tris - a.tris) || (b.top - a.top));
+    cands.slice(0, 3).forEach((c) => console.log('ROOFCUT candidate "' + c.nm + '" ' + Math.round(c.tris) +
+      ' tris top ' + c.top.toFixed(2) + ' size ' + c.size.toArray().map((v) => v.toFixed(2)).join(' x ')));
+    if (cands.length) bodyMesh = cands[0].o;
+    console.log('ROOFCUT scan: ' + cands.length + ' meshes considered, bodyMesh ' +
+      (bodyMesh ? 'SET to "' + (bodyMesh.name || '(unnamed)') + '"' : 'NULL'));
+  }
+  if (bodyMesh) {
+    bodyMesh.geometry.computeBoundingBox();
     // 0.165 METRES, expressed in bodyMesh's own units. The bare 0.165 was metres against
     // model-unit geometry - about 13 mm - so this cut removed almost nothing in any build.
     // NEXT SUSPECT IF THE HEADLINING STILL SITS WRONG: P.roofY = 1.72, the kit's assumed interior
     // height, which every headlining part is placed relative to and which has never been checked
     // against this model.
-    const cut = o.geometry.boundingBox.max.y - 0.165 * UNIT;
-    const before = o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count;
-    filterTris(o, (pos, a, b, c) => pos.getY(a) > cut && pos.getY(b) > cut && pos.getY(c) > cut);
-    const after = o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count;
-    const tris = (before - after) / 3;
-    roofCut += tris;
-    console.log('ROOFCUT body mesh "' + nm + '" maxY ' + o.geometry.boundingBox.max.y.toFixed(2) +
-      ' cut at ' + cut.toFixed(2) + ' units (UNIT ' + UNIT.toFixed(3) + ') removed ' + tris + ' tris');
-  });
-  console.log('ROOFCUT scan: ' + meshesSeen + ' meshes seen, ' + bodyMatches +
-    ' matched /body/i, bodyMesh ' + (bodyMesh ? 'SET' : 'NULL') + ', total removed ' + roofCut + ' tris');
+    const cut = bodyMesh.geometry.boundingBox.max.y - 0.165 * UNIT;
+    const before = bodyMesh.geometry.index ? bodyMesh.geometry.index.count : bodyMesh.geometry.attributes.position.count;
+    filterTris(bodyMesh, (pos, a, b, c) => pos.getY(a) > cut && pos.getY(b) > cut && pos.getY(c) > cut);
+    const after = bodyMesh.geometry.index ? bodyMesh.geometry.index.count : bodyMesh.geometry.attributes.position.count;
+    // ACCUMULATED, not assigned: the old `roofCut = ...` sat inside a traverse and every matching
+    // mesh overwrote the count, so a later mesh with nothing above the cut printed 0.
+    roofCut += (before - after) / 3;
+    console.log('ROOFCUT body mesh "' + (bodyMesh.name || '(unnamed)') + '" maxY ' +
+      bodyMesh.geometry.boundingBox.max.y.toFixed(2) + ' cut at ' + cut.toFixed(2) + ' units (UNIT ' +
+      UNIT.toFixed(3) + ') removed ' + roofCut + ' tris');
+  }
 
   // ---- roof lining, header, visors, interior mirror ----
   // up against the shell and pulled back, with a shallow crown at the front so
