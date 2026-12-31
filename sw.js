@@ -1,4 +1,4 @@
-const CACHE = 'desert-haul-v86';   // v86: cockpit r13 - bodyMesh found by GEOMETRY (largest non-instrument mesh) because /body/i matched nothing (scan proved 0 of 40), roofCut accumulates, cut is 0.165 * UNIT, candidates logged
+const CACHE = 'desert-haul-v87';   // v87: r13 ROLLED BACK (it threw 'Cannot read properties of null' and the kit never dressed - v86 shipped a bare cab) and TILT -0.40 -> 1.50, which is 1.9 degrees down, to bring the horizon from 49.9 percent back to 43.8
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release

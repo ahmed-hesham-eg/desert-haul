@@ -1454,7 +1454,7 @@ export class Truck {
     // to 1.356 m ahead of it. In cabPivot space, so the cab's absolute position does not matter.
     // window.__CAB_EYE (set from URL params in main.js) overrides this whole object - a build that
     // "did not move" may simply have been overridden.
-    const EY = 2.461, EZ = 5.735, TILT = -0.40;  // was 2.00: the horizon sat at ~36 percent of frame height, his centre column reads 43.8 (7.8 percent, about 2.4 deg up). Negative TILT aims the target ABOVE the eye, pushing the horizon DOWN the frame.
+    const EY = 2.461, EZ = 5.735, TILT = 1.50;  // was 2.00: the horizon sat at ~36 percent of frame height, his centre column reads 43.8 (7.8 percent, about 2.4 deg up). Negative TILT aims the target ABOVE the eye, pushing the horizon DOWN the frame.
     const eyeFit = (typeof window !== 'undefined' && window.__CAB_EYE) || { x: 0.568, y: EY, z: EZ, tx: 0.568, ty: EY - 20 * Math.sin(TILT * Math.PI / 180), tz: EZ + 20 * Math.cos(TILT * Math.PI / 180) };
     // The eye rides a rig inside the cab that takes only EYE_PITCH_SHARE of the cab's pitch.
     // A rigid eye means the whole dash swings up the frame on every throttle input - 12 percent
