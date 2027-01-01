@@ -9,6 +9,7 @@ import { gearLabel } from './truck.js';
 import { Truck } from './truck.js';
 import { createInput, createAudio } from './controls.js';
 import { BUILD_STAMP } from './version.js';
+import { installDashFace } from './dashface.js';
 
 const $ = (id) => document.getElementById(id);
 const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || Math.min(screen.width, screen.height) < 600;
@@ -300,6 +301,9 @@ async function boot() {
     truck.mirrors.bind(renderer, scene, camera, () => camMode === 'cockpit');
     try { truck.mirrors.warm(); } catch (e) { console.warn('mirror warm failed: ' + (e && e.message)); }
   }
+  // dash face detail: placed off the cockpit camera's own raycast, in the interior mesh's space
+  try { installDashFace({ scene, camera, renderer, isCockpit: () => camMode === 'cockpit' }); }
+  catch (e) { console.warn('dashface install failed: ' + (e && e.message)); }
   const wait = Math.max(0, 600 - (Date.now() - warm));
   setTimeout(() => {
     bump('ready');

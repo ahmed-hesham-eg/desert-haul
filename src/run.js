@@ -279,9 +279,16 @@ export class Run {
     const grind = this.o.barrierGrindPerM2 * ep.maxPen * ep.dist;
     const dmg = (hit + grind) * this.fragility;
     if (dmg < this.o.minScoredDamage) return 0;
+    // THE DEPTH IS NOT PRINTED, and this is deliberate. `barrierPenetration` is the deepest
+    // corner past the rail line in ONE 1/60 s fixed step (truck.js 2647-2673, sampled per step
+    // by main.js:731-735), so it is bounded by how far the rig travels or sweeps in one step -
+    // 0.12 m at 26 km/h, 0.26 m at 56 km/h, plus the resolver's own capped yaw snap. Nine rail
+    // contacts at 26-56 km/h all read "25 cm past the rail": true, and carrying almost nothing,
+    // because it cannot move. A number that cannot move teaches a player to ignore the bracket.
+    // It still drives the charge below; it just does not pretend to be a severity reading.
+    // What varies, and what a player can act on, is the entry speed and the metres slid.
     return this._damage(dmg, 'Hit the rail at ' + Math.round(ep.vEntry) + ' km/h',
-      Math.round(ep.maxPen * 100) + ' cm past the rail, ' + (ep.lastT - ep.t0).toFixed(2) + ' s in contact, ' +
-      Math.round(ep.dist) + ' m slid', 'barrier');
+      (ep.lastT - ep.t0).toFixed(2) + ' s in contact, ' + Math.round(ep.dist) + ' m slid', 'barrier');
   }
 
   // Charge a traffic contact the frame it is reported. Severity is the CLOSING speed when
