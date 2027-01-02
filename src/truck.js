@@ -2830,7 +2830,7 @@ export class Truck {
     this.yaw -= Math.sign(rel) * align;
     this.trailerYaw -= (this.trailerYaw - this.yaw) * Math.min(1, h * 4);
     this.barrierContact = true;
-    this._logCrash('barrier', { pen: +(this.barrierPenetration || 0).toFixed(3), kmh: +((this.speed || 0) * 3.6).toFixed(1) });;
+    if (!this._quietBarrier) this._logCrash('barrier', { pen: +(this.barrierPenetration || 0).toFixed(3), kmh: +((this.speed || 0) * 3.6).toFixed(1) });;
   }
 
   step(h, input) {
@@ -2999,7 +2999,6 @@ export class Truck {
     // traffic first, rails second: if a contact shoves the rig at a rail, the rail resolves last
     // and the rig never leaves the road. The other order lets a car push him through one.
     this.collideTraffic(h);
-    this.collideBarriers(h);
     this.applyNeedles();
     // two different numbers, and they used to be one: pos.z is how far along the road the
     // truck is (it falls when the road turns), odometer is how far it has actually driven
@@ -3034,14 +3033,30 @@ export class Truck {
       tb.yawRate = this.trailerYawRate;
       const hitchVx = Math.sin(this.yaw) * this.speed;
       const hitchVz = Math.cos(this.yaw) * this.speed;
-      stepTrailer(tb, h, {
-        tractorYaw: this.yaw, hitchVx, hitchVz,
-        massKg: this.trailerMassKg || 30000,
-        braking: THREE.MathUtils.clamp((input && input.brake) || 0, 0, 1),
-      }, TRAILER_CFG);
-      this.trailerYaw = tb.yaw;
-      this.trailerYawRate = tb.yawRate;
-      this.hinge = tb.hinge;
+      const tailTravel = Math.abs(this.trailerYawRate) * TRAILER_LEN_B * h;
+      const subN = Math.max(1, Math.min(8, Math.ceil(tailTravel / 0.03)));
+      const hh = h / subN;
+      let resolved = false;
+      for (let si = 0; si < subN; si++) {
+        stepTrailer(tb, hh, {
+          tractorYaw: this.yaw, hitchVx, hitchVz,
+          massKg: this.trailerMassKg || 30000,
+          braking: THREE.MathUtils.clamp((input && input.brake) || 0, 0, 1),
+        }, TRAILER_CFG);
+        this.trailerYaw = tb.yaw;
+        this.trailerYawRate = tb.yawRate;
+        this.hinge = tb.hinge;
+        if (subN > 1) {
+          this._quietBarrier = si < subN - 1;
+          this.collideBarriers(hh);
+          resolved = true;
+          // the resolver pulls the trailer towards parallel; carry that back into the body state
+          tb.yaw = this.trailerYaw;
+          tb.hinge = Math.atan2(Math.sin(this.trailerYaw - this.yaw), Math.cos(this.trailerYaw - this.yaw));
+        }
+      }
+      this._quietBarrier = false;
+      this._barrierResolved = resolved;
       // the tractor feels the hitch moment. TRAILER_PUSH is how much of it the rig's own yaw
       // answers, in rad/s per Nm per second - small by construction, because a 30 t trailer
       // must not be able to steer the tractor, only to resist it.
@@ -3066,6 +3081,12 @@ export class Truck {
         _localM.decompose(parked.position, parked.quaternion, parked.scale);
       }
     }
+
+    // THE RAIL IS RESOLVED AFTER THE TRAILER HAS MOVED. It used to run above the trailer block,
+    // so the resolver tested the previous pose and the pose then moved again - the last thing to
+    // move was never resolved, which is how the trailer could be drawn inside the rail.
+    if (!this._barrierResolved) this.collideBarriers(h);
+    this._barrierResolved = false;
 
     // --- body motion ---
     const latAccel = this.speed * yawRate;
