@@ -1976,15 +1976,13 @@ export class Truck {
         console.log('CLUSTER face swapped, dial ' + dia.toFixed(4) + ' quad units, display '
           + (dia * 0.78).toFixed(4) + ' x ' + (dia * 1.10).toFixed(4));
       }
-      // THE DASH GETS A LAMP, NOT JUST A BRIGHTER MATERIAL. Roughness and metalness can only answer
-      // light that arrives from somewhere, and this cabin's fill is a flat ambient with no direction:
-      // 0.6 / 0.08 alone lifted the panel 9.5 luma and changed its spread by nothing.
-      // THE PANEL is the widest visible mesh whose material colour is 85878d - getObjectByName
-      // ('Object_17') returned a copy that is not the visible panel, which is how the first attempt
-      // set roughness on a mesh nobody sees. The lamp's world anchor is the point the cockpit camera
-      // raycast actually hits on that panel (0.162, 2.317, 13.15 at run time), stored as an offset
-      // from the truck root so it drives with the truck; the root sits 6.000 m back at build time,
-      // which is the same offset the stack code subtracts.
+      // THE DASH MATERIAL, WITHOUT A LAMP FOR NOW. Roughness and metalness can only answer light
+      // that arrives from somewhere: 0.6 / 0.08 on the panel lifts it about 9.5 luma and changes
+      // its spread by nothing, which is a brighter slab, not a panel. The lamp that would give it
+      // a gradient is NOT in this build - three anchoring attempts put it 6 m ahead, 1.2 m off and
+      // then below the dash, because neither the root's load-time frame nor the mesh's origin is a
+      // point on the visible panel. It goes back in when it can be anchored from the cockpit camera
+      // at run start and measured, not before.
       {
         let dash = null, bestW = -1;
         root.updateMatrixWorld(true);
@@ -2000,28 +1998,9 @@ export class Truck {
           dash.material.roughness = 0.6;
           dash.material.metalness = 0.08;
           dash.material.needsUpdate = true;
-          const lamp = new THREE.PointLight(0xfff1e0, 0.55, 0.55, 2);
-          lamp.name = 'dashLamp';
-          root.add(lamp);
-          window.__dashLamp = lamp;
-          window.__dashMesh = dash;
-          // ANCHORED WHEN THE TRUCK IS PLACED, not at build: the root sits 6.000 m back at load
-          // and a fixed world offset from it put the lamp 1.2 m off the panel. The panel's own
-          // world position at the start of a run is the only frame that is true, so the lamp is
-          // re-anchored there, 12 cm above the panel point and 3 cm into it.
-          window.__anchorDashLamp = function () {
-            const L = window.__dashLamp, d = window.__dashMesh;
-            if (!L || !d || !L.parent) return;
-            d.updateWorldMatrix(true, false);
-            const w = d.getWorldPosition(new THREE.Vector3());
-            const p = w.clone().add(new THREE.Vector3(0, 0.12, 0.03));
-            L.parent.updateWorldMatrix(true, false);
-            L.parent.worldToLocal(p);
-            L.position.copy(p);
-          };
-          console.log('DASH lamp on ' + (dash.name || '?') + ' roughness 0.6 metalness 0.08 intensity 0.55 distance 0.55, anchored at run start');
+          console.log('DASH material on ' + (dash.name || '?') + ' roughness 0.6 metalness 0.08 (no lamp)');
         } else {
-          console.warn('DASH lamp: no visible mesh with colour 85878d');
+          console.warn('DASH material: no visible mesh with colour 85878d');
         }
       }
       console.log('CAB glb bbox ' + JSON.stringify(cab.bbox));
