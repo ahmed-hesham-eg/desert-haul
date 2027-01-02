@@ -1579,7 +1579,12 @@ if ('serviceWorker' in navigator) {
     if (safeToReload()) location.reload();
   });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').then((reg) => {
+    // updateViaCache: 'none' - THE UPDATE CHECK MUST NOT READ THE BROWSER'S COPY OF sw.js.
+    // Pages serves sw.js with a max-age, and without this the browser can answer its own update
+    // check from the HTTP cache, so a new deploy's worker is never seen and the device stays on
+    // the old cache until that expires. Measured: after the v156 deploy a returning profile still
+    // served v155's bundle and still held desert-haul-v155 only.
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
       setInterval(() => { reg.update().catch(() => {}); }, 60000);
     }).catch(() => {});
     // The worker's own update check can leave a page running from an old cache: a device was
