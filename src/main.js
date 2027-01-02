@@ -312,6 +312,14 @@ async function boot() {
     $('start').classList.add('on');
     window.__READY = true;
     window.__BOOT.stage = 'ready';
+    // THE FIRST FRAME MUST MATCH EVERY LATER ONE. applyCabVisibility() was only ever called from
+    // setCam(), and the cab's trim group - headliner, header bar, the rest - is built visible, so
+    // from load until the player pressed the camera key the interior trim was drawn in the
+    // outside view: a dark plate 2.34 m wide hanging in front of the windscreen, 1.09 m ahead of
+    // the cab's own face. Measured on the live build: trim.visible true on load in chase, true in
+    // cockpit, false only after returning to chase. Calling it here, and again when a run starts,
+    // makes the opening frame the same as every frame after it.
+    applyCabVisibility();
     // a player who recovered must not still be reading a failure message
     window.__BOOT.err = null;
     try {
@@ -1158,6 +1166,7 @@ function startGame() {
 }
 
 function startGameBody() {
+  applyCabVisibility();          // the same rule at the start of every run, not just at load
   if (truck) {
     // the rig is 13.7 m of trailer: at 22 m back and 6.6 m up the chase camera sat just
     // behind the tail and the player saw a box, not a truck. Pull back and up so the
