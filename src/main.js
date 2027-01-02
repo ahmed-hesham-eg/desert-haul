@@ -1311,6 +1311,14 @@ function applyCabVisibility() {
   if (!truck) return;
   const inside = camMode === 'cockpit';
   const full = !!(truck.cab && truck.cab.full);
+  // LATENT TRAP, WRITTEN DOWN WHERE THE TOGGLE IS. There are TWO copies of the Scania in the
+  // scene: __CAB_ROOT (the kit's Sketchfab_Scene, 46 meshes, the one this line hides in chase)
+  // and the one under __TRUCK_ROOT's cabPivot that is actually drawn from outside - measured at
+  // 3.11 x 3.98 x 6.38 m, centred 8.3 m forward of the truck origin at 2.0 m up, and confirmed
+  // complete on the live build from two fixed angles (glazing, grille, headlights, both mirrors,
+  // front wheel and arch, door seams, roof fairing). Nothing is missing in chase today. But if
+  // cab.full ever goes true, BOTH copies are drawn at once: the hidden one is not removed, only
+  // switched off by the line below. Do not set full without deciding what happens to this one.
   if (truck.cab) truck.cab.group.visible = full ? true : inside;
   // The trim we build - headliner, header band, A-pillars, rear posts - is interior geometry
   // placed in world metres around the driver's head. It is not part of the cab's exterior shell,

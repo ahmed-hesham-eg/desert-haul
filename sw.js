@@ -1,4 +1,10 @@
-const CACHE = 'desert-haul-v149';   // v134: meshopt GLBs, landform, garage, roof band, Object_9   // v133: fuel and coolant as real state
+// THE VERSION STRING IS THE DEPLOY'S OWN HANDLE ON THIS CACHE, and it has to be bumped on
+// every deploy: activate() deletes every cache whose name is not this one, so a new string is
+// what turns a returning player's stale copy into a fresh precache. THIS FILE IS THE SOURCE -
+// build.sh copies it to sw.js, so an edit made to the root sw.js is thrown away by the next
+// build and never ships. That is how v150 was written, deployed and lost.
+const CACHE = 'desert-haul-v151';   // v151: the two-copy cab note   // v150: rail gaps, and the
+                                    // doc fetch revalidates   // v149: dash face
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
 // worker never registered, there was no offline play, no installable PWA, and the air release
@@ -38,7 +44,12 @@ self.addEventListener('fetch', (e) => {
   const isDoc = url.pathname.endsWith('/') || url.pathname.endsWith('index.html') || url.pathname.endsWith('bundle.js')
     || url.pathname.endsWith('.css') || url.pathname.endsWith('.js');
   if (isDoc) {
-    e.respondWith(fetch(e.request).then((r) => {
+    // NO-CACHE, NOT THE BROWSER'S COPY. QA proved that after a deploy a normal navigation still
+    // loaded the previous bundle: this handler was already network-first, but fetch() honours the
+    // HTTP cache by default, and GitHub Pages sends index.html with a max-age, so the "network"
+    // answer was the browser's stale HTML pointing at the old stamp. no-cache still revalidates
+    // with the server (cheap, 304 when nothing changed) and never returns a stale document.
+    e.respondWith(fetch(e.request, { cache: 'no-cache' }).then((r) => {
       const c = r.clone();
       caches.open(CACHE).then((x) => x.put(e.request, c));
       return r;
