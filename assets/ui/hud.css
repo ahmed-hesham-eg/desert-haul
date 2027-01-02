@@ -328,8 +328,8 @@
 .dh-corner__ring { fill: none; stroke: #581616; stroke-width: 6; }
 .dh-corner__face { fill: #262526; }
 .dh-corner__needle { stroke: #6F2230; stroke-width: 2.6; stroke-linecap: round; }
-.dh-corner__label { fill: #E9E5E5; font-family: var(--dh-font); font-size: 7px; font-weight: 700; letter-spacing: .08em; }
-.dh-corner__val { fill: #E9E5E5; font-family: var(--dh-num-font); font-size: 11px; font-weight: 700; }
+.dh-corner__label { fill: #E9E5E5; font-family: var(--dh-font); font-size: 6.5px; font-weight: 700; letter-spacing: .08em; }
+.dh-corner__val { fill: #E9E5E5; font-family: var(--dh-num-font); font-size: 24px; font-weight: 700; }
 
 /* ============================ controls ================================== */
 #ctl {

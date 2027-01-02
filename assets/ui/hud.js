@@ -231,9 +231,9 @@
         '<circle class="dh-corner__housing" cx="50" cy="50" r="56"/>' +
         '<circle class="dh-corner__ring" cx="50" cy="50" r="47.4"/>' +
         '<circle class="dh-corner__face" cx="50" cy="50" r="44.5"/>' +
-        '<line class="dh-corner__needle" x1="50" y1="50" x2="50" y2="20"/>' +
-        '<text class="dh-corner__label" x="50" y="76" text-anchor="middle">' + label + '</text>' +
-        '<text class="dh-corner__val" x="50" y="88" text-anchor="middle">0</text>' +
+        '<line class="dh-corner__needle" x1="50" y1="50" x2="50" y2="26"/>' +
+        '<text class="dh-corner__label" x="50" y="32" text-anchor="middle">' + label + '</text>' +
+        '<text class="dh-corner__val" x="50" y="70" text-anchor="middle">0</text>' +
       '</svg></div>';
     wrap.innerHTML = one('dhCornerL', 'KM/H') + one('dhCornerR', 'RPM');
     document.body.appendChild(wrap);
