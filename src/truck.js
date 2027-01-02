@@ -2830,7 +2830,7 @@ export class Truck {
     this.yaw -= Math.sign(rel) * align;
     this.trailerYaw -= (this.trailerYaw - this.yaw) * Math.min(1, h * 4);
     this.barrierContact = true;
-    if (!this._quietBarrier) this._logCrash('barrier', { pen: +(this.barrierPenetration || 0).toFixed(3), kmh: +((this.speed || 0) * 3.6).toFixed(1) });
+    this._logCrash('barrier', { pen: +(this.barrierPenetration || 0).toFixed(3), kmh: +((this.speed || 0) * 3.6).toFixed(1) });;
   }
 
   step(h, input) {
@@ -2999,6 +2999,7 @@ export class Truck {
     // traffic first, rails second: if a contact shoves the rig at a rail, the rail resolves last
     // and the rig never leaves the road. The other order lets a car push him through one.
     this.collideTraffic(h);
+    this.collideBarriers(h);
     this.applyNeedles();
     // two different numbers, and they used to be one: pos.z is how far along the road the
     // truck is (it falls when the road turns), odometer is how far it has actually driven
@@ -3033,34 +3034,14 @@ export class Truck {
       tb.yawRate = this.trailerYawRate;
       const hitchVx = Math.sin(this.yaw) * this.speed;
       const hitchVz = Math.cos(this.yaw) * this.speed;
-      // SUBSTEP THE POSE SO THE TAIL CANNOT JUMP. Measured: barrier penetration equalled one
-      // frame of tail travel (0.096 m of penetration against 0.095 m of travel per contact
-      // frame), because the rail was resolved against a pose that then moved again. At 11 fps
-      // the tail travels about 0.08 m per step, and a quarter metre is two or three of those.
-      // The trailer now advances in steps no larger than 0.03 m of tail travel and the rail is
-      // resolved after each one, so the depth the resolver can find is bounded by 0.03 m
-      // whatever the frame rate, and the pose that is drawn has been resolved, not overshot.
-      const tailTravel = Math.abs(this.trailerYawRate) * TRAILER_LEN_B * h;
-      const subN = Math.max(1, Math.min(8, Math.ceil(tailTravel / 0.03)));
-      const hh = h / subN;
-      let resolved = false;
-      for (let si = 0; si < subN; si++) {
-        stepTrailer(tb, hh, {
-          tractorYaw: this.yaw, hitchVx, hitchVz,
-          massKg: this.trailerMassKg || 30000,
-          braking: THREE.MathUtils.clamp((input && input.brake) || 0, 0, 1),
-        }, TRAILER_CFG);
-        this.trailerYaw = tb.yaw;
-        this.trailerYawRate = tb.yawRate;
-        this.hinge = tb.hinge;
-        if (subN > 1) {
-          this._quietBarrier = si < subN - 1;   // one crash row per contact, not one per substep
-          this.collideBarriers(hh);
-          resolved = true;
-        }
-      }
-      this._quietBarrier = false;
-      this._barrierResolved = resolved;
+      stepTrailer(tb, h, {
+        tractorYaw: this.yaw, hitchVx, hitchVz,
+        massKg: this.trailerMassKg || 30000,
+        braking: THREE.MathUtils.clamp((input && input.brake) || 0, 0, 1),
+      }, TRAILER_CFG);
+      this.trailerYaw = tb.yaw;
+      this.trailerYawRate = tb.yawRate;
+      this.hinge = tb.hinge;
       // the tractor feels the hitch moment. TRAILER_PUSH is how much of it the rig's own yaw
       // answers, in rad/s per Nm per second - small by construction, because a 30 t trailer
       // must not be able to steer the tractor, only to resist it.
@@ -3085,13 +3066,6 @@ export class Truck {
         _localM.decompose(parked.position, parked.quaternion, parked.scale);
       }
     }
-
-    // THE RAIL IS RESOLVED AFTER THE TRAILER HAS MOVED, not before. It used to run above the
-    // trailer block, so the resolver tested the previous frame's pose and the pose then moved
-    // again - which is the lag the penetration number was measuring. When the substeps above
-    // already resolved it, this is skipped.
-    if (!this._barrierResolved) this.collideBarriers(h);
-    this._barrierResolved = false;
 
     // --- body motion ---
     const latAccel = this.speed * yawRate;
