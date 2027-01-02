@@ -748,6 +748,8 @@ body.ctrl-buttons .dh-steer { opacity: 1; }
      the nodes all fitted their parents, so a node-versus-parent check called it clean. */
   white-space: normal; overflow-wrap: anywhere;
 }
+/* the score breakdown, on its own full-width line under the tiles */
+.dh-end__bd { font-family: var(--dh-font); font-size: 9px; font-weight: 700; letter-spacing: .06em; color: var(--dh-dim); margin-top: 4px; }
 .dh-end__raw { flex: none; font-family: var(--dh-num-font); font-size: 11px; color: var(--dh-dim); }
 /* the log scrolls, so it says so: a thin thumb in the panel's own colour and a
    fade at the foot instead of the browser's light-grey bar on maroon */

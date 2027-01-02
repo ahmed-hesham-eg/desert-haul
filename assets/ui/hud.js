@@ -416,9 +416,14 @@
         .every((k) => bd[k] == null || bd[k] === 0);
       const bdTxt = bd && !(rep.score === 0 && bdZero) ? ['condition', 'time', 'distance']
         .filter((k) => bd[k] != null).map((k) => k + ' ' + num(bd[k])).join(' \u00b7 ') : null;
-      const s4 = stat('score', rep.score != null ? num(rep.score) : null, null, bdTxt);
+      const s4 = stat('score', rep.score != null ? num(rep.score) : null);
       [s1, s2, s3, s4].forEach((s) => { if (s) stats.appendChild(s); });
       if (stats.childNodes.length) card.appendChild(stats);
+      /* THE BREAKDOWN GETS ITS OWN LINE AT THE CARD'S FULL WIDTH. Inside the score tile it
+         had about 140 px, so at 667 it ran off the card and was clipped mid-word; wrapped
+         inside the tile it took two cramped lines at every width. On its own line it is one
+         line at 844 and 740 and two at 667, all of it inside the card. */
+      if (bdTxt) card.appendChild(el('div', 'dh-end__bd', bdTxt));
       /* The note says what happened once, not twice: the tag already carries
          REFUSED / NOT DELIVERED. When the net is negative it says where the
          money went, because a loss with no payout needs an explanation. */
