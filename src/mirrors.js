@@ -430,8 +430,21 @@ export function installMirrors(model, cabNode, opts) {
       const shell = model.getObjectByName('cabInterior');
       const shellWas = shell ? shell.visible : null;
       if (shell) shell.visible = false;
+      // AND THE TRUCK ITSELF IS NOT IN ITS OWN MIRROR. The glass looks 40 m back along the cab's
+      // forward axis from inside the cab, so with only the interior shell hidden the frame fills
+      // with the cab's own bodywork, the dressing and the trailer - measured on the served build
+      // as a mirror showing the inside of the cab rather than the road behind. Everything the
+      // truck carries comes out of this one pass and goes straight back in; the camera is not
+      // moved, because its position and aim were already right and only what it renders through
+      // was wrong.
+      const hidden = [];
+      for (const name of ['cabDressing', 'Scania_R440objcleanermaterialmergergles']) {
+        const o = model.getObjectByName(name);
+        if (o) { hidden.push([o, o.visible]); o.visible = false; }
+      }
       renderer.setRenderTarget(interior.rt);
       renderer.render(scene, interior.cam);
+      for (const [o, was] of hidden) o.visible = was;
       if (shell) shell.visible = shellWas;
     }
     renderer.setRenderTarget(null);

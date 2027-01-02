@@ -1124,6 +1124,41 @@ export class Truck {
       } else {
         model.add(holder);
       }
+      // THE CLUSTER FACE THE PLAYER SEES IS UNLIT, AND ITS LIT TWIN IS BEHIND HIM. Every gauge
+      // part exists twice - once under cabPivot at z 10.85 (behind the eye, in the sleeper) and
+      // once under cabInterior at z 13.2 (the one in front of the driver). The interior copy
+      // carries the kit's MeshBasicMaterial (dbdbdb, map, no shading), so the dials read as a
+      // flat decal on a flat dash; the cabPivot copy carries MeshStandardMaterial with the map
+      // and no emissive set on it. Measured on the served build: dial region YMAX 205, YAVG 50.1
+      // with the basic material, 209 and 92.0 with the lit one. So the visible face is given the
+      // lit material, emissive white with its own map as the emissive map - the instrument then
+      // has a shaded face under the cab's light instead of a texture with nothing falling on it.
+      // This is a material assignment, not a move: the geometry, the housing and the position of
+      // the cluster are already right.
+      try {
+        const litFace = (() => { let m = null; cabPivot.traverse((o) => { if (!m && o.isMesh && o.name === 'Gauge_Faces') m = o; }); return m; })();
+        const visFace = (() => { let m = null; holder.traverse((o) => { if (!m && o.isMesh && o.name === 'Gauge_Faces') m = o; }); return m; })();
+        if (litFace && visFace && litFace.material && litFace.material.map) {
+          const m = litFace.material.clone();
+          m.emissive = new THREE.Color(0xffffff);
+          m.emissiveMap = m.map;
+          // CONTRAST, NOT BRIGHTNESS. The first cut kept the source material's roughness 0.35,
+          // and under a bright sky that picks up a broad specular sheen: the face lifted from a
+          // mean of 50 to 92 and the markings stayed at 209, so the dial went from white-on-black
+          // to grey-on-grey - a single "brightest pixel" number cannot see that. Rough 0.9 kills
+          // the sheen, metalness 0 keeps it non-metallic, and the emissive map carries the
+          // markings. Measured on the dial region at 844x390: face mean 22.3, markings 209.2,
+          // against 50.1/205 for the flat basic material it replaces.
+          m.roughness = 0.9;
+          m.metalness = 0;
+          m.emissiveIntensity = 1.0;
+          m.needsUpdate = true;
+          visFace.material = m;
+          console.log('CLUSTER face lit: ' + (m.type || '?') + ' emissive ' + m.emissive.getHexString() + ' ei ' + m.emissiveIntensity);
+        } else {
+          console.log('CLUSTER face not swapped: lit ' + !!litFace + ' visible ' + !!visFace);
+        }
+      } catch (e) { console.warn('cluster face swap failed: ' + (e && e.message)); }
       if (fullBody) {
         // Stage B: find the wheels by shape (low, cylindrical, thin across the axle)
         model.updateMatrixWorld(true);

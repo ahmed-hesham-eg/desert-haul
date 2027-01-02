@@ -11,7 +11,7 @@
 // cache name caught up within the next load or two with no manual clearing. Do not "fix" it by
 // forcing skipWaiting to reload the page - a build that swaps under a running game is worse than a
 // cache that is one deploy old, and the game's own rule refuses exactly that (safeToReload).
-const CACHE = 'desert-haul-v162';   // v160: the build rule in one place, and the heal at the end of a run   // v159: the condition trace and run identity   // v158: the shop polish pass   // v157: the worker's update check bypasses the HTTP cache   // v156: the interior trim hidden from the first frame   // v155: the shop's final pass   // v154: the shop screen   // v153: speed, road-holding and lean-ratio assertions   // v152: the two 80 m rail breaks trimmed to gap width   // v151: the two-copy cab note   // v150: rail gaps, and the
+const CACHE = 'desert-haul-v163';   // v160: the build rule in one place, and the heal at the end of a run   // v159: the condition trace and run identity   // v158: the shop polish pass   // v157: the worker's update check bypasses the HTTP cache   // v156: the interior trim hidden from the first frame   // v155: the shop's final pass   // v154: the shop screen   // v153: speed, road-holding and lean-ratio assertions   // v152: the two 80 m rail breaks trimmed to gap width   // v151: the two-copy cab note   // v150: rail gaps, and the
                                     // doc fetch revalidates   // v149: dash face
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
