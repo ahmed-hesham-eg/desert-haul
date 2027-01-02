@@ -305,6 +305,44 @@ async function boot() {
   // dash face detail: placed off the cockpit camera's own raycast, in the interior mesh's space
   try { installDashFace({ scene, camera, renderer, isCockpit: () => camMode === 'cockpit' }); }
   catch (e) { console.warn('dashface install failed: ' + (e && e.message)); }
+  // TEXTURE BUDGET, THE CHEAP HALF: one cap the renderer will accept, mipmaps on, anisotropy
+  // sane. Measured on the served build: 69 textures, the largest two at 2048 x 2048, five above
+  // 1024, and the device reports a maximum of 8192 - so nothing is downscaled today and the cap
+  // is a guard against the next asset, not a change to this one. A 1024 cap would take those two
+  // from about 22.4 MB each to 5.6 MB each, roughly 33 MB of texture memory, at half the detail.
+  try {
+    const cap = 2048;
+    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    const seen = new Set();
+    let downscaled = 0, mipsOn = 0, anisoSet = 0;
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap', 'bumpMap']) {
+          const t = m[k];
+          if (!t || !t.isTexture || seen.has(t.uuid)) continue;
+          seen.add(t.uuid);
+          const img = t.image;
+          const w = img && (img.width || img.videoWidth) || 0;
+          const h = img && (img.height || img.videoHeight) || 0;
+          if (!w || !h) continue;
+          if (Math.max(w, h) > cap && typeof document !== 'undefined') {
+            const k2 = cap / Math.max(w, h);
+            const cw = Math.max(1, Math.round(w * k2)), ch = Math.max(1, Math.round(h * k2));
+            try {
+              const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+              cv.getContext('2d').drawImage(img, 0, 0, cw, ch);
+              t.image = cv; t.needsUpdate = true; downscaled++;
+            } catch (e) { /* a compressed texture cannot be drawn back; it is already small */ }
+          }
+          if (t.generateMipmaps === false && t.minFilter !== THREE.NearestFilter) { t.generateMipmaps = true; t.needsUpdate = true; mipsOn++; }
+          if (t.anisotropy !== maxAniso) { t.anisotropy = maxAniso; t.needsUpdate = true; anisoSet++; }
+        }
+      }
+    });
+    window.__TEXBUDGET = { cap, maxAniso, textures: seen.size, downscaled, mipsOn, anisoSet };
+  } catch (e) { console.warn('texture budget failed: ' + (e && e.message)); }
   const wait = Math.max(0, 600 - (Date.now() - warm));
   setTimeout(() => {
     bump('ready');
