@@ -1171,6 +1171,7 @@ function startGame() {
 
 function startGameBody() {
   applyCabVisibility();          // the same rule at the start of every run, not just at load
+  if (window.__anchorDashLamp) window.__anchorDashLamp();   // the dash lamp needs the placed truck, not the load-time one
   if (truck) {
     // the rig is 13.7 m of trailer: at 22 m back and 6.6 m up the chase camera sat just
     // behind the tail and the player saw a box, not a truck. Pull back and up so the

@@ -2000,13 +2000,26 @@ export class Truck {
           dash.material.roughness = 0.6;
           dash.material.metalness = 0.08;
           dash.material.needsUpdate = true;
-          const rootPos = root.getWorldPosition(new THREE.Vector3());
           const lamp = new THREE.PointLight(0xfff1e0, 0.55, 0.55, 2);
           lamp.name = 'dashLamp';
-          lamp.position.set(0.162 - rootPos.x, 2.317 - rootPos.y, 7.150 - rootPos.z);
           root.add(lamp);
-          console.log('DASH lamp on ' + (dash.name || '?') + ' roughness 0.6 metalness 0.08 intensity 0.55 distance 0.55 offset '
-            + lamp.position.toArray().map((v) => v.toFixed(3)).join(','));
+          window.__dashLamp = lamp;
+          window.__dashMesh = dash;
+          // ANCHORED WHEN THE TRUCK IS PLACED, not at build: the root sits 6.000 m back at load
+          // and a fixed world offset from it put the lamp 1.2 m off the panel. The panel's own
+          // world position at the start of a run is the only frame that is true, so the lamp is
+          // re-anchored there, 12 cm above the panel point and 3 cm into it.
+          window.__anchorDashLamp = function () {
+            const L = window.__dashLamp, d = window.__dashMesh;
+            if (!L || !d || !L.parent) return;
+            d.updateWorldMatrix(true, false);
+            const w = d.getWorldPosition(new THREE.Vector3());
+            const p = w.clone().add(new THREE.Vector3(0, 0.12, 0.03));
+            L.parent.updateWorldMatrix(true, false);
+            L.parent.worldToLocal(p);
+            L.position.copy(p);
+          };
+          console.log('DASH lamp on ' + (dash.name || '?') + ' roughness 0.6 metalness 0.08 intensity 0.55 distance 0.55, anchored at run start');
         } else {
           console.warn('DASH lamp: no visible mesh with colour 85878d');
         }
