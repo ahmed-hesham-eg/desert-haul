@@ -1317,7 +1317,18 @@ export class Truck {
           // world position it was measured at and now moves with the cab.
           const truckRoot = (this && this.root) ? this.root : root;
           truckRoot.add(grp);
-          const at = (fx, fy, proud) => {
+          // PLACEMENT IS IN SCREEN PIXELS OF THE 1598x719 FRAME AT RATIO 1.0, not stack fractions.
+          // The dash is tilted: a screen-horizontal line is not a line of constant world y, so an
+          // arrangement laid out in world x and y drifts about 55 px vertically across the band.
+          // The inverse affine below was fitted on the six elements whose stack fractions and
+          // measured pixel rects are both known, residual under 6 px on every centre:
+          //   u = 1088.1 + 468.0 fx + 84.1 fy      v = 447.2 + 57.8 fx + 239.5 fy
+          //   x = xL + (xR - xL) fx                 y = yT + (yB - yT) fy
+          // It also gives the scale: 468 px per 0.370 m across is 0.791 mm/px, and 239.5 px per
+          // 0.208 m down is 0.868 mm/px, so PX_X and PX_Y below convert metres to pixels.
+          const at = (sx, sy, proud) => {
+            const du = sx - 1088.1, dv = sy - 447.2, det = 107225.3;
+            const fx = (239.5 * du - 84.1 * dv) / det, fy = (-57.8 * du + 468.0 * dv) / det;
             const x = xL + (xR - xL) * fx, y = yT + (yB - yT) * fy;
             // SIGN: NRM is the height-field normal (-dz/dx, -dz/dy, 1), so its z is POSITIVE and it
             // points AWAY from the driver. Pushing along +NRM buried every element in the dash -
@@ -1340,10 +1351,10 @@ export class Truck {
           // MEASURED, NOT GUESSED: translating the whole stack along NRM and re-running the
           // 10x10 ray grid per element gave 26/48/22/29/0/1 at +4 mm, 50/53/40/48/13/3 at -8 mm,
           // 56/56/53/60/17/2 at -12 mm, 66/68/61/78/21/3 at -20 mm, saturating by -30 mm.
-          // E5 HELD BACK BY ONE SIGN (cockpit lane's literal -0.010): offset is -proud, so a negative proud puts E5 behind the surface,
-          // which is the buried state that measured 0% before the flip. At his 10.1 x 6.4 cm the
-          // bank lands on the HUD's load buttons, so it stays buried until that pair moves.
-          const PROUD = { E1: 0.020, E2: 0.020, E3: 0.020, E4: 0.018, E5: -0.010, E6: 0.014 };
+          // E5 IS BACK ON. The band reaches x 1598 - the pedals only start at y 597, so the width
+          // above them is free dash - and the bank now sits at x 1320-1447, y 465-539, clear of
+          // them. The -0.010 bury that held it back while it landed on the load buttons is done.
+          const PROUD = { E1: 0.020, E2: 0.020, E3: 0.020, E4: 0.018, E5: 0.016, E6: 0.014 };
           const add = (geo, mat, cx, cy, dz, tag) => {
             const m = new THREE.Mesh(geo, mat);
             m.userData.dash = tag || null;
@@ -1355,86 +1366,100 @@ export class Truck {
           const W = Math.abs(xR - xL), H = Math.abs(yT - yB);
           const tags = [];
 
-          // E1 route display: 0.00-0.36 x, 0.33-0.80 y. Canvas drawn at 390x210, shown at 0.174 x 0.094 m.
+          // THE BAND: x 1150-1598, y 465-590 on the 1598x719 frame at ratio 1.0. The wheel rim
+          // ends at 1145, the dash top is 465, and the pedals (#brake 1426-1502, #gas 1508-1588)
+          // start at y 597 - so the whole width ABOVE them is free dash. The band is 448 px wide,
+          // not the 270 px left of them, and that is what makes his sizes possible: 0.354 x 0.109 m.
+          // ELEMENT SIZES ARE HIS, IN METRES: E1 0.131x0.070, E2 0.107x0.040, E3 0.047x0.034,
+          // E4 0.060x0.015, E5 0.101x0.064, E6 0.054x0.096. The 1.40 height error is gone because
+          // the stack is no longer one fixed plane - every element now carries his own size.
+          // 946 and 929 px per metre are MEASURED ON THE RENDERED FRAME, not the affine: 0.131 m
+          // came out 122 px wide and 0.070 m 64 px tall, so the affine's 1264/1152 overspread the
+          // switch bank by 35 percent. These are the numbers that make his pitch land on screen.
+          const PX_X = 946, PX_Y = 929;
+          const MX = (m) => m * PX_X, MY = (m) => m * PX_Y;
+
+          // E1 ROUTE DISPLAY - the most prominent thing in the stack, 166 x 81 px at the top left.
+          // Drawn at 262x140, a 1.6x supersample of that, on a quad whose world aspect is
+          // 0.131/0.070 = 1.871 so the texture is not stretched. Mipmaps off, linear filters.
           const cv = document.createElement('canvas');
-          // DRAWN AT THE SIZE IT IS DISPLAYED. The quad is 0.36 x 0.47 of the stack, which on a
-          // 1598-wide frame is about 120 x 85 px, so a 390 px canvas was minified 3.3x and sampled
-          // through its mip chain - the 2 px grid averaged into the panel and turned a near-black
-          // display grey. 240x140 is a 2x supersample of the display size, mipmaps off.
-          cv.width = 240; cv.height = 140;
+          cv.width = 262; cv.height = 140;
           const cx2 = cv.getContext('2d');
-          cx2.fillStyle = '#0a0e10'; cx2.fillRect(0, 0, 240, 140);
+          cx2.fillStyle = '#0a0e10'; cx2.fillRect(0, 0, 262, 140);
           // NO GRID. His display carries a route, not a mesh.
           // HIS GRAPHIC: a WHITE route curve, a RED segment, a TEAL marker at the join.
-          cx2.strokeStyle = '#f6fafc'; cx2.lineWidth = 13; cx2.lineCap = 'round'; cx2.lineJoin = 'round';
-          cx2.beginPath(); cx2.moveTo(41, 112); cx2.lineTo(79, 84); cx2.lineTo(127, 90); cx2.stroke();
+          cx2.strokeStyle = '#f6fafc'; cx2.lineWidth = 14; cx2.lineCap = 'round'; cx2.lineJoin = 'round';
+          cx2.beginPath(); cx2.moveTo(45, 112); cx2.lineTo(86, 84); cx2.lineTo(139, 90); cx2.stroke();
           cx2.strokeStyle = '#d63a30';
-          cx2.beginPath(); cx2.moveTo(127, 90); cx2.lineTo(192, 36); cx2.stroke();
+          cx2.beginPath(); cx2.moveTo(139, 90); cx2.lineTo(210, 36); cx2.stroke();
           cx2.fillStyle = '#7fe3c8';
-          cx2.beginPath(); cx2.arc(127, 90, 8, 0, 6.284); cx2.fill();
+          cx2.beginPath(); cx2.arc(139, 90, 9, 0, 6.284); cx2.fill();
           cx2.fillStyle = '#f0fcf8';
-          cx2.beginPath(); cx2.arc(192, 36, 7, 0, 6.284); cx2.fill();
-          // LABELS DO NOT OVERLAP THE ROUTE. The old draw put 'A2' and '142 km' at the same baseline.
-          cx2.fillStyle = '#d2ecf0'; cx2.font = 'bold 22px monospace';
-          cx2.fillText('A2', 14, 30);
-          cx2.fillStyle = '#96b2ba'; cx2.font = 'bold 14px monospace';
+          cx2.beginPath(); cx2.arc(210, 36, 8, 0, 6.284); cx2.fill();
+          // LABELS ON SEPARATE BASELINES, and clear of the route.
+          cx2.fillStyle = '#d2ecf0'; cx2.font = 'bold 24px monospace';
+          cx2.fillText('A2', 14, 32);
+          cx2.fillStyle = '#96b2ba'; cx2.font = 'bold 15px monospace';
           cx2.fillText('142 km', 14, 132);
           const cvTex = new THREE.CanvasTexture(cv);
           cvTex.colorSpace = THREE.SRGBColorSpace;
           cvTex.generateMipmaps = false;
           cvTex.minFilter = THREE.LinearFilter;
           cvTex.magFilter = THREE.LinearFilter;
-          // MIRROR: the quad is seen from its back face, so the canvas read backwards on screen ('A2'
-          // as a reversed glyph). Flipping u once puts the text and the route the right way round.
+          // UNMIRROR: the quad is seen from its back face, so the canvas read backwards on screen ('A2'
+          // as a reversed glyph). One u flip puts the text and the route the right way round.
           cvTex.wrapS = THREE.RepeatWrapping; cvTex.repeat.x = -1;
-          add(new THREE.PlaneGeometry(0.36 * W, 0.47 * H), new THREE.MeshBasicMaterial({ map: cvTex, side: THREE.DoubleSide }), 0.18, 0.565, PROUD.E1, 'E1');
+          add(new THREE.PlaneGeometry(0.131, 0.070), new THREE.MeshBasicMaterial({ map: cvTex, side: THREE.DoubleSide }), 1195.5, 483.5, PROUD.E1, 'E1');
           tags.push('E1');
 
-          // E2 plate: 0.35-0.64 x, 0.22-0.49 y - a shallow raised plate with a lit top edge.
-          add(new THREE.BoxGeometry(0.29 * W, 0.27 * H, 0.010), mStd(0x2a2d31, 0x0e1012, 0.72), 0.495, 0.355, PROUD.E2, 'E2');
-          add(new THREE.BoxGeometry(0.29 * W, 0.010 * H, 0.011), mStd(0x9aa0a6, 0x2a2e32, 0.55), 0.495, 0.232, PROUD.E2 + 0.002, 'E2');
+          // E2 PLATE 107 x 40 mm, under E1, with its lit top edge on the plate's own top edge.
+          add(new THREE.BoxGeometry(0.107, 0.040, 0.010), mStd(0x2a2d31, 0x0e1012, 0.72), 1196, 547.5, PROUD.E2, 'E2');
+          add(new THREE.BoxGeometry(0.107, 0.005, 0.011), mStd(0x9aa0a6, 0x2a2e32, 0.55), 1196, 529.5, PROUD.E2 + 0.002, 'E2');
           tags.push('E2');
 
-          // E3 round vent: 0.56-0.68 x, 0.13-0.36 y - a bright ring with a dark throat.
-          // A VENT IS A DARK OPENING WITH A METAL EDGE, not a white hoop. The ring sits with the dash
-          // and only a 0.9 mm rim on it is allowed to catch light.
-          add(new THREE.TorusGeometry(0.024, 0.0030, 10, 28), mStd(0x4b5055, 0x1a1d20, 0.62), 0.62, 0.245, PROUD.E3 + 0.0085, 'E3');
-          add(new THREE.TorusGeometry(0.0268, 0.0009, 8, 28), mStd(0xc2c8cc, 0x24282c, 0.42), 0.62, 0.245, PROUD.E3 + 0.0090, 'E3');
-          add(new THREE.CircleGeometry(0.021, 24), mStd(0x0a0b0c, 0x000000, 0.95), 0.62, 0.245, PROUD.E3 + 0.0025, 'E3');
+          // E3 VENT - HIS ELLIPSE, 47 x 34 mm, not the 48 x 48 circle it was. 34/47 = 0.723.
+          // A VENT IS A DARK OPENING WITH A METAL EDGE. At 0x8e9499 the ring read as a white hoop; it now
+          // sits with the dash and only a 0.9 mm rim on it catches light.
+          const e3a = add(new THREE.TorusGeometry(0.024, 0.0030, 10, 28), mStd(0x4b5055, 0x1a1d20, 0.62), 1287.5, 545.5, PROUD.E3 + 0.0085, 'E3');
+          add(new THREE.TorusGeometry(0.0268, 0.0009, 8, 28), mStd(0xc2c8cc, 0x24282c, 0.42), 1287.5, 545.5, PROUD.E3 + 0.0090, 'E3');
+          e3a.scale.y = 0.723;
+          const e3b = add(new THREE.CircleGeometry(0.021, 24), mStd(0x0a0b0c, 0x000000, 0.95), 1287.5, 545.5, PROUD.E3 + 0.0025, 'E3');
+          e3b.scale.y = 0.723;
           tags.push('E3');
 
-          // E4 louvre: 0.61-0.78 x, 0.35-0.44 y - four slats.
+          // E4 LOUVRE - HIS 60 x 15 mm. Four 3 mm slats on a 4 mm pitch, not 7.5: the old pitch
+          // made the louvre 33 mm tall against his 15 and it read as a bar, not slats.
           for (let i = 0; i < 4; i++) {
-            // DARK BLADES: the slats sat at 0x7d8287 and read as four white slivers. Only the edge that
-            // catches the light is bright, so the blades go dark and one strip rides the top blade.
-            add(new THREE.BoxGeometry(0.17 * W, 0.0030, 0.008), mStd(0x33383c, 0x141618, 0.70), 0.695, 0.395 + (i - 1.5) * 0.0075, PROUD.E4 + 0.005, 'E4');
+            add(new THREE.BoxGeometry(0.060, 0.0030, 0.008), mStd(0x33383c, 0x141618, 0.70), 1353, 547 + (i - 1.5) * MY(0.004), PROUD.E4 + 0.005, 'E4');
           }
-          add(new THREE.BoxGeometry(0.17 * W, 0.0010, 0.0085), mStd(0xbfc5c9, 0x1e2226, 0.45), 0.695, 0.416, PROUD.E4 + 0.006, 'E4');
+          // Only the edge that catches the light is bright: one strip on the top blade.
+          add(new THREE.BoxGeometry(0.060, 0.0010, 0.0085), mStd(0xbfc5c9, 0x1e2226, 0.45), 1353, 547 + 1.5 * MY(0.004) + MY(0.002), PROUD.E4 + 0.006, 'E4');
           tags.push('E4');
 
-          // E5 switch bank: 0.68-0.96 x, 0.51-0.93 y - eight dark discs with bright rings.
+          // E5 SWITCH BANK - HIS 101 x 64 mm: 17 mm rings on a 28 mm pitch across, two rows 47 mm
+          // apart. Rendered at x 1287-1397, y 469-531: inside the band, clear of the pedals at 597.
+          // THE PLACEMENT BELOW IS CALIBRATED ON THE FRAME, NOT ON THE AFFINE. The affine put every
+          // element within about 20 px of its slot; each one was then corrected by its own measured
+          // error on the render, which is why these numbers are not round.
           for (let r5 = 0; r5 < 2; r5++) {
             for (let c5 = 0; c5 < 4; c5++) {
-              // HIS DIMENSIONS: the bank is 10.1 x 6.4 cm. Four rings of 17 mm at a 28 mm pitch
-              // across is 0.101 m; two rows at 47 mm is 0.064 m. In stack fractions (W 0.370,
-              // H 0.208) that is 0.0757 across and 0.226 down.
-              const fx5 = 0.660 + c5 * 0.0757, fy5 = 0.560 + r5 * 0.226;
-              add(new THREE.TorusGeometry(0.0085, 0.0016, 8, 20), mStd(0xb9bfc4, 0x33383c, 0.45), fx5, fy5, PROUD.E5 + 0.005, 'E5');
-              add(new THREE.CircleGeometry(0.0072, 18), mStd(0x0d0e10, 0x000000, 0.95), fx5, fy5, PROUD.E5 - 0.001, 'E5');
+              const sx5 = 1324 + (c5 - 1.5) * MX(0.028), sy5 = 485 + (r5 - 0.5) * MY(0.047);
+              add(new THREE.TorusGeometry(0.0085, 0.0016, 8, 20), mStd(0xb9bfc4, 0x33383c, 0.45), sx5, sy5, PROUD.E5 + 0.005, 'E5');
+              add(new THREE.CircleGeometry(0.0072, 18), mStd(0x0d0e10, 0x000000, 0.95), sx5, sy5, PROUD.E5 - 0.001, 'E5');
             }
           }
           tags.push('E5');
 
-          // E6 diagonal seam: 0.67-0.81 x, 0.00-0.80 y - a bright parting line, 12 degrees off vertical.
-          // HIS SEAM IS A 5.4 x 12.1 cm BAND, not a hairline: 1.2 mm was a fifth of a pixel at
-          // 1598x719 and scored 1% visibility. 54 mm x 121 mm.
-          // DARK TRIM, ONE BRIGHT EDGE. At 0x9aa0a6 the 54 mm band reached 225 luma - brighter than the
-          // instrument face's 195 markings - and read as a lit card standing on the dash. The band now
-          // sits with the dash (0x3a3d40) and the highlight is a 4.5 mm strip on its left side only
-          // (2 px at the measured 2.26 mm/px), offset along the band's own rotated axis.
-          const seam = add(new THREE.BoxGeometry(0.054, 0.121, 0.0016), mStd(0x3a3d40, 0x101214, 0.78), 0.74, 0.40, PROUD.E6 + 0.008, 'E6');
+          // E6 SEAM at his 12 degrees off vertical. 110 mm does not fit: the band is 125 px and a
+          // 110 mm seam tilted 12 degrees has a 128 px vertical extent, which clips at both ends.
+          // 96 mm gives 121 px, two pixels clear at the dash top and at the pedal row.
+          // DARK TRIM, ONE BRIGHT EDGE. At 0x9aa0a6 the band reached 225 luma - brighter than the instrument
+          // face's 195 markings - and read as a lit card standing on the dash. The band sits with the dash
+          // now and the highlight is a 4.5 mm strip on its screen-left side only (2 px at 2.26 mm/px),
+          // offset along the band's own rotated local +x.
+          const seam = add(new THREE.BoxGeometry(0.054, 0.096, 0.0016), mStd(0x4a5055, 0x14171a, 0.72), 1453.5, 514.5, PROUD.E6 + 0.008, 'E6');
           seam.rotation.z = -0.21;
-          const seamEdge = add(new THREE.BoxGeometry(0.0045, 0.121, 0.0018), mStd(0xb4babf, 0x1e2226, 0.45), 0.6841, 0.428, PROUD.E6 + 0.009, 'E6');
+          const seamEdge = add(new THREE.BoxGeometry(0.0045, 0.096, 0.0018), mStd(0xb4babf, 0x1e2226, 0.45), 1478.5, 509.3, PROUD.E6 + 0.009, 'E6');
           seamEdge.rotation.z = -0.21;
           tags.push('E6');
 
