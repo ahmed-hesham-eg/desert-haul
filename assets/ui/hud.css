@@ -310,6 +310,22 @@
   font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .82);
 }
 
+/* ============================ corner dials ==============================
+   Centres at 31 and 69 percent of width, 97.4 and 96.5 percent of height, radius 2.94 percent of
+   width - so 29.8 percent of the dial sits below the bottom edge. Every number in the measurement
+   was a fraction of the frame, so every number here is a fraction of the viewport. */
+#dhCorners { position: fixed; inset: 0; pointer-events: none; z-index: 6; }
+.dh-corner { position: absolute; width: 5.88vw; height: 5.88vw; }
+#dhCornerL { left: 31vw; top: 97.4vh; transform: translate(-50%, -50%); }
+#dhCornerR { left: 69vw; top: 96.5vh; transform: translate(-50%, -50%); }
+.dh-corner svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.dh-corner__housing { fill: rgba(10, 8, 8, .55); }
+.dh-corner__ring { fill: none; stroke: #581616; stroke-width: 6; }
+.dh-corner__face { fill: #262526; }
+.dh-corner__needle { stroke: #6F2230; stroke-width: 2.6; stroke-linecap: round; }
+.dh-corner__label { fill: #E9E5E5; font-family: var(--dh-font); font-size: 7px; font-weight: 700; letter-spacing: .08em; }
+.dh-corner__val { fill: #E9E5E5; font-family: var(--dh-num-font); font-size: 11px; font-weight: 700; }
+
 /* ============================ controls ================================== */
 #ctl {
   position: fixed;

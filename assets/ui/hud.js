@@ -211,6 +211,53 @@
      __STATS.roadDeg, degrees at the road wheels.
      Fallbacks, both the same rule rather than a new one: steerLockDeg absent ->
      __STATS.steer (-1..+1, the same ratio); slowManoeuvre absent -> speed < 15. */
+  /* CORNER DIALS, from the 30 December measurement of his own frame: centres at 31.0 and 69.0
+     percent of width and 97.4 / 96.5 percent of height, radius 2.94 percent of width, ring
+     #581616 with brighter passages to #722A31, face #262526, numerals #E9E5E5 at 0.21 to 0.26 of
+     the dial diameter, readout 0.120 of the face width, and 29.8 percent of the dial below the
+     bottom edge. Screen-fixed, not world-fixed.
+     WHAT THE RECORD DID NOT GIVE AND WHAT I CHOSE: the ring's stroke was never separated from his
+     JPEG's antialiasing, so the ring is 0.06 of the radius and a full circle; tick marks are not
+     in the record, so there are none; his dials were never seen at a standstill, so the needle
+     rests at zero on a 240 degree sweep from 7 o'clock; the housing is 0.17 of the radius, the
+     eyeball figure in the note. Behind them is what was already there - nothing was moved. */
+  (function cornerDials() {
+    if (document.getElementById('dhCorners')) return;
+    const wrap = document.createElement('div');
+    wrap.id = 'dhCorners';
+    wrap.setAttribute('aria-hidden', 'true');
+    const one = (id, label) =>
+      '<div class="dh-corner" id="' + id + '"><svg viewBox="0 0 100 100">' +
+        '<circle class="dh-corner__housing" cx="50" cy="50" r="56"/>' +
+        '<circle class="dh-corner__ring" cx="50" cy="50" r="47.4"/>' +
+        '<circle class="dh-corner__face" cx="50" cy="50" r="44.5"/>' +
+        '<line class="dh-corner__needle" x1="50" y1="50" x2="50" y2="20"/>' +
+        '<text class="dh-corner__label" x="50" y="76" text-anchor="middle">' + label + '</text>' +
+        '<text class="dh-corner__val" x="50" y="88" text-anchor="middle">0</text>' +
+      '</svg></div>';
+    wrap.innerHTML = one('dhCornerL', 'KM/H') + one('dhCornerR', 'RPM');
+    document.body.appendChild(wrap);
+    const L = document.querySelector('#dhCornerL .dh-corner__needle');
+    const R = document.querySelector('#dhCornerR .dh-corner__needle');
+    const LV = document.querySelector('#dhCornerL .dh-corner__val');
+    const RV = document.querySelector('#dhCornerR .dh-corner__val');
+    const angle = (f) => -120 + 240 * Math.max(0, Math.min(1, f));
+    let lastL = null, lastR = null;
+    const tick = () => {
+      const st = window.__STATS; if (!st) return;
+      const kmh = (typeof st.speedKmh === 'number') ? st.speedKmh : Math.abs(st.speed || 0) * 3.6;
+      const rpm = st.rpm || 0;
+      const al = angle(kmh / 120), ar = angle(rpm / 2500);
+      if (L && al !== lastL) { L.setAttribute('transform', 'rotate(' + al.toFixed(1) + ' 50 50)'); lastL = al; }
+      if (R && ar !== lastR) { R.setAttribute('transform', 'rotate(' + ar.toFixed(1) + ' 50 50)'); lastR = ar; }
+      if (LV) LV.textContent = String(Math.round(kmh));
+      if (RV) RV.textContent = String(Math.round(rpm / 100));
+    };
+    setInterval(tick, 60);   /* the strip's own 60 ms timer, for the same reason: a readout must
+                                not be hostage to the renderer */
+    tick();
+  })();
+
   (function steeringGauge() {
     const hudEl = $('hud');
     if (!hudEl || document.getElementById('dhGauge')) return;
