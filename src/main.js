@@ -1226,6 +1226,11 @@ function beginRunScreen() {
   }
   $('start').classList.remove('on');
   routeDone = false; routeT0 = performance.now(); topKmh = 0; simSeconds = 0;
+  // THE TRUCK'S RUN-RELATIVE NUMBERS START AT ZERO, like they do on the first run. The route
+  // finishes on `truck.distance >= ROAD_LEN - 1 || truck.odometer >= ROAD_LEN`, and both carry
+  // over from the last job - so a second job could finish itself on its first frame, which is
+  // what set route-done (and hid the HUD) the moment TAKE JOB was pressed.
+  if (truck) { truck.distance = 0; truck.odometer = 0; }
   window.__routeT0 = routeT0;   // the one clock the card and the panel both read
   document.body.classList.remove('route-done');
   document.body.classList.remove('dh-jobs-open');
