@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { buildCab, gaugeFaceTexture, centreDisplay } from './interior.js';
+import { createTrailerState, stepTrailer, hitchFeedback, TRAILER_CFG } from './trailer-body.js';
 import { installWheelSpin } from './wheel.js';
 import { splitWheelSpin } from './wheelsplit.js';
 import { installLamps } from './lamps.js';
@@ -53,6 +54,9 @@ const TRAILER_LEN = 8.960;   // hitch to the trailer's axle-GROUP CENTRE, measur
                               // the drive axle, group centre -8.516, hitch at +0.444). At 7.4 the
                               // trailer yawed 21.1 percent faster than its own geometry.
 const MAX_HINGE = 85 * Math.PI / 180;   // fifth-wheel articulation limit
+const TRAILER_PUSH = 5e-8;   // rad/s of tractor yaw per Nm of hitch moment per second. Chosen
+                              // so a 30 t trailer at full articulation resists the turn by a few tenths of a
+                              // degree per second and cannot steer the rig.
 const PUSH_GAIN = 0;                 // rad/s of yaw the trailer can pull back at full hinge
 // The push above was a made-up force. The real thing is the trailer's tyres scrubbing
 // sideways as the hinge opens: the further round the trailer is, the more it resists going
@@ -270,6 +274,8 @@ export class Truck {
     this.shiftT = 0;
     this.trailerYaw = 0;
     this.trailerYawRate = 0;
+    this._trailerBody = createTrailerState(0);   // the trailer's own yaw rate, slip and tyre force
+    this.trailerPush = 0;                        // Nm the trailer is putting into the tractor at the hitch
     this.roll = 0; this.pitch = 0; this.bob = 0;
     this.prevPos = new THREE.Vector3(); this.prevYaw = 0; this.prevTrailerYaw = 0; this.prevSteer = 0;
     this.renderPos = new THREE.Vector3(); this.renderYaw = 0;
@@ -3018,19 +3024,35 @@ export class Truck {
     // tractor through the hinge.
     const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
     if (this.coupled) {
-      // The classic off-tracking relation, integrated directly: the trailer's heading rate is
-      // set by the tractor's speed, the trailer's wheelbase and the articulation angle, and
-      // by nothing else. It used to be pushed through a first-order lag (0.30-0.75 s) and
-      // multiplied by 1 + 1.6|hinge|, which under-articulated by 30-42 percent and left the
-      // trailer tracking OUTSIDE the tractor's path instead of cutting the corner.
-      const hitchAngle = wrapPi(this.yaw - this.trailerYaw);
-      this.trailerYawRate = (this.speed / TRAILER_LEN) * Math.sin(hitchAngle);
-      this.trailerYaw += this.trailerYawRate * h;
-      // the fifth wheel has real travel: past ~85 deg the trailer would be through the cab
-      const hinge = THREE.MathUtils.clamp(wrapPi(this.trailerYaw - this.yaw), -MAX_HINGE, MAX_HINGE);
-      this.trailerYaw = this.yaw + hinge;
-      this.hinge = hinge;
-      this.trailerYawRate = Math.abs(this.speed) < 0.05 ? 0 : this.trailerYawRate;
+      // THE TRAILER IS ITS OWN BODY NOW (src/trailer-body.js). It keeps its own yaw rate with
+      // inertia, its own slip angle at the axle group, and a tyre force limited by the friction
+      // its load can make - less of it under braking. The force comes back through the fifth
+      // wheel as a moment on the tractor, which is what PUSH_GAIN at 0 never did: the rig was a
+      // train car, and a trailer that cannot push the tractor cannot jackknife or shove it.
+      const tb = this._trailerBody || (this._trailerBody = createTrailerState(this.trailerYaw));
+      tb.yaw = this.trailerYaw;
+      tb.yawRate = this.trailerYawRate;
+      const hitchVx = Math.sin(this.yaw) * this.speed;
+      const hitchVz = Math.cos(this.yaw) * this.speed;
+      stepTrailer(tb, h, {
+        tractorYaw: this.yaw, hitchVx, hitchVz,
+        massKg: this.trailerMassKg || 30000,
+        braking: THREE.MathUtils.clamp((input && input.brake) || 0, 0, 1),
+      }, TRAILER_CFG);
+      this.trailerYaw = tb.yaw;
+      this.trailerYawRate = tb.yawRate;
+      this.hinge = tb.hinge;
+      // the tractor feels the hitch moment. TRAILER_PUSH is how much of it the rig's own yaw
+      // answers, in rad/s per Nm per second - small by construction, because a 30 t trailer
+      // must not be able to steer the tractor, only to resist it.
+      const fb = hitchFeedback(tb, { tractorYaw: this.yaw });
+      this.trailerPush = fb.moment;
+      // FRAME-RATE INDEPENDENT, or it is not a force at all: both terms below scale with h, and
+      // the rate decays with its own time constant, so 30 and 60 fps give the same answer. The
+      // first version added moment * PUSH * h * h straight onto yaw, which double-counts at
+      // half the frame rate - the exact mistake the lean module exists to avoid.
+      this._pushYawRate = (this._pushYawRate || 0) * Math.exp(-h / 0.35) + fb.moment * TRAILER_PUSH * h;
+      if (Math.abs(this.speed) > 0.5) this.yaw += this._pushYawRate * h;
     } else {
       this.hinge = 0;
       this.trailerYawRate = 0;
