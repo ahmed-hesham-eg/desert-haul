@@ -1978,28 +1978,40 @@ export class Truck {
       }
       // THE DASH GETS A LAMP, NOT JUST A BRIGHTER MATERIAL. Roughness and metalness can only answer
       // light that arrives from somewhere, and this cabin's fill is a flat ambient with no direction:
-      // 0.6 / 0.08 alone lifted the panel 9.5 luma and changed its spread by nothing. One point light
-      // with real falloff - 0.55 intensity, 0.55 m reach, over the passenger end of the panel - puts a
-      // gradient across it (three boxes 37.2 / 44.4 / 61.5, spread 24.3) while the header, both pillars
-      // and the road outside stay inside 2 points (0.0 / 0.7 / 2.0 / 0.1). No shadows, so no draw calls.
+      // 0.6 / 0.08 alone lifted the panel 9.5 luma and changed its spread by nothing.
+      // WHICH MESH: there is more than one Object_17 in the truck and getObjectByName returned a copy
+      // that is not the visible panel - the first attempt set roughness on a mesh nobody sees and put
+      // the lamp 6 m ahead of the cab. The panel is now found by what it is: the widest visible mesh
+      // whose material colour is 85878d, and the lamp is placed from that mesh's own world box.
       {
-        const dash = root.getObjectByName('Object_17');
-        if (dash && dash.isMesh && dash.material && dash.material.color) {
+        let dash = null, bestW = -1;
+        root.updateMatrixWorld(true);
+        root.traverse((o) => {
+          if (!o.isMesh || !o.material || !o.material.color) return;
+          if (o.material.color.getHexString() !== '85878d') return;
+          if (typeof o.visible === 'boolean' && !o.visible) return;
+          const bb = new THREE.Box3().setFromObject(o);
+          const w = bb.max.x - bb.min.x;
+          if (w > bestW) { bestW = w; dash = o; }
+        });
+        if (dash) {
           dash.material.roughness = 0.6;
           dash.material.metalness = 0.08;
           dash.material.needsUpdate = true;
+          const bb = new THREE.Box3().setFromObject(dash);
           const lamp = new THREE.PointLight(0xfff1e0, 0.55, 0.55, 2);
           lamp.name = 'dashLamp';
           const holder = dash.parent || root;
           holder.updateWorldMatrix(true, false);
-          const p = new THREE.Vector3(0.162, 2.317, 13.15);
-          holder.worldToLocal(p);
-          lamp.position.copy(p);
+          const P = new THREE.Vector3(bb.min.x + 0.12 * (bb.max.x - bb.min.x), bb.max.y + 0.10, bb.max.z - 0.02);
+          const worldP = P.clone();
+          holder.worldToLocal(P);
+          lamp.position.copy(P);
           holder.add(lamp);
-          console.log('DASH lamp roughness ' + dash.material.roughness + ' metalness ' + dash.material.metalness
-            + ' intensity 0.55 distance 0.55 world (0.162, 2.317, 13.15)');
+          console.log('DASH lamp on ' + (dash.name || '?') + ' roughness 0.6 metalness 0.08 intensity 0.55 distance 0.55 world '
+            + worldP.toArray().map((v) => v.toFixed(3)).join(','));
         } else {
-          console.warn('DASH lamp: Object_17 not found or has no colour material');
+          console.warn('DASH lamp: no visible mesh with colour 85878d');
         }
       }
       console.log('CAB glb bbox ' + JSON.stringify(cab.bbox));
