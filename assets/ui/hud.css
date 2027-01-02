@@ -27,7 +27,9 @@
   --dh-red: #e63b34;
   --dh-teal: #0e8fa8;
   --dh-maroon: #5c1026;
-  --dh-panel: rgba(42, 9, 20, .86);
+  /* ONE PALETTE: the end screen and the jobs board were still the v155 maroon while the shop
+     was navy, so two of the three full-screen surfaces belonged to an older product. */
+  --dh-panel: rgba(21, 26, 33, .92);
   --dh-font: "Roboto Condensed", "Arial Narrow", Roboto, "Segoe UI", system-ui, sans-serif;
   /* dial numerals: regular width, never a condensed face (see .g-num) */
   --dh-num-font: Roboto, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
@@ -281,24 +283,24 @@
 .dh-mission__row { display: flex; align-items: baseline; gap: 6px; }
 .dh-mission__row b {
   flex: 1; min-width: 0;
-  font-size: clamp(9px, 2.0vh, 12px);
+  font-size: clamp(10px, 2.6vh, 13px);
   font-weight: 700; font-style: italic; letter-spacing: .04em;
   text-transform: uppercase; color: #fff;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .dh-mission__row em {
   flex: 0 0 auto; font-style: normal;
-  font-size: clamp(8px, 1.8vh, 11px); font-weight: 700;
+  font-size: clamp(10px, 2.3vh, 12px); font-weight: 700;
   font-variant-numeric: tabular-nums; color: #ffd7a8;
 }
 .dh-mission__row--sub span {
   flex: 1; min-width: 0;
-  font-size: clamp(7px, 1.5vh, 9.5px); color: rgba(255, 255, 255, .66);
+  font-size: clamp(10px, 2.1vh, 11px); color: rgba(255, 255, 255, .66);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .dh-mission__row--sub i {
   flex: 0 0 auto; font-style: normal;
-  font-size: clamp(7px, 1.5vh, 9.5px); font-weight: 700;
+  font-size: clamp(10px, 2.1vh, 11px); font-weight: 700;
   font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, .82);
 }
 

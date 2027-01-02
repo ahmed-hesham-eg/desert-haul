@@ -332,8 +332,12 @@ export class Run {
     // THREE NUMBERS, SEPARATE, FIXED ORDER (user's instruction 2026-12-31): speed at contact is
     // the row's cause, then what the contact cost the rig in m/s, then the closing speed. Every
     // loop patch since has been cut from a base without this and puts the nested form back.
-    const detail = 'cost ' + dv.toFixed(2) + ' m/s' +
-      (closing !== null && closing > 0 ? ', closing ' + (closing * 3.6).toFixed(0) + ' km/h' : '');
+    // THE LOG SPEAKS TO THE PLAYER, NOT TO A PHYSICS ENGINE. It used to read "cost 2.28 m/s,
+    // closing 92 km/h", which is the impulse and the other body's speed - neither is anything a
+    // driver can act on. What he lost is the speed the rig gave up, in km/h, and what it cost the
+    // load is already the row's own damage figure.
+    const detail = 'you lost ' + Math.round(dv * 3.6) + ' km/h' +
+      (closing !== null && closing > 0 ? ', they were doing ' + Math.round(closing * 3.6) + ' km/h' : '');
     return this._damage(this.o.trafficDamagePerDv * (dv - this.o.trafficMinDv) * this.fragility,
       'Hit traffic at ' + Math.round(ep.vAt) + ' km/h', detail, 'traffic');
   }

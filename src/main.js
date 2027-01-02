@@ -415,7 +415,7 @@ if (typeof document !== 'undefined') {
       // pointer held on the throttle for 3.5 s read 0 km/h. Close it, then start.
       try { if (window.DesertJobs && window.DesertJobs.close) window.DesertJobs.close(); } catch (_) {}
       if (currentJob && !started) { if (window.__startGame) window.__startGame(); }
-      else if (currentJob) { startRun(); }
+      else if (currentJob) { beginRunScreen(); startRun(); }   // run two gets the same start as run one
     } catch (err) { console.warn('job pick failed: ' + (err && err.message)); }
   });
   document.addEventListener('dhjobs:closed', (e) => {
@@ -1209,7 +1209,13 @@ function startGame() {
   }
 }
 
-function startGameBody() {
+// EVERY RUN STARTS THROUGH THIS, first or fifth. The second job used to go straight to
+// startRun() because `started` was already true, which skipped all of the screen work below -
+// so body kept `route-done` from the end screen and the HUD stayed hidden (measured: #dhStrip,
+// #dhMission and #dhGauge all display:none on run two at 667, 740 and 844, while the truck drove
+// normally). The clocks and the distance are the run's own baselines now, so this resets the
+// screen and the session clock and nothing else.
+function beginRunScreen() {
   applyCabVisibility();          // the same rule at the start of every run, not just at load
   if (truck) {
     // the rig is 13.7 m of trailer: at 22 m back and 6.6 m up the chase camera sat just
@@ -1220,14 +1226,20 @@ function startGameBody() {
   }
   $('start').classList.remove('on');
   routeDone = false; routeT0 = performance.now(); topKmh = 0; simSeconds = 0;
-  startRun();
   window.__routeT0 = routeT0;   // the one clock the card and the panel both read
   document.body.classList.remove('route-done');
+  document.body.classList.remove('dh-jobs-open');
   const dn = $('done'); if (dn) dn.classList.remove('on');
   $('hud').classList.add('on');
   $('ctl').classList.add('on');
   $('mute').classList.add('on');
   $('settingsBtn').classList.add('on');
+  try { if (window.DesertHud && window.DesertHud.hideEnd) window.DesertHud.hideEnd(); } catch (_) {}
+}
+
+function startGameBody() {
+  beginRunScreen();
+  startRun();
   audio.start();
   checkOrientation();
   // a refused fullscreen request rejects the promise; a try/catch only catches a synchronous

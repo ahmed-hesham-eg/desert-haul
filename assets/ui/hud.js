@@ -465,6 +465,7 @@
       const total = fc && typeof fc.total === 'number' ? fc.total : faults.length;
       fh.appendChild(el('span', null, 'log'));
       fh.appendChild(el('b', null, String(total)));
+      fh.appendChild(el('span', null, total === 1 ? ' entry' : ' entries'));
       if (total > faults.length) {
         fh.appendChild(el('span', 'dh-end__fhcost',
           'showing ' + faults.length + ' of ' + total));
@@ -482,8 +483,7 @@
          that would let it claim otherwise - so at zero the header says nothing
          rather than "nothing cost you", which would be a claim it cannot make. */
       if (costRows > 0) {
-        fh.appendChild(el('span', 'dh-end__fhcost',
-          costRows + (costRows === 1 ? ' with damage' : ' with damage')));
+        fh.appendChild(el('span', 'dh-end__fhcost', ', ' + costRows + ' with damage'));
       }
       fl.appendChild(fh);
       if (!faults.length) {
