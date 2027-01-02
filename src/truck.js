@@ -1421,7 +1421,7 @@ export class Truck {
           // A VENT IS A DARK OPENING WITH A METAL EDGE. At 0x8e9499 the ring read as a white hoop; it now
           // sits with the dash and only a 0.9 mm rim on it catches light.
           const e3a = add(new THREE.TorusGeometry(0.024, 0.0030, 10, 28), mStd(0x4b5055, 0x1a1d20, 0.62), 1287.5, 545.5, PROUD.E3 + 0.0085, 'E3');
-          add(new THREE.TorusGeometry(0.0268, 0.0009, 8, 28), mStd(0xc2c8cc, 0x24282c, 0.42), 1287.5, 545.5, PROUD.E3 + 0.0090, 'E3');
+          add(new THREE.TorusGeometry(0.0268, 0.0009, 8, 28), mStd(0x8f9599, 0x1a1d20, 0.50), 1287.5, 545.5, PROUD.E3 + 0.0090, 'E3');
           e3a.scale.y = 0.723;
           const e3b = add(new THREE.CircleGeometry(0.021, 24), mStd(0x0a0b0c, 0x000000, 0.95), 1287.5, 545.5, PROUD.E3 + 0.0025, 'E3');
           e3b.scale.y = 0.723;
@@ -1433,7 +1433,7 @@ export class Truck {
             add(new THREE.BoxGeometry(0.060, 0.0030, 0.008), mStd(0x33383c, 0x141618, 0.70), 1353, 547 + (i - 1.5) * MY(0.004), PROUD.E4 + 0.005, 'E4');
           }
           // Only the edge that catches the light is bright: one strip on the top blade.
-          add(new THREE.BoxGeometry(0.060, 0.0010, 0.0085), mStd(0xbfc5c9, 0x1e2226, 0.45), 1353, 547 + 1.5 * MY(0.004) + MY(0.002), PROUD.E4 + 0.006, 'E4');
+          add(new THREE.BoxGeometry(0.060, 0.0010, 0.0085), mStd(0x8f9599, 0x141618, 0.50), 1353, 547 + 1.5 * MY(0.004) + MY(0.002), PROUD.E4 + 0.006, 'E4');
           tags.push('E4');
 
           // E5 SWITCH BANK - HIS 101 x 64 mm: 17 mm rings on a 28 mm pitch across, two rows 47 mm
@@ -1444,7 +1444,7 @@ export class Truck {
           for (let r5 = 0; r5 < 2; r5++) {
             for (let c5 = 0; c5 < 4; c5++) {
               const sx5 = 1324 + (c5 - 1.5) * MX(0.028), sy5 = 485 + (r5 - 0.5) * MY(0.047);
-              add(new THREE.TorusGeometry(0.0085, 0.0016, 8, 20), mStd(0xb9bfc4, 0x33383c, 0.45), sx5, sy5, PROUD.E5 + 0.005, 'E5');
+              add(new THREE.TorusGeometry(0.0085, 0.0016, 8, 20), mStd(0x7d8388, 0x24282c, 0.55), sx5, sy5, PROUD.E5 + 0.005, 'E5');
               add(new THREE.CircleGeometry(0.0072, 18), mStd(0x0d0e10, 0x000000, 0.95), sx5, sy5, PROUD.E5 - 0.001, 'E5');
             }
           }
@@ -1457,9 +1457,9 @@ export class Truck {
           // face's 195 markings - and read as a lit card standing on the dash. The band sits with the dash
           // now and the highlight is a 4.5 mm strip on its screen-left side only (2 px at 2.26 mm/px),
           // offset along the band's own rotated local +x.
-          const seam = add(new THREE.BoxGeometry(0.054, 0.096, 0.0016), mStd(0x4a5055, 0x14171a, 0.72), 1453.5, 514.5, PROUD.E6 + 0.008, 'E6');
+          const seam = add(new THREE.BoxGeometry(0.054, 0.096, 0.0016), mStd(0x3a3d40, 0x101214, 0.78), 1453.5, 514.5, PROUD.E6 + 0.008, 'E6');
           seam.rotation.z = -0.21;
-          const seamEdge = add(new THREE.BoxGeometry(0.0045, 0.096, 0.0018), mStd(0xb4babf, 0x1e2226, 0.45), 1478.5, 509.3, PROUD.E6 + 0.009, 'E6');
+          const seamEdge = add(new THREE.BoxGeometry(0.0045, 0.096, 0.0018), mStd(0x8f9599, 0x141618, 0.50), 1428.5, 519.7, PROUD.E6 + 0.009, 'E6');
           seamEdge.rotation.z = -0.21;
           tags.push('E6');
 
