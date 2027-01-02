@@ -1076,6 +1076,10 @@ $('go').addEventListener('click', () => {
 function finishRoute() {
   routeDone = true;
   window.__ROUTE_DONE = true;
+  // THE RUN IS OVER, SO THE RULE ALLOWS IT NOW. If this device is holding an old cache, this is
+  // the first instant a reload costs the player nothing - they are back at the menu with the
+  // result in front of them, and the next thing they do is start again.
+  if (window.__dhCheckBuild) { try { window.__dhCheckBuild('run end'); } catch (_) {} }
   const secs = Math.max(1, simSeconds);   // simulated seconds, not wall
   const km = (truck.odometer || 0) / 1000;
   const avg = (truck.odometer || 0) / secs * 3.6;
@@ -1573,7 +1577,41 @@ if ('serviceWorker' in navigator) {
   // under him is worse than a build that arrives one open later, so the rule is now absolute:
   // the new worker takes over silently, and the page it takes over keeps running the code it
   // loaded. The next load is the new build. Before the game starts, a reload costs nothing.
+  // ONE RULE, ONE PLACE, TWO CALLERS. A build must never swap under a running game: a tab that
+  // restarts mid-delivery is worse than a build that arrives one open later. safeToReload() is
+  // the whole rule, and it is asked by exactly two things - the worker's controllerchange, and
+  // the self-heal below - so the rule cannot drift between them. It refuses while a run is
+  // started, and only while it is started: at the menu a reload costs the player nothing.
   const safeToReload = () => !(window.__STATS && window.__STATS.started);
+
+  // THE SELF-HEAL, AND WHY IT RUNS AT THE END OF A RUN. The worker's own update check can leave
+  // a page running from an old cache: a device was stuck four builds back until the worker was
+  // unregistered by hand. So compare the cache name in the served sw.js with the caches this
+  // device actually holds, and if the live one is not among them, drop the old caches and reload
+  // once. It used to run only on load, which meant a player who left the page open never picked
+  // a build up; it now also runs the moment a run finishes, which is the first instant the rule
+  // above allows it. Guarded by sessionStorage so it can never loop.
+  const checkForNewBuild = (why) => {
+    fetch('./sw.js', { cache: 'no-store' }).then((r) => r.text()).then((t) => {
+      const mm = t.match(/const CACHE = '([^']+)'/);
+      if (!mm) return;
+      const live = mm[1];
+      return caches.keys().then((keys) => {
+        const mine = keys.filter((k) => k.indexOf('desert-haul-') === 0);
+        if (!mine.length || mine.indexOf(live) !== -1) return;
+        if (sessionStorage.getItem('dh.reloaded') === '1') return;
+        if (!safeToReload()) return;            // the one rule: never under a running game
+        sessionStorage.setItem('dh.reloaded', '1');
+        console.log('BUILD heal (' + (why || 'load') + '): device has ' + mine.join(',') + ', live is ' + live);
+        return Promise.all(mine.map((k) => caches.delete(k))).then(() => {
+          const regs = navigator.serviceWorker.getRegistrations ? navigator.serviceWorker.getRegistrations() : Promise.resolve([]);
+          return regs.then((rs) => Promise.all(rs.map((r) => r.unregister()))).then(() => location.reload());
+        });
+      });
+    }).catch(() => {});
+  };
+  window.__dhCheckBuild = checkForNewBuild;
+
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return;                 // first install: claim() is not an update
     if (safeToReload()) location.reload();
@@ -1587,27 +1625,6 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
       setInterval(() => { reg.update().catch(() => {}); }, 60000);
     }).catch(() => {});
-    // The worker's own update check can leave a page running from an old cache: a device was
-    // stuck four builds back until the worker was unregistered by hand. So compare the cache
-    // name in the served sw.js with the caches this device actually has, and if they do not
-    // include it, drop the old ones and reload once. Guarded so it can never loop.
-    setTimeout(() => {
-      fetch('./sw.js', { cache: 'no-store' }).then((r) => r.text()).then((t) => {
-        const mm = t.match(/const CACHE = '([^']+)'/);
-        if (!mm) return;
-        const live = mm[1];
-        return caches.keys().then((keys) => {
-          const mine = keys.filter((k) => k.indexOf('desert-haul-') === 0);
-          if (!mine.length || mine.indexOf(live) !== -1) return;
-          if (sessionStorage.getItem('dh.reloaded') === '1') return;
-          if (!safeToReload()) return;          // never self-heal a session under the player
-          sessionStorage.setItem('dh.reloaded', '1');
-          return Promise.all(mine.map((k) => caches.delete(k))).then(() => {
-            const regs = navigator.serviceWorker.getRegistrations ? navigator.serviceWorker.getRegistrations() : Promise.resolve([]);
-            return regs.then((rs) => Promise.all(rs.map((r) => r.unregister()))).then(() => location.reload());
-          });
-        });
-      }).catch(() => {});
-    }, 4000);
+    setTimeout(() => checkForNewBuild('load'), 4000);
   });
 }

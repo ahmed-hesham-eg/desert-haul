@@ -3,7 +3,15 @@
 // what turns a returning player's stale copy into a fresh precache. THIS FILE IS THE SOURCE -
 // build.sh copies it to sw.js, so an edit made to the root sw.js is thrown away by the next
 // build and never ships. That is how v150 was written, deployed and lost.
-const CACHE = 'desert-haul-v159';   // v159: the condition trace and run identity   // v158: the shop polish pass   // v157: the worker's update check bypasses the HTTP cache   // v156: the interior trim hidden from the first frame   // v155: the shop's final pass   // v154: the shop screen   // v153: speed, road-holding and lean-ratio assertions   // v152: the two 80 m rail breaks trimmed to gap width   // v151: the two-copy cab note   // v150: rail gaps, and the
+// THE PRECACHE RUNS ONE TO TWO LOADS BEHIND, ON PURPOSE, AND IT IS NOT A BUG. A returning player
+// gets the served build on the very next load, because the document and the JS are network-first
+// with no-cache. What lags is this cache: the running worker has to notice the new sw.js, install,
+// activate and then precache, which lands on the load after that. Measured on the v159 deploy in a
+// profile that was on v158: load 1 served the previous stamp, load 2 served the new one, and the
+// cache name caught up within the next load or two with no manual clearing. Do not "fix" it by
+// forcing skipWaiting to reload the page - a build that swaps under a running game is worse than a
+// cache that is one deploy old, and the game's own rule refuses exactly that (safeToReload).
+const CACHE = 'desert-haul-v160';   // v160: the build rule in one place, and the heal at the end of a run   // v159: the condition trace and run identity   // v158: the shop polish pass   // v157: the worker's update check bypasses the HTTP cache   // v156: the interior trim hidden from the first frame   // v155: the shop's final pass   // v154: the shop screen   // v153: speed, road-holding and lean-ratio assertions   // v152: the two 80 m rail breaks trimmed to gap width   // v151: the two-copy cab note   // v150: rail gaps, and the
                                     // doc fetch revalidates   // v149: dash face
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the
