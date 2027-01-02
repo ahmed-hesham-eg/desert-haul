@@ -566,10 +566,10 @@ export function gaugeFaceTexture() {
       // its tick ring - bright rings on black rather than instruments in a surface. The face
       // gradient is lifted to land around 45 and the markings are drawn separately, so they do
       // not move. The panel is untouched: it was settled and it is not the problem here.
-      face.addColorStop(0.00, '#3d4753');
-      face.addColorStop(0.45, '#293039');
-      face.addColorStop(0.85, '#191e24');
-      face.addColorStop(1.00, '#111519');
+      face.addColorStop(0.00, '#55626f');
+      face.addColorStop(0.45, '#3b444f');
+      face.addColorStop(0.85, '#252b32');
+      face.addColorStop(1.00, '#1a1f24');
       c.beginPath(); c.arc(cx, cy, R * 0.978, 0, Math.PI * 2); c.fillStyle = face; c.fill();
       const seat = c.createRadialGradient(cx, cy, R * 0.74, cx, cy, R * 0.978);
       seat.addColorStop(0.00, 'rgba(0,0,0,0)');
