@@ -3,7 +3,7 @@
 // what turns a returning player's stale copy into a fresh precache. THIS FILE IS THE SOURCE -
 // build.sh copies it to sw.js, so an edit made to the root sw.js is thrown away by the next
 // build and never ships. That is how v150 was written, deployed and lost.
-const CACHE = 'desert-haul-v154';   // v154: the shop screen (hud/garage from the HUD lane)   // v153: speed, road-holding and lean-ratio assertions   // v152: the two 80 m rail breaks trimmed to gap width   // v151: the two-copy cab note   // v150: rail gaps, and the
+const CACHE = 'desert-haul-v155';   // v155: the shop's final pass (studio floor, centring, exit control)   // v154: the shop screen   // v153: speed, road-holding and lean-ratio assertions   // v152: the two 80 m rail breaks trimmed to gap width   // v151: the two-copy cab note   // v150: rail gaps, and the
                                     // doc fetch revalidates   // v149: dash face
 // Everything here must be a file the build actually requests. air.ogg was retired but stayed in
 // this list, and cache.addAll is all-or-nothing: that one 404 rejected the whole install, so the

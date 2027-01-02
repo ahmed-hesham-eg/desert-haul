@@ -745,7 +745,7 @@
   function openGarage(mode) {
     const g = window.DesertGarage;
     if (!g || typeof g.open !== 'function') return false;
-    const m = 'trucks';
+    const m = mode === 'shop' ? 'shop' : 'trucks';
     g.open(m, garageData(m));
     return true;
   }
@@ -760,8 +760,8 @@
       const btn = document.createElement('button');
       btn.className = 'dh-rnd';
       btn.id = 'dhGarage';
-      btn.dataset.garage = 'trucks';
-      btn.setAttribute('aria-label', 'garage');
+      btn.dataset.garage = 'shop';
+      btn.setAttribute('aria-label', 'shop');
       btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 17V9.6L6 6h7l1.6 2H21v9"/><circle cx="7.5" cy="17.6" r="1.7"/><circle cx="16.5" cy="17.6" r="1.7"/></svg>';
       const place = () => {
         const r = ref.getBoundingClientRect();

@@ -157,9 +157,14 @@
   function truckRoot() {
     const s = scene();
     if (!s) return null;
-    let found = null;
-    s.traverse((o) => { if (!found && TRUCK_MATCH.test(o.name || '')) found = o; });
-    return found;
+    const all = [];
+    s.traverse((o) => { if (TRUCK_MATCH.test(o.name || '')) all.push(o); });
+    if (!all.length) return null;
+    /* prefer a copy that is visible as the game leaves it: the hidden copy is
+       the one under Sketchfab_Scene, and forcing it visible is what put the
+       dashboard and its two displays out on the cab roof */
+    const clear = all.find((o) => { let n = o; while (n) { if (n.visible === false) return false; n = n.parent; } return true; });
+    return clear || all[0];
   }
 
   function ensureViewport() {
@@ -174,6 +179,72 @@
     vp = { canvas, renderer, camera, raf: 0, tmp: new T.Vector3(), box: new T.Box3() };
     window.__shopCam = camera;   /* debug handle: lets a probe raycast the shop's own view */
     return vp;
+  }
+
+  /* Box3.setFromObject counts invisible children too, and the truck carries a
+     hidden interior copy at a different place - which pushed the framing off
+     centre and shrank the truck. Measure the visible meshes only. */
+  function cabBox(root3, T, out) {
+    out.makeEmpty();
+    const tmp = new T.Box3();
+    root3.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!m || m.name !== PAINT_MATERIAL) return;
+      let vis = true;
+      for (let n = o; n; n = n.parent) { if (n.visible === false) { vis = false; break; } if (n === root3) break; }
+      if (!vis) return;
+      tmp.setFromObject(o);
+      if (isFinite(tmp.min.x)) out.union(tmp);
+    });
+    return out;
+  }
+
+  function visibleBox(root3, T, out) {
+    out.makeEmpty();
+    const tmp = new T.Box3();
+    root3.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      let vis = true;
+      for (let n = o; n; n = n.parent) { if (n.visible === false) { vis = false; break; } if (n === root3) break; }
+      if (!vis) return;
+      tmp.setFromObject(o);
+      if (isFinite(tmp.min.x)) out.union(tmp);
+    });
+    return out;
+  }
+
+  /* a studio floor for the viewport: the game's own ground is out of shot at
+     this framing, and a truck floating in a void reads as a cut-out. Built
+     once, added for the render, removed after - the road never sees it. */
+  function studioFloor(T) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 256;
+    const g = cv.getContext('2d');
+    const rg = g.createRadialGradient(128, 128, 8, 128, 128, 126);
+    rg.addColorStop(0, 'rgba(96,88,76,1)');
+    rg.addColorStop(0.55, 'rgba(64,58,50,1)');
+    rg.addColorStop(1, 'rgba(26,24,22,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 256, 256);
+    const map = new T.CanvasTexture(cv);
+    const floor = new T.Mesh(new T.PlaneGeometry(64, 64),
+      new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
+    floor.rotation.x = -Math.PI / 2;
+
+    const sc = document.createElement('canvas');
+    sc.width = sc.height = 128;
+    const g2 = sc.getContext('2d');
+    const rg2 = g2.createRadialGradient(64, 64, 4, 64, 64, 62);
+    rg2.addColorStop(0, 'rgba(0,0,0,0.62)');
+    rg2.addColorStop(0.6, 'rgba(0,0,0,0.28)');
+    rg2.addColorStop(1, 'rgba(0,0,0,0)');
+    g2.fillStyle = rg2; g2.fillRect(0, 0, 128, 128);
+    const smap = new T.CanvasTexture(sc);
+    const shadow = new T.Mesh(new T.PlaneGeometry(9, 5.4),
+      new T.MeshBasicMaterial({ map: smap, transparent: true, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.renderOrder = 2;
+    return { floor, shadow };
   }
 
   function tickView() {
@@ -192,11 +263,6 @@
     }
     if (!T || !s || !root3) { v.raf = requestAnimationFrame(tickView); return; }
 
-    /* the game hides the exterior cab by hiding an ancestor group; show it for
-       this pass only, and hide the interior-only meshes so the paint reads */
-    const shown = [];
-    let n = root3;
-    while (n) { if (n.visible === false) { shown.push(n); n.visible = true; } n = n.parent; }
     const hid = [];
     root3.traverse((o) => {
       if (!o.isMesh || !o.material) return;
@@ -211,24 +277,64 @@
       if (o.visible && (inside || extraHide.has(o.name || '') || (m && INTERIOR_MATERIALS.test(m.name || '')))) { o.visible = false; hid.push(o); }
     });
 
-    v.box.setFromObject(root3);
+    visibleBox(root3, T, v.box);
+    if (v.box.isEmpty()) v.box.setFromObject(root3);
+    /* aim at the cab, not at the middle of the chassis: the cab is what is
+       being painted, and aiming at the whole rig's centre left the truck
+       sitting left of centre with empty floor beside it */
+    const cab = cabBox(root3, T, new T.Box3());
     const c = v.box.getCenter(v.tmp.clone());
+    const aim = cab.isEmpty() ? c.clone() : cab.getCenter(new T.Vector3());
+
+    if (!v.studio) v.studio = studioFloor(T);
+    const floorY = v.box.min.y - 0.01;
+    v.studio.floor.position.set(c.x, floorY, c.z);
+    v.studio.shadow.position.set(c.x, floorY + 0.012, c.z);
+    s.add(v.studio.floor); s.add(v.studio.shadow);
+    /* the allowlist above runs before this and would otherwise hide them */
+    v.studio.floor.visible = true; v.studio.shadow.visible = true;
     const span = Math.max(2, v.box.max.y - v.box.min.y);
     /* framed so the whole cab and the trailer's shoulder sit inside the canvas
        with margin: the earlier pass used d = span*2.1 and cropped the cab off
        the left edge and the wheels off the bottom */
-    const d = span * 3.1;
+    const d = span * 2.7;
     /* from the cab's far side: the near side has a world prop (a grey gantry
        slab) that clipped the left edge of every earlier frame */
-    v.camera.position.set(c.x - d * 0.94, c.y + span * 0.58, c.z + d * 0.90);
-    v.camera.lookAt(c.x, c.y + span * 0.30, c.z);
+    v.camera.position.set(aim.x - d * 0.84, aim.y + span * 0.30, aim.z + d * 0.94);
+    /* the aim sits a little above the cab's centre so the tyres clear the
+       bottom edge of the canvas */
+    const lookY = aim.y + span * 0.02;
+    v.camera.lookAt(aim.x, lookY, aim.z);
+    /* centre by measurement, not by a hand-tuned offset: project the rig's
+       visible box, read how far its centre lands from the middle of the
+       canvas, and slide the whole view sideways by that much. A pure
+       translation of camera and target moves the image by exactly the shift,
+       so one pass lands it on centre and it stays there as the rig changes. */
+    v.camera.updateMatrixWorld();
+    let ndcLo = 2, ndcHi = -2;
+    const p3 = new T.Vector3();
+    for (let i = 0; i < 8; i++) {
+      p3.set(i & 1 ? v.box.max.x : v.box.min.x, i & 2 ? v.box.max.y : v.box.min.y, i & 4 ? v.box.max.z : v.box.min.z).project(v.camera);
+      if (p3.x < ndcLo) ndcLo = p3.x;
+      if (p3.x > ndcHi) ndcHi = p3.x;
+    }
+    const off = (ndcLo + ndcHi) / 2;
+    if (Math.abs(off) > 0.002) {
+      const right = new T.Vector3().setFromMatrixColumn(v.camera.matrixWorld, 0);
+      const halfW = d * Math.tan((v.camera.fov * Math.PI) / 360) * v.camera.aspect;
+      const shift = off * halfW;
+      v.camera.position.addScaledVector(right, shift);
+      v.camera.lookAt(aim.x + right.x * shift, lookY + right.y * shift, aim.z + right.z * shift);
+    }
 
     /* the shop's own key light: the world's sun leaves the cab in shadow at
        some times of day and the paint stops reading. Added for this pass only,
        never left in the scene, so the road's lighting is untouched. */
     if (!v.key) {
-      v.key = new T.DirectionalLight(0xfff4e2, 2.6);
-      v.fill = new T.HemisphereLight(0xe6eef6, 0x7a6a52, 1.6);
+      /* flat, even light: a strong hemisphere against a gentle key, so the
+         cab reads as one colour instead of a bright side and a dark one */
+      v.key = new T.DirectionalLight(0xfff4e2, 1.15);
+      v.fill = new T.HemisphereLight(0xeef4fa, 0x9c8a6c, 3.1);
     }
     const key = v.key, fill = v.fill;
     s.add(key); s.add(fill); s.add(key.target);
@@ -238,21 +344,60 @@
     key.target.position.set(c.x, c.y + 1, c.z);
     /* flat product light: the truck stops receiving shadows for this pass, so
        the cab does not sit in the trailer's or its own shade */
-    /* the mirror rig is a separate object at the cab, outside the truck model:
-       its arms render as a flat plate and its glass is the game camera's render
-       target, which is black in a second renderer. Hidden for this pass only. */
-    const mir = s.getObjectByName('mirrors');
-    const mirWas = mir ? mir.visible : null;
-    if (mir) mir.visible = false;
+    /* the dash stack is a top-level scene object, not part of the truck model:
+       the dashboard, its two displays and the bracket they hang on. The game
+       only ever shows it from inside the cab, so in the shop's exterior view it
+       reads as a plate floating off the roof. Hidden for this pass only. */
+    /* The shop viewport draws the truck and the ground, nothing else. The scene
+       carries rigs built for other views - the dash stack (dashboard, its two
+       displays and their bracket), the mirror rig, roadside props - and any of
+       them left in shot reads as geometry hanging off the cab. Hiding them by
+       name one at a time did not settle it, so the pass keeps an allowlist
+       instead: the world's ground and ridges, and the truck's own subtree. */
+    const KEEP = /terrain|ridge|sky|sun|light|ground/i;
+    let keepTop = root3;
+    while (keepTop && keepTop.parent && keepTop.parent !== s) keepTop = keepTop.parent;
+    const worldHid = [];
+    const hide = (o) => { if (o.visible && !o.isLight) { o.visible = false; worldHid.push(o); } };
+    s.children.forEach((ch) => {
+      if (ch === keepTop) return;
+      if (v.studio && (ch === v.studio.floor || ch === v.studio.shadow)) return;
+      if (ch.isLight || ch.type === 'DirectionalLight' || ch.type === 'HemisphereLight' || ch.type === 'AmbientLight') return;
+      if (KEEP.test(ch.name || '')) return;
+      hide(ch);
+    });
+    /* the cab-interior model is its own glTF scene, whose root group is named
+       'Scene'. Its dashboard panel hangs in front of the cab in an exterior
+       view, so anything under a 'Scene' group that is not the truck or the
+       trailer is out of shot too. */
+    s.traverse((o) => {
+      if (!o.isMesh) return;
+      let underScene = false, underTruck = false;
+      for (let q = o; q; q = q.parent) {
+        if (q.name === 'Scene') underScene = true;
+        if (/Sketchfab|Scania|semi-truck/.test(q.name || '')) underTruck = true;
+      }
+      if (underScene && !underTruck) hide(o);
+    });
+    /* the cockpit's dash stack is rebuilt as a fresh group, so hiding the copy
+       that existed when the pass first ran left the next copy in shot: that
+       was the dark speck floating beside the cab. Swept by name every frame,
+       wherever it sits, so a rebuilt copy is caught in the same frame. */
+    s.traverse((o) => {
+      if (!o.isMesh || !o.visible) return;
+      for (let q = o; q; q = q.parent) {
+        if (/^dash/i.test(q.name || '')) { hide(o); return; }
+      }
+    });
     const recv = [];
     root3.traverse((o) => { if (o.isMesh && o.receiveShadow) { o.receiveShadow = false; recv.push(o); } });
     v.renderer.render(s, v.camera);
 
     s.remove(key); s.remove(fill); s.remove(key.target);
-    if (mir && mirWas !== null) mir.visible = mirWas;
+    s.remove(v.studio.floor); s.remove(v.studio.shadow);
+    worldHid.forEach((o) => { o.visible = true; });
     recv.forEach((o) => { o.receiveShadow = true; });
     hid.forEach((o) => { o.visible = true; });
-    shown.forEach((o) => { o.visible = false; });
     v.raf = requestAnimationFrame(tickView);
   }
 
