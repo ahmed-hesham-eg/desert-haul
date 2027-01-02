@@ -296,7 +296,10 @@
 .dh-mission__row--sub span {
   flex: 1; min-width: 0;
   font-size: clamp(10px, 2.1vh, 11px); color: rgba(255, 255, 255, .66);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* WRAPS, DOES NOT ELLIPSISE. At the 10 px floor the objective is wider than the 220 px card,
+     and "Deliver 16 t of wa..." is worse than a second line: the card is the only place the
+     player reads what the job is. */
+  white-space: normal; overflow-wrap: anywhere;
 }
 .dh-mission__row--sub i {
   flex: 0 0 auto; font-style: normal;
