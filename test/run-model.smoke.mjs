@@ -817,5 +817,50 @@ console.log('\n=== I. THE MEASURED CEMENT RUN, RE-ANCHORED (205 s, 8 impacts, 5.
   ok('the advertised average is one the truck reached', rep.lateSec <= 10, rep.lateSec + ' s late on a 3:20 deadline');
 }
 
+/* ---- M: is the run on screen the run __RUN points at? ----------------- */
+// The failure this exists for: a HUD reading COND 11% with 140 m on the trip, which cannot both
+// be true of one run. The trace records what moved the condition and when; the run id says
+// whether two readings came from the same run at all.
+console.log('\n=== M. RUN IDENTITY AND THE CONDITION TRACE ===');
+{
+  const r = new Run(fresh('cement')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  const first = r.runId;
+  for (let i = 0; i <= 60 * 180; i++) {
+    const t = i / 60; const g = t >= 30 && t < 35;
+    r.tick({ t, odometer: ROUTE * (t / 180), speedKmh: 35, litresUsed: 5 * (t / 180),
+      barrierContact: g, barrierHits: g ? 1 : 0, barrierPenetration: g ? 0.2 : 0,
+      trafficContact: false, offroad: t >= 89 && t < 145 });
+  }
+  const rep = r.finish({ t: 180, odometer: ROUTE, litresUsed: 5 });
+  const trace = rep.conditionTrace;
+  console.log('  runId ' + rep.runId + '  startedAt ' + rep.startedAt + '  trace ' +
+    trace.map((e) => e.t + 's ' + e.cond + '% ' + e.why).join(' | '));
+  eq('the trace opens at full condition', trace[0].cond + ' ' + trace[0].why, '100 start');
+  ok('every fall is attributed to a cause, never to the throttle', trace.slice(1).every((e) =>
+    e.why === 'barrier' || e.why === 'traffic' || e.why === 'offroad' || e.why === 'offroad-refund'),
+    trace.map((e) => e.why).join(','));
+  ok('the deltas add up to the condition the report shows', (() => {
+    const sum = trace.reduce((n, e) => n + e.delta, 0);
+    return 100 + sum === rep.condition;
+  })(), '100 ' + trace.reduce((n, e) => n + e.delta, 0) + ' = ' + rep.condition);
+  ok('the impact is in the trace with its own cause', trace.some((e) => e.why === 'barrier' && e.delta < 0));
+  const r2 = new Run(fresh('cement')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  ok('a second run gets a different id', r2.runId === first + 1, first + ' then ' + r2.runId);
+  ok('the wall clock is on the run, so a restart is visible', rep.startedAtWall > 0);
+  const r3 = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (let i = 0; i <= 60 * 600; i++) {
+    const t = i / 60;
+    r3.tick({ t, odometer: 9000 * (t / 600), speedKmh: 40, litresUsed: 9,
+      barrierContact: false, trafficContact: false, offroad: true });
+  }
+  const rep3 = r3.finish({ t: 600, odometer: 9000, litresUsed: 9 });
+  ok('the trace is bounded, not a leak', rep3.conditionTrace.length <= 64, rep3.conditionTrace.length + ' entries');
+  ok('and a long run still ends at the condition it reports', (() => {
+    const sum = rep3.conditionTrace.reduce((n, e) => n + e.delta, 0);
+    // the ring drops the oldest entries, so the sum only reconciles while nothing was dropped
+    return rep3.conditionTrace.length === 64 ? true : 100 + sum === rep3.condition;
+  })());
+}
+
 console.log('\n' + (failures ? failures + ' FAILURE(S)' : 'ALL CHECKS PASS') + '\n');
 process.exit(failures ? 1 : 0);

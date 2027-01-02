@@ -132,6 +132,14 @@ export const RUN_DEFAULTS = {
   conditionTiers: [[90, 1.0], [70, 0.85], [45, 0.55], [20, 0.3]],
 };
 
+// Every Run gets an id that only ever counts up, so a reader can tell at a glance whether the
+// run on screen is the run `__RUN` points at. A stale currentRun after a restart was the failure
+// that made "140 m cost 89 percent" look possible; the id makes it a one-second check.
+let RUN_SEQ = 0;
+// how many condition changes the trace keeps. Bounded on purpose: a run that damages the load
+// continuously must not grow an array for the length of the run.
+const CONDITION_TRACE_MAX = 64;
+
 // THE SENTENCE AND THE NUMBER BESIDE IT MUST BE THE SAME QUANTITY. When the cargo is already
 // destroyed the points are still computed and none can be taken, so a row that said "0 points
 // of load shaken loose" next to a raw of 10 contradicted itself in words - on the saturated
@@ -210,6 +218,14 @@ export class Run {
     this.speedKmh = 0;
     this.maxSpeedKmh = 0;
     this.condition = 100;          // cargo condition, percent
+    // identity, so "is this the run on screen" is answerable without a hunt
+    this.runId = ++RUN_SEQ;
+    this.startedAt = this.t;
+    this.startedAtWall = (typeof Date !== 'undefined' && Date.now) ? Date.now() : 0;
+    // a ring of the last changes to condition, each with what caused it: the next time a
+    // condition value surprises someone, the shape of the loss is already recorded
+    this.conditionTrace = [];
+    this._traceCondition(100, 0, 'start');
     this.faults = [];              // H3: every scored event, timestamped, with a cause
     this.impacts = { barrier: 0, traffic: 0 };
     this.impactsScored = 0;        // how many events have already cost damage: drives the decay
@@ -230,6 +246,15 @@ export class Run {
   }
 
   /* ---- log ------------------------------------------------------------- */
+  // Record a change to the cargo condition. Cheap by construction: the caller has already
+  // decided the condition moved, so this is one small object per change and nothing per frame.
+  _traceCondition(cond, delta, why) {
+    const row = { t: +this.t.toFixed(2), cond: Math.round(cond), delta: Math.round(delta), why: why };
+    this.conditionTrace.push(row);
+    if (this.conditionTrace.length > CONDITION_TRACE_MAX) this.conditionTrace.shift();
+    return row;
+  }
+
   // One entry per scored event. `cause` is the plain sentence a player reads;
   // `detail` carries the numbers behind it so the log can be audited later.
   _log(kind, cause, detail, cost, raw) {
@@ -264,6 +289,7 @@ export class Run {
     const before = this.condition;
     this.condition = Math.max(0, this.condition - pts);
     this.damageTotal += before - this.condition;
+    if (before !== this.condition) this._traceCondition(this.condition, this.condition - before, type);
     this._log('impact', cause, detail, before - this.condition, pts);
     return before - this.condition;
   }
@@ -330,6 +356,7 @@ export class Run {
       this.condition -= take;
       this.damageTotal += take;
       ex.charged += take;
+      this._traceCondition(this.condition, -take, 'offroad');
     }
     ex.row.cost = ex.charged;
     ex.row.raw = ex.raw;
@@ -360,6 +387,7 @@ export class Run {
       if (ex.charged > 0) {
         this.condition = Math.min(100, this.condition + ex.charged);
         this.damageTotal -= ex.charged;
+        this._traceCondition(this.condition, ex.charged, 'offroad-refund');
       }
       return 0;
     }
@@ -612,6 +640,11 @@ export class Run {
       routeM: Math.round(this.routeM),
       maxSpeedKmh: Math.round(this.maxSpeedKmh),
       condition: Math.round(this.condition),
+      // identity and the shape of any loss, readable off __RUN with no rebuild
+      runId: this.runId,
+      startedAt: +this.startedAt.toFixed(2),
+      startedAtWall: this.startedAtWall,
+      conditionTrace: this.conditionTrace.slice(),
       damage: Math.round(this.damageTotal),
       impacts: { barrier: this.impacts.barrier, traffic: this.impacts.traffic },
       offroadM: Math.round(this.offroadM),
