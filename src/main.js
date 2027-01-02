@@ -10,6 +10,7 @@ import { Truck } from './truck.js';
 import { createInput, createAudio } from './controls.js';
 import { BUILD_STAMP } from './version.js';
 import { installDashFace } from './dashface.js';
+import { lateralAccel, applyLean, applyShake, reset as fxReset, state as fxState } from './camera-fx.js';
 
 const $ = (id) => document.getElementById(id);
 const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || Math.min(screen.width, screen.height) < 600;
@@ -483,6 +484,7 @@ if (QP.get('cabs')) window.__CAB_FIT = { scale: +QP.get('cabs'), x: +(QP.get('ca
 
 function updateCamera(dt) {
   if (!truck) return;
+  lateralAccel(dt, truck);          // a_lat, once per frame, shared by both views
   if (camMode === 'cockpit' && started) {
     truck.eye.getWorldPosition(tmpA);
     truck.eyeTarget.getWorldPosition(tmpB);
@@ -490,6 +492,9 @@ function updateCamera(dt) {
     (truck.eyeRig || truck.cabPivot).getWorldQuaternion(tmpQ);   // the damped eye, not the cab
     camera.up.set(0, 1, 0).applyQuaternion(tmpQ);
     camera.lookAt(tmpB);
+    // lean and shake last, in camera-local space, after the transform exists
+    applyLean(camera, dt, 'cockpit');
+    applyShake(camera, dt, truck.speed, started);
     if (truck.scaniaBody) truck.scaniaBody.visible = false;
     // 62 degrees HORIZONTAL; at this viewport's 2.16 aspect that is 31 degrees vertical
     // Snap, do not lerp. The lerp left the cockpit lens at 48.6 deg vertical in a captured
@@ -584,12 +589,17 @@ function updateCamera(dt) {
     camLook.lerp(tmpB, 1 - Math.exp(-dt * 6));
   }
   camera.position.copy(camPos);
-  if (started && truck.speed > 1) {
-    const shake = Math.min(1, truck.speed / 25) * 0.03;
-    camera.position.x += (Math.random() - 0.5) * shake;
-    camera.position.y += (Math.random() - 0.5) * shake * 0.8;
-  }
   camera.lookAt(camLook);
+  // CAMERA LEAN AND SPEED SHAKE, after the look-at is built so both are camera-local:
+  // the old block here was Math.random jitter on WORLD axes before the transform, so at 90
+  // degrees of heading its "vertical" shake was horizontal, and its amplitude changed with
+  // frame rate. See src/camera-fx.js and camera-lean-shake-spec.md.
+  // ORDER MATTERS AND THIS IS WHY: applyShake translates the camera, so it ACCUMULATES. It is
+  // safe here only because camera.position.copy(camPos) above rebuilds the position every frame.
+  // Move this block before that copy and the shake integrates into a drift - which is exactly what
+  // the module test measured (4-5 cm of apparent shake instead of 3.1) the first time it ran
+  // without resetting the camera between frames.
+  if (started) { applyLean(camera, dt, 'chase'); applyShake(camera, dt, truck.speed, true); }
   const fov = 58 + Math.min(1, truck.speed / 25) * 7;
   if (Math.abs(camera.fov - fov) > 0.05) {
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 2.5);
@@ -995,6 +1005,7 @@ try { navigator.serviceWorker?.getRegistration().then((r) => r && r.update()); }
   }
 }
 renderer.setAnimationLoop(frame);
+window.__FX = fxState;
 window.__scene = scene; window.__camera = camera; window.__THREE = THREE; window.__renderer = renderer; window.__world = world;
 window.__path = { pathPlace: (along, lateral) => world.pathPlace(along, lateral),
   // the inverse, published so the progress metric can be checked at a known arc and a known
@@ -1128,6 +1139,7 @@ function driveAgain() {
 window.__driveAgain = driveAgain;
 
 function startGame() {
+  fxReset();   // a run starts from rest: no lean or shake time carried over from the last one
   if (started) return;                       // the page-level tap and the button both land
   started = true;
   // A start that throws halfway is the worst state in the game: the start screen is gone, the

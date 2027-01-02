@@ -222,6 +222,7 @@ export class Run {
     this._deadlineLogged = false;
     this._deadlineRow = null;
     this.offroadM = 0;             // metres driven off the tarmac on this run
+    this.offroadEpisodes = [];     // one entry per excursion: metres, when, what it cost
     this._offroad = null;          // open excursion: { t0, m }
     this._lastOdo = null;
     this._lastT = null;
@@ -345,6 +346,13 @@ export class Run {
     this._accrueOffroad();                 // charge the metres driven since the last frame
     this._offroad = null;
     const pts = Math.round(ex.m / 100 * this.o.offroadDamagePer100m);
+    // EVERY excursion is recorded, including the ones the gate drops. A run whose report says
+    // episodes [12, 8, 43] with no row is telling you the 25 m gate worked; a run that says
+    // [63] with no row is telling you it did not. Without this the total is all a reader has,
+    // and a total cannot distinguish three brushes from one continuous excursion.
+    const episode = { m: Math.round(ex.m), from: +ex.t0.toFixed(2), to: +this.t.toFixed(2),
+      points: pts, cost: 0, scored: false };
+    this.offroadEpisodes.push(episode);
     // a wheel on the shoulder is not an excursion: no row, and nothing charged for it
     if (ex.m < this.o.offroadMinExcursionM || pts < this.o.minScoredDamage) {
       const i = this.faults.indexOf(ex.row);
@@ -362,6 +370,8 @@ export class Run {
       ', ' + damageWords(pts, ex.charged);
     ex.row.cost = ex.charged;
     ex.row.raw = pts;
+    episode.cost = ex.charged;
+    episode.scored = true;
     return ex.charged;
   }
 
@@ -605,6 +615,10 @@ export class Run {
       damage: Math.round(this.damageTotal),
       impacts: { barrier: this.impacts.barrier, traffic: this.impacts.traffic },
       offroadM: Math.round(this.offroadM),
+      // what was actually charged, and each excursion behind it: `offroadM` is an odometer and
+      // a total cannot tell three brushes apart from one continuous excursion through the sand
+      offroadChargedM: this.offroadEpisodes.reduce((n, e) => n + (e.scored ? e.m : 0), 0),
+      offroadEpisodes: this.offroadEpisodes,
       // The mean damage one contact cost. 13 impacts at 74 percent is 26 points over 13
       // contacts, 2.0 each - a set of light touches, not a broken counter. Without this
       // number a reader cannot tell a lenient curve from a miscount, and both have been
@@ -680,7 +694,10 @@ export class Run {
           r.impacts.traffic + ' traffic, ' + r.impacts.barrier + ' rail)  ' + r.damagePerImpact + ' pts each'),
       'pay ' + r.payout + ' of ' + r.payBase + '  (time ' + r.timeFactor + 'x, cargo ' + r.conditionFactor + 'x)',
       'fuel ' + r.fuelUsedL + ' L  =  ' + r.fuelCost + '   tolls ' + r.tolls +
-        (r.offroadM ? '   off-road ' + r.offroadM + ' m' : ''),
+        // "off-road 63 m" beside a log with no off-road row read as a contradiction. This
+        // prints the distance that was actually charged, and nothing when nothing was: an
+        // uncharged brush cost the player nothing, so there is nothing to report on the line.
+        (r.offroadChargedM ? '   off-road ' + r.offroadChargedM + ' m' : ''),
       'NET ' + r.net,
     ];
   }

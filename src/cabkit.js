@@ -1060,6 +1060,12 @@ function dressCabInner(holder, wheelRig, setStage) {
     // they do not port: applied to the live rig they would drag the wheel 0.39 m. Neutralised for
     // the port, which leaves the kit's wheel exactly where the model's own wheel sits - a known
     // good place. Re-derive them from the first live frame, once, not twice from arithmetic.
+    // THE RIM OVER THE TACHO IS ACCEPTED - do not try to move the wheel to clear it. The rim's
+    // topmost vertex projects at 0.6721 of frame width and the cluster centre is at 0.5637, but the
+    // lever is brutal: 0.133 m of shift along the camera's right moves that peak 0.0066 of frame
+    // width, so clearing the tacho needs ~0.145 m of world movement - the whole wheel, hub and all,
+    // 14.5 cm to the left of the driver. A real truck's wheel partly occludes its cluster; an
+    // off-centre wheel does not. Measured 2027-01-01, cockpit camera, vertex by vertex.
     wheelRig.mount.position.x -= 0;
     wheelRig.mount.position.y -= 0;
     wheelRig.mount.position.z -= 0;

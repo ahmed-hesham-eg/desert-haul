@@ -726,6 +726,55 @@ ok('the rail row carries the numbers that vary, not the one that cannot', (() =>
   const row = r.faults.find((f) => f.kind === 'impact');
   return row.cause + '  (' + row.detail + ')  -' + row.cost;
 })());
+ok('three brushes totalling 63 m leave no row, and the report says why', (() => {
+  // the live question: offroadM 63, faultCounts.offroad 0, no row. A total cannot tell three
+  // brushes from one excursion, so the report now carries the episodes.
+  const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (let i = 0; i <= 60 * 180; i++) {
+    const t = i / 60;
+    const off = (t >= 20 && t < 20.7) || (t >= 40 && t < 41.4) || (t >= 60 && t < 61.2);
+    r.tick({ t, odometer: ROUTE * (t / 180), speedKmh: 30, litresUsed: 2 * (t / 180),
+      barrierContact: false, trafficContact: false, offroad: off });
+  }
+  r.finish({ t: 180, odometer: ROUTE, litresUsed: 2 });
+  const rep = r.report;
+  return rep.offroadM > 0 && rep.offroadChargedM === 0 && rep.faultCounts.offroad === 0 &&
+    rep.offroadEpisodes.length === 3 && rep.offroadEpisodes.every((e) => !e.scored) &&
+    !r.reportLines().some((l) => /off-road/.test(l));
+})(), (() => {
+  const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (let i = 0; i <= 60 * 180; i++) {
+    const t = i / 60;
+    const off = (t >= 20 && t < 20.7) || (t >= 40 && t < 41.4) || (t >= 60 && t < 61.2);
+    r.tick({ t, odometer: ROUTE * (t / 180), speedKmh: 30, litresUsed: 2 * (t / 180),
+      barrierContact: false, trafficContact: false, offroad: off });
+  }
+  r.finish({ t: 180, odometer: ROUTE, litresUsed: 2 });
+  return 'offroadM ' + r.report.offroadM + ', episodes ' +
+    JSON.stringify(r.report.offroadEpisodes.map((e) => e.m)) + ', charged ' + r.report.offroadChargedM;
+})());
+ok('one continuous 63 m DOES write a row and the summary names it', (() => {
+  const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (let i = 0; i <= 60 * 180; i++) {
+    const t = i / 60;
+    r.tick({ t, odometer: ROUTE * (t / 180), speedKmh: 30, litresUsed: 2 * (t / 180),
+      barrierContact: false, trafficContact: false, offroad: t >= 89 && t < 94.7 });
+  }
+  r.finish({ t: 180, odometer: ROUTE, litresUsed: 2 });
+  const rep = r.report;
+  return rep.offroadEpisodes.length === 1 && rep.offroadEpisodes[0].scored &&
+    rep.offroadChargedM === rep.offroadEpisodes[0].m && rep.faultCounts.offroad === 1 &&
+    r.reportLines().some((l) => /off-road \d+ m/.test(l));
+})(), (() => {
+  const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (let i = 0; i <= 60 * 180; i++) {
+    const t = i / 60;
+    r.tick({ t, odometer: ROUTE * (t / 180), speedKmh: 30, litresUsed: 2 * (t / 180),
+      barrierContact: false, trafficContact: false, offroad: t >= 89 && t < 94.7 });
+  }
+  r.finish({ t: 180, odometer: ROUTE, litresUsed: 2 });
+  return r.reportLines().find((l) => /off-road/.test(l));
+})());
 ok('the excursion does not consume the impact decay', (() => {
   const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
   const n = Math.round(120 * 60);
