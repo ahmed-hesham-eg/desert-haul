@@ -1976,6 +1976,32 @@ export class Truck {
         console.log('CLUSTER face swapped, dial ' + dia.toFixed(4) + ' quad units, display '
           + (dia * 0.78).toFixed(4) + ' x ' + (dia * 1.10).toFixed(4));
       }
+      // THE DASH GETS A LAMP, NOT JUST A BRIGHTER MATERIAL. Roughness and metalness can only answer
+      // light that arrives from somewhere, and this cabin's fill is a flat ambient with no direction:
+      // 0.6 / 0.08 alone lifted the panel 9.5 luma and changed its spread by nothing. One point light
+      // with real falloff - 0.55 intensity, 0.55 m reach, over the passenger end of the panel - puts a
+      // gradient across it (three boxes 37.2 / 44.4 / 61.5, spread 24.3) while the header, both pillars
+      // and the road outside stay inside 2 points (0.0 / 0.7 / 2.0 / 0.1). No shadows, so no draw calls.
+      {
+        const dash = root.getObjectByName('Object_17');
+        if (dash && dash.isMesh && dash.material && dash.material.color) {
+          dash.material.roughness = 0.6;
+          dash.material.metalness = 0.08;
+          dash.material.needsUpdate = true;
+          const lamp = new THREE.PointLight(0xfff1e0, 0.55, 0.55, 2);
+          lamp.name = 'dashLamp';
+          const holder = dash.parent || root;
+          holder.updateWorldMatrix(true, false);
+          const p = new THREE.Vector3(0.162, 2.317, 13.15);
+          holder.worldToLocal(p);
+          lamp.position.copy(p);
+          holder.add(lamp);
+          console.log('DASH lamp roughness ' + dash.material.roughness + ' metalness ' + dash.material.metalness
+            + ' intensity 0.55 distance 0.55 world (0.162, 2.317, 13.15)');
+        } else {
+          console.warn('DASH lamp: Object_17 not found or has no colour material');
+        }
+      }
       console.log('CAB glb bbox ' + JSON.stringify(cab.bbox));
       root.traverse((o) => {
         if (!o.isMesh) return;
