@@ -286,7 +286,10 @@
   font-size: clamp(10px, 2.6vh, 13px);
   font-weight: 700; font-style: italic; letter-spacing: .04em;
   text-transform: uppercase; color: #fff;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* THE JOB NAME IS NEVER CUT. At the 10 px floor "WATER TANKS" came out "WATER T..." - the one
+     line that tells the player what he is hauling. It wraps to a second line instead; the
+     ellipsis stays off this row and only ever applied to the sub row, which wraps too now. */
+  white-space: normal; overflow-wrap: anywhere;
 }
 .dh-mission__row em {
   flex: 0 0 auto; font-style: normal;

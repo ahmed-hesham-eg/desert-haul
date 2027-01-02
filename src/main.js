@@ -944,7 +944,11 @@ function frame(now) {
     },
   };
   window.__STATS = {
+    // `speed` IS METRES PER SECOND. The HUD shows km/h, and a tester measured 39 on screen against
+    // 11.2 here and read it as a 3.5x bug - it is 40.3 km/h, the same number in another unit.
+    // `speedKmh` is published beside it so nobody has to work out which one they are looking at.
     fps: Math.round(fpsEMA), renderScale, qCap, speed: truck ? truck.speed : 0,
+    speedKmh: truck ? Math.round(Math.abs(truck.speed) * 3.6) : 0,
     distance: truck ? truck.distance : 0, roadZ: truck ? +(truck.roadZ || 0).toFixed(1) : 0, odometer: truck ? +(truck.odometer || 0).toFixed(1) : 0, gear: truck ? truck.gear : 0,
     camMode, calls: renderer.info.render.calls, tris: renderer.info.render.triangles, errors,
     x: truck ? +truck.pos.x.toFixed(3) : 0, yaw: truck ? +truck.yaw.toFixed(3) : 0, steer: truck ? +truck.steer.toFixed(3) : 0,
