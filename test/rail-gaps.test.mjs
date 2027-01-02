@@ -48,12 +48,12 @@ console.log('  rail runs ' + runs.length + '  bends ' + bends.length + '  (' +
   bends.map((b) => b.from.toFixed(0) + '-' + b.to.toFixed(0)).join(', ') + ')');
 for (const side of [-1, 1]) {
   console.log('  ' + (side > 0 ? 'right' : 'left  ') + ' gaps at: ' +
-    gaps.filter((g) => g.side === side).map((g) => g.from.toFixed(0)).join(', '));
+    gaps.filter((g) => g.side === side).map((g) => g.from.toFixed(0) + (g.inherited ? '*' : '')).join(', ') + '   (* = an inherited break trimmed to width)');
 }
 
 ok('a rig needs a gap of at least this, at a 20 degree exit', needed <= FURNITURE.railGapLen,
   needed.toFixed(1) + ' m needed, ' + FURNITURE.railGapLen + ' m cut');
-ok('there is more than one gap', gaps.length >= 8, gaps.length + ' gaps');
+ok('there is more than one gap', gaps.length >= 10, gaps.length + ' gaps (' + gaps.filter((g) => g.inherited).length + ' inherited breaks trimmed)');
 ok('both sides have gaps', gaps.filter((g) => g.side > 0).length >= 4 && gaps.filter((g) => g.side < 0).length >= 4,
   gaps.filter((g) => g.side > 0).length + ' right / ' + gaps.filter((g) => g.side < 0).length + ' left');
 ok('every gap is exactly the cut length', gaps.every((g) => Math.abs((g.to - g.from) - FURNITURE.railGapLen) < 1e-6));
@@ -61,6 +61,17 @@ ok('no gap touches a bend', gaps.every((g) => !bends.some((b) => g.from < b.to +
 ok('every bend still has rail on both sides',
   bends.every((b) => [-1, 1].every((side) => runs.some((r) => r.side === side && r.from <= b.from + 1e-6 && r.to >= b.to - 1e-6))),
   bends.length + ' bends');
+// THE INHERITED BREAKS. The base plan broke the drop-side rail into two runs a side, leaving an
+// 80 m hole that nothing measured; QA drove out through the right one at 997-1021. Every break
+// between runs must now be a gap of the standard width and nothing wider.
+ok('every break in the rail is a gap of the cut width, none wider', [-1, 1].every((side) => {
+  const rs = runs.filter((r) => r.side === side).sort((a, b) => a.from - b.from);
+  return rs.every((r, i) => i === 0 || (r.from - rs[i - 1].to) <= FURNITURE.railGapLen + 1);
+}), [-1, 1].map((side) => {
+  const rs = runs.filter((r) => r.side === side).sort((a, b) => a.from - b.from);
+  const brk = rs.map((r, i) => i === 0 ? 0 : r.from - rs[i - 1].to);
+  return 'max break ' + Math.max(...brk).toFixed(1);
+}).join(', '));
 ok('no two rail runs on a side overlap', [-1, 1].every((side) => {
   const rs = runs.filter((r) => r.side === side).sort((a, b) => a.from - b.from);
   return rs.every((r, i) => i === 0 || r.from >= rs[i - 1].to - 1e-6);
@@ -164,7 +175,7 @@ ok('the rig gets off the road at every gap and stays off for 2 s', offGaps === g
 
 // THE CONTROL. Without it, a resolver that stopped colliding with anything would pass the
 // test above. The same drive at a railed stretch must be stopped.
-const railed = [400, 700, 1700].filter((d) => !gaps.some((g) => d > g.from - 30 && d < g.to + 30));
+const railed = [400, 700, 1000, 1700].filter((d) => !gaps.some((g) => d > g.from - 30 && d < g.to + 30));
 let stopped = 0;
 for (const d of railed) {
   const r = drive(d, 1);

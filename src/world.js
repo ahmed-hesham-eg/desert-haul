@@ -293,6 +293,24 @@ export function furniturePlan(centre) {
     }
     if (r.to - from > 1) gapped.push({ side: r.side, from, to: r.to });
   }
+  // INHERITED BREAKS, trimmed to the same width as a gap. The base plan above writes the
+  // drop-side rail as two runs a side, with an 80 m break between them (right 980-1060, left
+  // 860-940). Those breaks were never measured, and QA drove straight out through the right one
+  // at 997-1021 with zero barrier contact and zero penetration - an exit as wide as a car park
+  // that nothing in this file chose. Each break is trimmed to the standard gap width, keeping
+  // its far end where the plan put it, so the only ways off the road are the ones cut here and
+  // named in `gaps`. Flagged `inherited` so a report can tell the two apart.
+  for (const side of [-1, 1]) {
+    const rs = gapped.filter((r) => r.side === side).sort((a, b) => a.from - b.from);
+    for (let i = 1; i < rs.length; i++) {
+      const brk = rs[i].from - rs[i - 1].to;
+      if (brk <= gapLen + 1) continue;
+      const to = rs[i].from - gapLen;
+      if (to - rs[i - 1].from < gapLen) continue;          // never leave a stub under a gap
+      rs[i - 1].to = to;
+      gaps.push({ side, from: to, to: rs[i].from, inherited: true });
+    }
+  }
   gapped.sort((a, b) => (a.side - b.side) || (a.from - b.from));
   gaps.sort((a, b) => (a.side - b.side) || (a.from - b.from));
 
