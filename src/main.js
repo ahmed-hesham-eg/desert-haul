@@ -337,7 +337,9 @@ async function boot() {
             } catch (e) { /* a compressed texture cannot be drawn back; it is already small */ }
           }
           if (t.generateMipmaps === false && t.minFilter !== THREE.NearestFilter) { t.generateMipmaps = true; t.needsUpdate = true; mipsOn++; }
-          if (t.anisotropy !== maxAniso) { t.anisotropy = maxAniso; t.needsUpdate = true; anisoSet++; }
+          // A FLOOR, NOT A CEILING: textures that already had 8 keep it, and only those below
+          // the floor are raised. Clamping everything to 4 was a quality loss for no gain.
+          if (t.anisotropy < maxAniso) { t.anisotropy = maxAniso; t.needsUpdate = true; anisoSet++; }
         }
       }
     });
