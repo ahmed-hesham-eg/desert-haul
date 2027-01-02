@@ -749,13 +749,13 @@ export class Run {
         : (r.impacts.barrier + r.impacts.traffic) +
           ((r.impacts.barrier + r.impacts.traffic) === 1 ? ' impact (' : ' impacts (') +
           r.impacts.traffic + ' traffic, ' + r.impacts.barrier + ' rail)  ' + r.damagePerImpact + ' pts each'),
-      'pay ' + r.payout + ' of ' + r.payBase + '  (time ' + r.timeFactor + 'x, cargo ' + r.conditionFactor + 'x)',
-      'fuel ' + r.fuelUsedL + ' L  =  ' + r.fuelCost + '   tolls ' + r.tolls +
+      'pay ' + r.payout + ' of ' + r.payBase + ' EGP  (time ' + r.timeFactor + 'x, cargo ' + r.conditionFactor + 'x)',
+      'fuel ' + r.fuelUsedL + ' L  =  ' + r.fuelCost + ' EGP   tolls ' + r.tolls + ' EGP' +
         // "off-road 63 m" beside a log with no off-road row read as a contradiction. This
         // prints the distance that was actually charged, and nothing when nothing was: an
         // uncharged brush cost the player nothing, so there is nothing to report on the line.
         (r.offroadChargedM ? '   off-road ' + r.offroadChargedM + ' m' : ''),
-      'NET ' + r.net,
+      'NET ' + r.net + ' EGP',
     ];
   }
 

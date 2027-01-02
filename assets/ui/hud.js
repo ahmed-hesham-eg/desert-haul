@@ -336,10 +336,16 @@
       root.addEventListener('click', (e) => { if (e.target === root) hide(); });
       document.body.appendChild(root);
     }
-    function stat(label, value, cls, sub) {
+    function stat(label, value, cls, sub, unit) {
       if (value == null) return null;
       const w = el('div', 'dh-end__stat' + (cls ? ' ' + cls : ''));
-      w.appendChild(el('b', null, value));
+      /* THE UNIT SITS BESIDE THE NUMBER, SMALLER, IN THE SAME ROW: the tiles are a flex
+         column, so a unit appended as a sibling would drop onto its own line and change the
+         card's height. The number keeps its size and its colour. */
+      const row = el('div', 'dh-end__valrow');
+      row.appendChild(el('b', null, value));
+      if (unit) row.appendChild(el('span', 'dh-end__unit', unit));
+      w.appendChild(row);
       w.appendChild(el('em', null, label));
       if (sub) w.appendChild(el('u', 'dh-end__sub', sub));
       return w;
@@ -378,7 +384,7 @@
       const money = (n) => (n == null ? null : n.toLocaleString('en-US'));
       const loss = typeof rep.net === 'number' && rep.net < 0;
       const s1 = stat(loss ? 'loss' : 'net', rep.net != null ? money(rep.net) : null,
-        (voidRun || loss) ? 'dh-end__stat--bad' : 'dh-end__stat--lead');
+        (voidRun || loss) ? 'dh-end__stat--bad' : 'dh-end__stat--lead', null, 'EGP');
       /* A payout of 0 needs its denominator: "0 of 145" with the multipliers
          beside it is the difference between "you got nothing" and "you got
          nothing because the cargo was destroyed". Formatted, never multiplied. */
@@ -388,7 +394,7 @@
       const multTxt = [rep.timeFactor != null ? 'time ' + mult(rep.timeFactor) + 'x' : null,
         rep.conditionFactor != null ? 'cargo ' + mult(rep.conditionFactor) + 'x' : null]
         .filter(Boolean).join(' \u00b7 ') || null;
-      const s2 = stat('payout', payTxt, null, multTxt);
+      const s2 = stat('payout', payTxt, null, multTxt, 'EGP');
       /* The condition is the number that explains a short net, so it carries the
          severity: red at zero, amber below half. A run that pays 118 of 235 with
          the cargo at 0 must read as "it paid what survived", not as a screen
@@ -649,9 +655,9 @@
       rows.appendChild(field('CARGO', cr(job.weightT) + ' t ' + String(job.cargo || '').toLowerCase()));
       rows.appendChild(field('DEADLINE', fmtClock(job.deadlineSec), null,
         job.targetKmh ? Math.round(job.targetKmh) + ' km/h average' : null));
-      rows.appendChild(field('PAY', cr(job.pay) + ' CR'));
-      rows.appendChild(field('TOLL', job.toll ? cr(job.toll) + ' CR' : 'none', job.toll ? 'dh-jobs__toll' : 'dh-jobs__dim'));
-      rows.appendChild(field('PAY PER TONNE', (job.payPerTonne != null ? Number(job.payPerTonne).toFixed(1) : '-') + ' CR'));
+      rows.appendChild(field('PAY', cr(job.pay) + ' EGP'));
+      rows.appendChild(field('TOLL', job.toll ? cr(job.toll) + ' EGP' : 'none', job.toll ? 'dh-jobs__toll' : 'dh-jobs__dim'));
+      rows.appendChild(field('PAY PER TONNE', (job.payPerTonne != null ? Number(job.payPerTonne).toFixed(1) : '-') + ' EGP'));
       cardEl.appendChild(rows);
       if (job.note) cardEl.appendChild(el('p', 'dh-jobs__note', String(job.note)));
       const go = el('button', 'dh-jobs__go', 'TAKE JOB');

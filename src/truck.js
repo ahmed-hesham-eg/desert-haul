@@ -1492,17 +1492,21 @@ export class Truck {
               const tg = ch.userData && ch.userData.dash;
               if (tg && !(perElem[tg] < d)) perElem[tg] = d;
             }
-            console.log('DASHSTACK per element ' + Object.keys(perElem).sort().map(function (k) {
-              return k + ' ' + (perElem[k] * 1000).toFixed(1) + 'mm' + (perElem[k] > 0 ? '' : ' BURIED');
-            }).join(', '));
+            // QUIET WHEN CLEAR. The guard used to dump its spec and measured block through
+            // console.error on every load, so a healthy page reported an error at startup and
+            // every real error competed with it. The numbers stay readable - __DASHSTACK_ELEM,
+            // __DASHSTACK_CLEAR and __DASHSTACK_Z are published either way - and the loud path
+            // is kept for an element that is actually buried.
             window.__DASHSTACK_ELEM = perElem;
             const buried = Object.keys(perElem).filter(function (k) { return !(perElem[k] > 0); });
-            if (buried.length) console.error('DASHSTACK BURIED ELEMENTS: ' + buried.join(','));
-            console.error('DASHSTACK spec ' + JSON.stringify(PROUD) + ' measured ' + JSON.stringify(perElem));
             const okZ = minC > 0;
-            console.log('DASHSTACK world z ' + wb.min.z.toFixed(3) + '-' + wb.max.z.toFixed(3)
-              + ' | min clearance ' + (minC * 1000).toFixed(1) + ' mm ' + (okZ ? 'OK' : 'BURIED'));
-            if (!okZ) console.error('DASHSTACK BURIED: min clearance ' + (minC * 1000).toFixed(1) + ' mm');
+            if (buried.length || !okZ) {
+              console.error('DASHSTACK BURIED ELEMENTS: ' + buried.join(',') + ' | spec ' + JSON.stringify(PROUD)
+                + ' measured ' + JSON.stringify(perElem) + ' | min clearance ' + (minC * 1000).toFixed(1) + ' mm');
+              console.log('DASHSTACK per element ' + Object.keys(perElem).sort().map(function (k) {
+                return k + ' ' + (perElem[k] * 1000).toFixed(1) + 'mm' + (perElem[k] > 0 ? '' : ' BURIED');
+              }).join(', ') + ' | world z ' + wb.min.z.toFixed(3) + '-' + wb.max.z.toFixed(3));
+            }
             window.__DASHSTACK_Z = [wb.min.z, wb.max.z];
             window.__DASHSTACK_CLEAR = minC;
           }
