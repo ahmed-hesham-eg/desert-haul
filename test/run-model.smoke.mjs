@@ -862,5 +862,53 @@ console.log('\n=== M. RUN IDENTITY AND THE CONDITION TRACE ===');
   })());
 }
 
+/* ---- N: one excursion is one row and one episode, from the same instant - */
+// The mismatch a live reader found: a fault row for an off-road episode while offroadEpisodes
+// was empty. The row is written when the truck leaves the road, so the episode has to be too.
+console.log('\n=== N. THE ROW AND THE EPISODE APPEAR TOGETHER ===');
+{
+  const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  const mid = {};
+  for (let i = 0; i <= 60 * 180; i++) {
+    const t = i / 60;
+    r.tick({ t, odometer: ROUTE * (t / 180), speedKmh: 30, litresUsed: 2 * (t / 180),
+      barrierContact: false, trafficContact: false, offroad: t >= 54 && t < 100 });
+    if (Math.abs(t - 70) < 1e-9) {
+      mid.rows = r.faults.filter((f) => f.kind === 'offroad').length;
+      mid.episodes = r.offroadEpisodes.length;
+      mid.open = r.offroadEpisodes[0] ? r.offroadEpisodes[0].to : 'none';
+      mid.m = r.offroadEpisodes[0] ? r.offroadEpisodes[0].m : 0;
+      mid.cost = r.offroadEpisodes[0] ? r.offroadEpisodes[0].cost : 0;
+    }
+  }
+  console.log('  while off the road: rows ' + mid.rows + ', episodes ' + mid.episodes +
+    ', m ' + mid.m + ', cost ' + mid.cost + ', to ' + mid.open);
+  eq('a row and an episode appear at the same instant', mid.rows + '/' + mid.episodes, '1/1');
+  ok('the open episode has no end yet', mid.open === null);
+  ok('and it is already charged while the truck is still in the sand', mid.cost > 0, 'cost ' + mid.cost);
+  const rep = r.finish({ t: 180, odometer: ROUTE, litresUsed: 2 });
+  eq('closing fills in the end and does not add a second entry', rep.offroadEpisodes.length, 1);
+  ok('the end time is filled in at the close', rep.offroadEpisodes[0].to === 100,
+    'to ' + rep.offroadEpisodes[0].to);
+  ok('the episode and the row agree on the distance', (() => {
+    const row = r.faults.find((f) => f.kind === 'offroad');
+    return new RegExp(rep.offroadEpisodes[0].m + ' m').test(row.detail);
+  })(), rep.offroadEpisodes[0].m + ' m');
+}
+{
+  // a brush under the gate: an episode, no row, and the report says which
+  const r = new Run(fresh('gravel')).start({ t: 0, litresUsed: 0, odometer: 0 });
+  for (let i = 0; i <= 60 * 120; i++) {
+    const t = i / 60;
+    r.tick({ t, odometer: ROUTE * (t / 120), speedKmh: 30, litresUsed: 2 * (t / 120),
+      barrierContact: false, trafficContact: false, offroad: t >= 30 && t < 31 });
+  }
+  const rep = r.finish({ t: 120, odometer: ROUTE, litresUsed: 2 });
+  eq('a brush is recorded as an episode and not as a row',
+    rep.offroadEpisodes.length + '/' + rep.faultCounts.offroad, '1/0');
+  ok('and it says it was never charged', rep.offroadEpisodes[0].scored === false &&
+    rep.offroadEpisodes[0].cost === 0 && rep.offroadEpisodes[0].to !== null);
+}
+
 console.log('\n' + (failures ? failures + ' FAILURE(S)' : 'ALL CHECKS PASS') + '\n');
 process.exit(failures ? 1 : 0);

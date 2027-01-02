@@ -362,6 +362,14 @@ export class Run {
     ex.row.raw = ex.raw;
     ex.row.detail = 'off the road, ' + Math.round(ex.m) + ' m in, ' +
       damageWords(ex.raw, ex.charged, ' so far');
+    // the episode reads live too: a panel drawing per-episode rows does not have to wait for
+    // the truck to come back before it can show what the excursion is costing
+    if (ex.episode) {
+      ex.episode.m = Math.round(ex.m);
+      ex.episode.points = ex.raw;
+      ex.episode.cost = ex.charged;
+      if (ex.charged > 0) ex.episode.scored = true;
+    }
     return Math.max(0, take);
   }
 
@@ -377,9 +385,7 @@ export class Run {
     // episodes [12, 8, 43] with no row is telling you the 25 m gate worked; a run that says
     // [63] with no row is telling you it did not. Without this the total is all a reader has,
     // and a total cannot distinguish three brushes from one continuous excursion.
-    const episode = { m: Math.round(ex.m), from: +ex.t0.toFixed(2), to: +this.t.toFixed(2),
-      points: pts, cost: 0, scored: false };
-    this.offroadEpisodes.push(episode);
+    const episode = ex.episode;
     // a wheel on the shoulder is not an excursion: no row, and nothing charged for it
     if (ex.m < this.o.offroadMinExcursionM || pts < this.o.minScoredDamage) {
       const i = this.faults.indexOf(ex.row);
@@ -388,6 +394,13 @@ export class Run {
         this.condition = Math.min(100, this.condition + ex.charged);
         this.damageTotal -= ex.charged;
         this._traceCondition(this.condition, ex.charged, 'offroad-refund');
+      }
+      if (episode) {
+        episode.m = Math.round(ex.m);
+        episode.to = +this.t.toFixed(2);
+        episode.points = pts;
+        episode.cost = 0;
+        episode.scored = false;
       }
       return 0;
     }
@@ -398,8 +411,13 @@ export class Run {
       ', ' + damageWords(pts, ex.charged);
     ex.row.cost = ex.charged;
     ex.row.raw = pts;
-    episode.cost = ex.charged;
-    episode.scored = true;
+    if (episode) {
+      episode.m = Math.round(ex.m);
+      episode.to = +this.t.toFixed(2);
+      episode.points = pts;
+      episode.cost = ex.charged;
+      episode.scored = true;
+    }
     return ex.charged;
   }
 
@@ -457,7 +475,13 @@ export class Run {
         // the log at the moment it ENDED - damage arriving while the player was already back on
         // the tarmac. In a log ordered by time that is a lie about when it happened, and it also
         // hides the one moment the player could still do something about it.
-        this._offroad = { t0: this.t, m: 0, charged: 0, raw: 0,
+        // THE EPISODE IS OPENED WITH THE ROW, not when the excursion closes. A live reader
+        // saw a fault row and an empty offroadEpisodes at the same instant, which read as a
+        // contradiction: the row said an excursion existed and the array said none did. They
+        // describe one event, so they are created together and filled in together.
+        const episode = { m: 0, from: +this.t.toFixed(2), to: null, points: 0, cost: 0, scored: false };
+        this.offroadEpisodes.push(episode);
+        this._offroad = { t0: this.t, m: 0, charged: 0, raw: 0, episode: episode,
           row: this._log('offroad', 'Off the road', 'off the road, nothing charged yet', 0) };
       }
       this._offroad.m += odoDelta;

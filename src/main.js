@@ -1582,7 +1582,13 @@ if ('serviceWorker' in navigator) {
   // the whole rule, and it is asked by exactly two things - the worker's controllerchange, and
   // the self-heal below - so the rule cannot drift between them. It refuses while a run is
   // started, and only while it is started: at the menu a reload costs the player nothing.
-  const safeToReload = () => !(window.__STATS && window.__STATS.started);
+  // THE MODULE'S OWN FLAGS, NOT A PUBLISHED SNAPSHOT. This read window.__STATS.started, which is
+  // only refreshed once per frame and only exists once the loop is running; QA reloaded mid-run
+  // on a session it drove programmatically, and a guard that depends on a snapshot being current
+  // is not a guard. `started` and `routeDone` are the same variables the loop and the result
+  // screen use, and they are read here directly: a reload is allowed only before the game has
+  // started, or once the route is finished and the player is looking at the result.
+  const safeToReload = () => !started || routeDone;
 
   // THE SELF-HEAL, AND WHY IT RUNS AT THE END OF A RUN. The worker's own update check can leave
   // a page running from an old cache: a device was stuck four builds back until the worker was
@@ -1611,6 +1617,7 @@ if ('serviceWorker' in navigator) {
     }).catch(() => {});
   };
   window.__dhCheckBuild = checkForNewBuild;
+  window.__dhSafeToReload = safeToReload;   // so the rule itself can be asserted, not assumed
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return;                 // first install: claim() is not an update
