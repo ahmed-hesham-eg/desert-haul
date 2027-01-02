@@ -742,7 +742,11 @@ body.ctrl-buttons .dh-steer { opacity: 1; }
 .dh-end__stat--bad b { color: var(--dh-red); }
 .dh-end__sub {
   font-family: var(--dh-font); font-size: 9px; font-style: normal; font-weight: 700;
-  letter-spacing: .06em; color: var(--dh-dim); white-space: nowrap;
+  letter-spacing: .06em; color: var(--dh-dim);
+  /* WRAPS INSTEAD OF RUNNING OFF THE CARD. nowrap let "condition 370 . time 300 . distance
+     200" run past the tile and out of the card at 667 px, where it was clipped mid-word -
+     the nodes all fitted their parents, so a node-versus-parent check called it clean. */
+  white-space: normal; overflow-wrap: anywhere;
 }
 .dh-end__raw { flex: none; font-family: var(--dh-num-font); font-size: 11px; color: var(--dh-dim); }
 /* the log scrolls, so it says so: a thin thumb in the panel's own colour and a
