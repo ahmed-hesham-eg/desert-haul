@@ -24,6 +24,7 @@ import './shim.js';
 import { pathCentreline, furniturePlan, pathPlace, pathNearest, FURNITURE } from '../src/world.js';
 import { Truck } from '../src/truck.js';
 import { OFFROAD_X } from '../src/road.js';
+import { lateralAccel, state as fxState, reset as fxReset } from '../src/camera-fx.js';
 
 let failures = 0;
 const ok = (name, cond, got) => {
@@ -184,6 +185,100 @@ for (const d of railed) {
   console.log('  control, railed at ' + d + ': ' + r.best + ' m out, ' + r.offTotal + ' frames off-road  ' + (pass ? 'PASS' : 'FAIL'));
 }
 ok('the rail still stops the rig on a railed stretch', stopped === railed.length, stopped + '/' + railed.length);
+
+/* ---- C. THE ROAD IS STILL A ROAD, AND THE SIGNAL IS STILL RIGHT -------- */
+// Three assertions that protect things which would rot silently. Each one is here because it
+// was measured first and agreed: see the numbers in the report that put them in.
+
+console.log('\n=== C. SPEED, THE ROAD ITSELF, AND THE LEAN SIGNAL ===');
+
+// C1. A gap that only works below some speed is a gap with a speed limit nobody wrote down.
+{
+  const g = gaps.find((x) => x.side > 0 && Math.abs(x.from - 280) < 0.5) || gaps.find((x) => x.side > 0);
+  const rows = [];
+  let all = true;
+  for (const kmh of [25, 40, 60, 80]) {
+    const t = new Truck(); t.setBarriers(segs);
+    const start = g.from - 70;
+    const a0 = pathPlace(start, 0), b0 = pathPlace(start + 4, 0);
+    t.pos.set(a0.x, 0, a0.z); t.yaw = Math.atan2(b0.x - a0.x, b0.z - a0.z); t.trailerYaw = t.yaw;
+    t.speed = kmh / 3.6;
+    let crossed = false, out = 0;
+    for (let i = 0; i < 60 * 24; i++) {
+      const st = (lateral(t).along - g.from) > -2 ? g.side : 0;
+      t.update(1 / 60, { steer: st, throttle: 1, brake: 0, dir: 1 });
+      t.speed = kmh / 3.6;                 // held, so this measures the geometry and not the driveline
+      const o = lateral(t).lat * g.side;
+      if (o > out) out = o;
+      if (o > OFFROAD_X) crossed = true;
+    }
+    if (!crossed) all = false;
+    rows.push(kmh + ' km/h: ' + (crossed ? 'out' : 'STOPPED') + ' (' + out.toFixed(1) + ' m)');
+  }
+  console.log('  right gap at ' + g.from.toFixed(0) + ', held at four speeds: ' + rows.join(', '));
+  ok('the gap works at 25, 40, 60 and 80 km/h, not just at one speed', all);
+}
+
+// C2. A CENTRED WHEEL IS THE SIMPLEST PLAYER THERE IS. If the road cannot hold a truck whose
+// wheel is centred, nothing else about the rail matters. Measured at 60 km/h for 1000 m twice:
+// once on the straight, once through the tight corner. The truck is allowed to touch the rail
+// (it does, on the curve, which is what the rail is for) but it must not get off the road.
+{
+  const runs2 = [[40, 'the straight'], [900, 'the tight corner']];
+  let clean = true;
+  const rows = [];
+  for (const [from, label] of runs2) {
+    const t = new Truck(); t.setBarriers(segs);
+    const a0 = pathPlace(from, 0), b0 = pathPlace(from + 4, 0);
+    t.pos.set(a0.x, 0, a0.z); t.yaw = Math.atan2(b0.x - a0.x, b0.z - a0.z); t.trailerYaw = t.yaw;
+    t.speed = 60 / 3.6;
+    let offFrames = 0, maxLat = 0, contact = 0;
+    const startAlong = lateral(t).along;
+    for (let i = 0; i < 60 * 300; i++) {
+      t.update(1 / 60, { steer: 0, throttle: 1, brake: 0, dir: 1 });
+      t.speed = 60 / 3.6;
+      const L = lateral(t);
+      if (Math.abs(L.lat) > maxLat) maxLat = Math.abs(L.lat);
+      if (Math.abs(L.lat) > OFFROAD_X) offFrames++;
+      if (t.barrierContact) contact++;
+      if (L.along - startAlong > 1000) break;
+    }
+    if (offFrames) clean = false;
+    rows.push(label + ': ' + maxLat.toFixed(2) + ' m max, ' + offFrames + ' frames off-road, ' + contact + ' on the rail');
+  }
+  console.log('  centred wheel, 60 km/h, 1000 m  ' + rows.join(' | '));
+  ok('a centred wheel holds the road for 1000 m on the straight and through the corner', clean);
+}
+
+// C3. THE LEAN SIGNAL AGAINST THE BICYCLE MODEL, GRIPPING ONLY.
+// a_lat = v^2 tan(steer) / wheelbase, all three read from ONE instant of the truck's own state.
+// THE SLIDING CASE IS EXCLUDED ON PURPOSE: at full lock the truck is at its lateral limit
+// (slide 1.00), the kinematic value describes a circle the tyres cannot hold, and the module
+// correctly reports the smaller real acceleration - 26.15 against 5.43 m/s^2. Reading that as a
+// failure is the mistake this comment exists to prevent.
+const WHEELBASE = 3.857;   // the drawn axle spacing, src/truck.js
+{
+  const rows = [];
+  let okAll = true;
+  for (const kmh of [54, 90]) {
+    const t = new Truck(); t.setBarriers([]);
+    const a0 = pathPlace(600, 0), b0 = pathPlace(604, 0);
+    t.pos.set(a0.x, 0, a0.z); t.yaw = Math.atan2(b0.x - a0.x, b0.z - a0.z); t.trailerYaw = t.yaw;
+    t.speed = kmh / 3.6; fxReset();
+    for (let i = 0; i < 240; i++) {
+      t.update(1 / 60, { steer: 0.5, throttle: 1, brake: 0, dir: 1 });
+      t.speed = kmh / 3.6;
+      lateralAccel(1 / 60, t);
+    }
+    const s = fxState();
+    const kin = t.speed * t.speed * Math.tan(t.steer) / WHEELBASE;
+    const ratio = Math.abs(s.aLat / kin);
+    if (t.slide !== 0 || ratio < 0.98 || ratio > 1.02) okAll = false;
+    rows.push(kmh + ' km/h: kinematic ' + kin.toFixed(3) + ', module ' + Math.abs(s.aLat).toFixed(3) + ', ratio ' + ratio.toFixed(3) + ', slide ' + t.slide.toFixed(2));
+  }
+  console.log('  ' + rows.join(' | '));
+  ok('the lean signal matches the bicycle model to within 2 percent wherever the tyres grip', okAll);
+}
 
 console.log('\n' + (failures ? failures + ' FAILURE(S)' : 'ALL RAIL-GAP CHECKS PASS') + '\n');
 process.exit(failures ? 1 : 0);
