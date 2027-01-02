@@ -38,7 +38,7 @@ const PATH = [
 
 // sample the path into the centreline shape everything else consumes:
 // { x, z, ux, uz, dist, width } with ux/uz the unit tangent.
-function pathCentreline(step = 10, width = ROAD_W) {
+export function pathCentreline(step = 10, width = ROAD_W) {
   let x = 0, z = 0, h = 0, dist = 0;
   const pts = [];
   const push = (px, pz, hh, d) => pts.push({ x: px, z: pz, ux: Math.sin(hh), uz: Math.cos(hh), dist: d, width });
@@ -91,7 +91,7 @@ export function pathNearest(px, pz) {
 
 // place a prop at (along, lateral): world position and the heading to turn it by.
 // lateral is signed: positive is the driver's left, matching the ribbon's left normal.
-function pathPlace(along, lateral) {
+export function pathPlace(along, lateral) {
   const P = pathPts();
   let i = 0;
   while (i < P.length - 2 && P[i + 1].dist < along) i++;
@@ -123,6 +123,11 @@ export const FURNITURE = {
   stoneEvery: 1000,     // kilometre stone, right side
   hectoEvery: 100,      // hectometre post, right side
   postLat: ROAD_W / 2 + 1.5,     // on the gravel verge, where a delineator belongs
+  railGapEvery: 240,    // m between deliberate gaps in the rail, measured along a run
+  railGapLen: 24,       // m of missing rail per gap: three 8 m segments. A rig is 16.5 m
+                        // long and 2.56 m wide, so at a 20 degree exit it needs 16.4 m of
+                        // clear rail line. 24 m is that plus 7.6 m of margin, and a wider gap
+                        // buys nothing: at 32 m the same single gap still grazed the rail end.
   railLat: ROAD_W / 2 + 1.15,
   stoneLat: ROAD_W / 2 + 3.2,    // off the verge, out of the truck's reach
   hectoLat: ROAD_W / 2 + 2.8,
@@ -263,7 +268,35 @@ export function furniturePlan(centre) {
     else merged.push({ side: r.side, from: r.from, to: r.to });
   }
 
-  return { length: len, radii, posts, stones, hectos, runs: merged, bends };
+  // ---- deliberate gaps: the driver has to be able to leave the road on purpose ----
+  // QA proved a fully-locked 36 t rig cannot get past a rail at walking pace, so the rail is
+  // the only thing keeping the rig on the road, and an unbroken run is a road with no exit.
+  // A gap is therefore the exit, and it goes where the rail earns nothing: the straights.
+  // Every bend keeps its rail - the base runs are already snapped clear of bends and each
+  // uncovered bend is given a run of its own - and no gap is cut within a gap's own length of
+  // one, so a bend never loses a segment to rounding.
+  const gapLen = F.railGapLen, gapEvery = F.railGapEvery;
+  const nearBend = (d) => bends.some((b) => d > b.from - gapLen && d < b.to + gapLen);
+  const gapped = [], gaps = [];
+  for (const r of merged) {
+    let from = r.from;
+    let d = r.from + gapEvery;
+    while (d + gapLen < r.to) {
+      // a bend keeps its rail, and the walk steps past it rather than giving up on the
+      // stretch beyond: the grid is anchored to the run, so without this a bend swallowed
+      // every candidate for the next 700 m
+      if (nearBend(d) || nearBend(d + gapLen) || d - from < gapLen) { d += gapLen; continue; }
+      gaps.push({ side: r.side, from: d, to: d + gapLen });
+      gapped.push({ side: r.side, from, to: d });
+      from = d + gapLen;
+      d = from + gapEvery;
+    }
+    if (r.to - from > 1) gapped.push({ side: r.side, from, to: r.to });
+  }
+  gapped.sort((a, b) => (a.side - b.side) || (a.from - b.from));
+  gaps.sort((a, b) => (a.side - b.side) || (a.from - b.from));
+
+  return { length: len, radii, posts, stones, hectos, runs: gapped, bends, gaps, railRuns: merged };
 }
 
 // The road is described as segments: start, end, width. Today that is one straight
