@@ -1976,33 +1976,6 @@ export class Truck {
         console.log('CLUSTER face swapped, dial ' + dia.toFixed(4) + ' quad units, display '
           + (dia * 0.78).toFixed(4) + ' x ' + (dia * 1.10).toFixed(4));
       }
-      // THE DASH MATERIAL, WITHOUT A LAMP FOR NOW. Roughness and metalness can only answer light
-      // that arrives from somewhere: 0.6 / 0.08 on the panel lifts it about 9.5 luma and changes
-      // its spread by nothing, which is a brighter slab, not a panel. The lamp that would give it
-      // a gradient is NOT in this build - three anchoring attempts put it 6 m ahead, 1.2 m off and
-      // then below the dash, because neither the root's load-time frame nor the mesh's origin is a
-      // point on the visible panel. It goes back in when it can be anchored from the cockpit camera
-      // at run start and measured, not before.
-      {
-        let dash = null, bestW = -1;
-        root.updateMatrixWorld(true);
-        root.traverse((o) => {
-          if (!o.isMesh || !o.material || !o.material.color) return;
-          if (o.material.color.getHexString() !== '85878d') return;
-          if (typeof o.visible === 'boolean' && !o.visible) return;
-          const bb = new THREE.Box3().setFromObject(o);
-          const w = bb.max.x - bb.min.x;
-          if (w > bestW) { bestW = w; dash = o; }
-        });
-        if (dash) {
-          dash.material.roughness = 0.6;
-          dash.material.metalness = 0.08;
-          dash.material.needsUpdate = true;
-          console.log('DASH material on ' + (dash.name || '?') + ' roughness 0.6 metalness 0.08 (no lamp)');
-        } else {
-          console.warn('DASH material: no visible mesh with colour 85878d');
-        }
-      }
       console.log('CAB glb bbox ' + JSON.stringify(cab.bbox));
       root.traverse((o) => {
         if (!o.isMesh) return;
