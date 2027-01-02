@@ -622,11 +622,11 @@
       if (job.toll) bar.classList.add('dh-jobs__bar--toll');
       b.appendChild(bar);
       const name = el('span', 'dh-jobs__name', String(job.title || '').toUpperCase());
-      const sub = el('em', null, cr(job.weightT) + ' t \u00b7 ' + (job.payPerTonne != null ? Number(job.payPerTonne).toFixed(1) : '-') + ' CR/t');
+      const sub = el('em', null, cr(job.weightT) + ' t \u00b7 ' + (job.payPerTonne != null ? Number(job.payPerTonne).toFixed(1) : '-') + ' EGP/t');
       name.appendChild(sub);
       b.appendChild(name);
       const pay = el('b', 'dh-jobs__pay', cr(job.pay));
-      pay.appendChild(el('i', null, 'CR'));
+      pay.appendChild(el('i', null, 'EGP'));
       b.appendChild(pay);
       b.appendChild(el('time', 'dh-jobs__dl', fmtClock(job.deadlineSec)));
       b.addEventListener('click', () => { sel = i; paint(); });

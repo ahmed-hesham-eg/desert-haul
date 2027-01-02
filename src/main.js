@@ -1394,6 +1394,17 @@ function doReset() {
   truck.reset();
   camPos.set(0, 6, -12);
   input.reset();
+  // THE RUN IS PART OF WHAT A RESET MEANS. Reset used to move the truck to the route start and
+  // leave the run's clock and distance where they were, so a lateness the player had just asked
+  // to clear survived the reset. A fresh Run carries its own baselines, so its clock starts at
+  // zero and its distance measures from the truck's odometer at that moment.
+  if (currentRun && currentRun.state === 'running' && currentJob) {
+    currentRun = new Run(currentJob).start({
+      t: simSeconds, odometer: truck.odometer || 0, litresUsed: truck.litresUsed || 0,
+    });
+    if (window.DesertHud && window.DesertHud.setMission) window.DesertHud.setMission(currentRun.mission());
+    if (window.__LOOP) { window.__LOOP.run = true; }
+  }
 }
 $('resetBtn').addEventListener('click', doReset);
 // RECOVER IN PLACE. Reset sends the truck to the route start and leaves the clock running, so a

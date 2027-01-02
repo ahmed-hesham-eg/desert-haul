@@ -429,10 +429,16 @@ export class Run {
   start(sample) {
     const s = sample || {};
     this.state = 'running';
-    this.t = num(s.t, 0);
-    this._lastT = this.t;
+    // A RUN OWNS ITS OWN CLOCK AND ITS OWN DISTANCE. main.js hands over the session's clock and the
+    // truck's odometer, which both keep running across jobs, so a second job used to open at
+    // t=377.92 with distanceM 2004 on a 2003 m route and a lateness it never earned. The values
+    // handed in are BASELINES now: the run measures from them, and the run's own t starts at zero.
+    this._tBase = num(s.t, 0);
+    this._odoBase = num(s.odometer, 0);
+    this.t = 0;
+    this._lastT = 0;
     this._litreLast = num(s.litresUsed, null);
-    this.distanceM = num(s.odometer, 0);
+    this.distanceM = 0;
     this._log('start', 'Run started: ' + (this.job.title || this.job.id) + ', ' +
       num(this.job.weightT, 0) + ' t of ' + (this.job.cargo || 'cargo'),
       'deadline ' + formatClock(this.deadlineSec) + ' for ' + Math.round(this.routeM) + ' m', 0);
@@ -452,7 +458,7 @@ export class Run {
 
     // --- clock ---
     if (isFinite(s.t)) {
-      this.t = s.t;
+      this.t = Math.max(0, s.t - (this._tBase || 0));
       this._lastT = s.t;
     } else {
       this.t += Math.max(0, num(s.dt, 0));
@@ -460,13 +466,13 @@ export class Run {
 
     // --- distance and speed ---
     const odo = num(s.odometer, null);
-    if (odo !== null) this.distanceM = odo;
+    if (odo !== null) this.distanceM = Math.max(0, odo - (this._odoBase || 0));
     const kmh = num(s.speedKmh, this.speedKmh);
     this.speedKmh = kmh;
     if (kmh > this.maxSpeedKmh) this.maxSpeedKmh = kmh;
 
     // --- off road: an excursion, and the cargo's share of it ---
-    const odoDelta = (odo !== null && this._lastOdo !== null) ? Math.max(0, odo - this._lastOdo) : 0;
+    const odoDelta = (odo !== null && this._lastOdo !== null) ? Math.max(0, odo - this._lastOdo) : 0;   // absolute readings, so the baseline cancels
     if (odo !== null) this._lastOdo = odo;
     if (s.offroad) {
       if (!this._offroad) {
@@ -728,8 +734,12 @@ export class Run {
       job: this.job.title || this.job.id,
       objective: 'Deliver ' + num(this.job.weightT, 0) + ' t of ' + (this.job.cargo || 'cargo') +
         ' by ' + formatClock(this.deadlineSec),
+      // LATE IS ANNOUNCED, NOT JUST COUNTED. The run does not end at the deadline - the truck
+      // still has to reach the route end and the pay is already gone - and nothing on screen said
+      // so, so "-0:19 late" read as a bug rather than as a rule.
       status: 'COND ' + Math.round(this.condition) + '% \u00b7 ' +
-        (left >= 0 ? formatClock(left) + ' left' : '+' + formatClock(-left) + ' late'),
+        (left >= 0 ? formatClock(left) + ' left'
+          : '+' + formatClock(-left) + ' late - pay gone, finish the route'),
       deadline: formatClock(this.deadlineSec),
       deadlineSec: this.deadlineSec,
     };
