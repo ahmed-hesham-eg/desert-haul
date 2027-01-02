@@ -1319,7 +1319,12 @@ export class Truck {
           truckRoot.add(grp);
           const at = (fx, fy, proud) => {
             const x = xL + (xR - xL) * fx, y = yT + (yB - yT) * fy;
-            return new THREE.Vector3(x, y, planeZ(x, y)).addScaledVector(NRM, (proud === undefined ? 0.004 : proud));
+            // SIGN: NRM is the height-field normal (-dz/dx, -dz/dy, 1), so its z is POSITIVE and it
+            // points AWAY from the driver. Pushing along +NRM buried every element in the dash -
+            // measured on the served build at 1598x719: E1 26% visible, E2 48%, E3 22%, E4 29%,
+            // E5 0%, E6 1%. The clearance check used the same NRM, so it reported +4 mm OK while
+            // every element was behind the surface. Offset is now NEGATIVE, toward the driver.
+            return new THREE.Vector3(x, y, planeZ(x, y)).addScaledVector(NRM, -(proud === undefined ? 0.020 : proud));
           };
           const mStd = (hex, emis, rough) => new THREE.MeshStandardMaterial({
             color: hex, emissive: emis || 0x000000, emissiveIntensity: 1,
@@ -1332,7 +1337,13 @@ export class Truck {
           // it was the one at zero visibility. These are the specified clearances from the fitted
           // surface, and each element's own parts sit a few millimetres proud of its base so the
           // ring, the disc and the highlight keep their relative relief.
-          const PROUD = { E1: 0.004, E2: 0.004, E3: 0.0015, E4: 0.003, E5: 0.006, E6: 0.001 };
+          // MEASURED, NOT GUESSED: translating the whole stack along NRM and re-running the
+          // 10x10 ray grid per element gave 26/48/22/29/0/1 at +4 mm, 50/53/40/48/13/3 at -8 mm,
+          // 56/56/53/60/17/2 at -12 mm, 66/68/61/78/21/3 at -20 mm, saturating by -30 mm.
+          // E5 HELD BACK BY ONE SIGN (cockpit lane's literal -0.010): offset is -proud, so a negative proud puts E5 behind the surface,
+          // which is the buried state that measured 0% before the flip. At his 10.1 x 6.4 cm the
+          // bank lands on the HUD's load buttons, so it stays buried until that pair moves.
+          const PROUD = { E1: 0.020, E2: 0.020, E3: 0.020, E4: 0.018, E5: -0.010, E6: 0.014 };
           const add = (geo, mat, cx, cy, dz, tag) => {
             const m = new THREE.Mesh(geo, mat);
             m.userData.dash = tag || null;
@@ -1346,21 +1357,33 @@ export class Truck {
 
           // E1 route display: 0.00-0.36 x, 0.33-0.80 y. Canvas drawn at 390x210, shown at 0.174 x 0.094 m.
           const cv = document.createElement('canvas');
-          cv.width = 390; cv.height = 210;
+          // DRAWN AT THE SIZE IT IS DISPLAYED. The quad is 0.36 x 0.47 of the stack, which on a
+          // 1598-wide frame is about 120 x 85 px, so a 390 px canvas was minified 3.3x and sampled
+          // through its mip chain - the 2 px grid averaged into the panel and turned a near-black
+          // display grey. 240x140 is a 2x supersample of the display size, mipmaps off.
+          cv.width = 240; cv.height = 140;
           const cx2 = cv.getContext('2d');
-          cx2.fillStyle = '#0a0e10'; cx2.fillRect(0, 0, 390, 210);
-          cx2.strokeStyle = '#2b3a3f'; cx2.lineWidth = 2;
-          for (let gx = 30; gx < 390; gx += 45) { cx2.beginPath(); cx2.moveTo(gx, 0); cx2.lineTo(gx, 210); cx2.stroke(); }
-          for (let gy = 26; gy < 210; gy += 45) { cx2.beginPath(); cx2.moveTo(0, gy); cx2.lineTo(390, gy); cx2.stroke(); }
-          cx2.strokeStyle = '#7fe3c8'; cx2.lineWidth = 9; cx2.lineCap = 'round';
-          cx2.beginPath(); cx2.moveTo(42, 178); cx2.lineTo(150, 120); cx2.lineTo(236, 132); cx2.lineTo(340, 54); cx2.stroke();
-          cx2.fillStyle = '#e8fff8';
-          cx2.beginPath(); cx2.arc(340, 54, 11, 0, 6.284); cx2.fill();
-          cx2.fillStyle = '#7fe3c8'; cx2.font = 'bold 26px monospace';
-          cx2.fillText('A2', 300, 34);
-          cx2.fillText('142 km', 24, 34);
+          cx2.fillStyle = '#0a0e10'; cx2.fillRect(0, 0, 240, 140);
+          // NO GRID. His display carries a route, not a mesh.
+          // HIS GRAPHIC: a WHITE route curve, a RED segment, a TEAL marker at the join.
+          cx2.strokeStyle = '#f6fafc'; cx2.lineWidth = 13; cx2.lineCap = 'round'; cx2.lineJoin = 'round';
+          cx2.beginPath(); cx2.moveTo(41, 112); cx2.lineTo(79, 84); cx2.lineTo(127, 90); cx2.stroke();
+          cx2.strokeStyle = '#d63a30';
+          cx2.beginPath(); cx2.moveTo(127, 90); cx2.lineTo(192, 36); cx2.stroke();
+          cx2.fillStyle = '#7fe3c8';
+          cx2.beginPath(); cx2.arc(127, 90, 8, 0, 6.284); cx2.fill();
+          cx2.fillStyle = '#f0fcf8';
+          cx2.beginPath(); cx2.arc(192, 36, 7, 0, 6.284); cx2.fill();
+          // LABELS DO NOT OVERLAP THE ROUTE. The old draw put 'A2' and '142 km' at the same baseline.
+          cx2.fillStyle = '#d2ecf0'; cx2.font = 'bold 22px monospace';
+          cx2.fillText('A2', 14, 30);
+          cx2.fillStyle = '#96b2ba'; cx2.font = 'bold 14px monospace';
+          cx2.fillText('142 km', 14, 132);
           const cvTex = new THREE.CanvasTexture(cv);
           cvTex.colorSpace = THREE.SRGBColorSpace;
+          cvTex.generateMipmaps = false;
+          cvTex.minFilter = THREE.LinearFilter;
+          cvTex.magFilter = THREE.LinearFilter;
           add(new THREE.PlaneGeometry(0.36 * W, 0.47 * H), new THREE.MeshBasicMaterial({ map: cvTex, side: THREE.DoubleSide }), 0.18, 0.565, PROUD.E1, 'E1');
           tags.push('E1');
 
@@ -1383,7 +1406,10 @@ export class Truck {
           // E5 switch bank: 0.68-0.96 x, 0.51-0.93 y - eight dark discs with bright rings.
           for (let r5 = 0; r5 < 2; r5++) {
             for (let c5 = 0; c5 < 4; c5++) {
-              const fx5 = 0.72 + c5 * 0.062, fy5 = 0.60 + r5 * 0.215;
+              // HIS DIMENSIONS: the bank is 10.1 x 6.4 cm. Four rings of 17 mm at a 28 mm pitch
+              // across is 0.101 m; two rows at 47 mm is 0.064 m. In stack fractions (W 0.370,
+              // H 0.208) that is 0.0757 across and 0.226 down.
+              const fx5 = 0.660 + c5 * 0.0757, fy5 = 0.560 + r5 * 0.226;
               add(new THREE.TorusGeometry(0.0085, 0.0016, 8, 20), mStd(0xb9bfc4, 0x33383c, 0.45), fx5, fy5, PROUD.E5 + 0.005, 'E5');
               add(new THREE.CircleGeometry(0.0072, 18), mStd(0x0d0e10, 0x000000, 0.95), fx5, fy5, PROUD.E5 - 0.001, 'E5');
             }
@@ -1391,7 +1417,9 @@ export class Truck {
           tags.push('E5');
 
           // E6 diagonal seam: 0.67-0.81 x, 0.00-0.80 y - a bright parting line, 12 degrees off vertical.
-          const seam = add(new THREE.BoxGeometry(0.0012, 0.80 * H, 0.0016), mStd(0x9aa0a6, 0x2e3236, 0.5), 0.74, 0.40, PROUD.E6 + 0.008, 'E6');
+          // HIS SEAM IS A 5.4 x 12.1 cm BAND, not a hairline: 1.2 mm was a fifth of a pixel at
+          // 1598x719 and scored 1% visibility. 54 mm x 121 mm.
+          const seam = add(new THREE.BoxGeometry(0.054, 0.121, 0.0016), mStd(0x9aa0a6, 0x2e3236, 0.5), 0.74, 0.40, PROUD.E6 + 0.008, 'E6');
           seam.rotation.z = -0.21;
           tags.push('E6');
 
@@ -1416,7 +1444,10 @@ export class Truck {
             const perElem = {};
             for (const ch of grp.children) {
               ch.getWorldPosition(cp);
-              const d = cp.clone().sub(new THREE.Vector3(cp.x, cp.y, planeZ(cp.x, cp.y))).dot(NRM);
+              // CLEARANCE IS NOW THE NEGATED PROJECTION. The element sits at a SMALLER z than the
+              // surface, so a visible element projects NEGATIVE onto NRM. Reporting d directly
+              // inverted the test and is why a buried stack logged OK.
+              const d = -cp.clone().sub(new THREE.Vector3(cp.x, cp.y, planeZ(cp.x, cp.y))).dot(NRM);
               if (d < minC) minC = d;
               const tg = ch.userData && ch.userData.dash;
               if (tg && !(perElem[tg] < d)) perElem[tg] = d;
@@ -1460,7 +1491,24 @@ export class Truck {
               for (const nm of ['Gauge_Faces', 'Needle_Speedo', 'Needle_Tacho', 'binnacle']) {
                 shrink(holder.getObjectByName(nm));
               }
+              // THE CLUSTER MOVES CLEAR OF THE RIM, NOT THE WHEEL. The integrator's projection at
+              // the cockpit camera puts the tacho's centre at (510,290) of 844x390 and the wheel's
+              // centre at (476,382), with the rim crossing the tacho's lower right - so the second
+              // dial is half behind the rim at his eye height. At the cluster's 1.55 m, one pixel
+              // of an 844-wide frame is 2.26 mm, so 26 px up and 14 px inboard is +60 mm y and
+              // +30 mm x. +x is screen LEFT (the camera looks along +z, so its right is -x).
+              const CLUSTER_DX = 0.030, CLUSTER_DY = 0.060;
+              for (const nm of ['Gauge_Faces', 'Needle_Speedo', 'Needle_Tacho', 'binnacle']) {
+                const o = holder.getObjectByName(nm);
+                if (!o || !o.parent) continue;
+                const wp = o.getWorldPosition(new THREE.Vector3());
+                wp.x += CLUSTER_DX; wp.y += CLUSTER_DY;
+                o.parent.worldToLocal(wp);
+                o.position.copy(wp);
+                o.updateWorldMatrix(true, false);
+              }
               holder.updateMatrixWorld(true);
+              console.log('CLUSTER moved x +' + CLUSTER_DX.toFixed(3) + ' y +' + CLUSTER_DY.toFixed(3) + ' m world');
               const w2 = new THREE.Box3().setFromObject(gFace).getSize(new THREE.Vector3());
               console.log('CLUSTERSHRINK face now ' + w2.x.toFixed(3) + ' x ' + w2.y.toFixed(3) + ' m');
             }
