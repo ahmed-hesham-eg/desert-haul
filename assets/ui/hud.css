@@ -996,3 +996,18 @@ body.dh-jobs-open #ctl { opacity: 0; pointer-events: none; }
    gauge earns its place in chase, where the wheel is one control among several.
    Hidden, not deleted - the same element, one rule. */
 body.cam-cockpit #dhGauge { display: none !important; }
+
+/* the job board's one way into the shop: same head, right-hand side */
+.dh-jobs__shop {
+  margin-left: auto;
+  height: clamp(34px, 7vh, 44px);
+  padding: 0 clamp(12px, 2.4vh, 18px);
+  font-family: var(--dh-font);
+  font-size: clamp(10px, 2.3vh, 14px);
+  font-weight: 800; font-style: italic; letter-spacing: .10em;
+  color: #2a1408; cursor: pointer; border: 0;
+  background: linear-gradient(180deg, #ffd79a, #e2a347);
+  clip-path: polygon(10% 0, 100% 0, 90% 100%, 0 100%);
+}
+.dh-jobs__shop:active { filter: brightness(1.12); }
+.dh-jobs__shop:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }

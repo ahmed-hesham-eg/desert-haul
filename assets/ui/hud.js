@@ -583,6 +583,17 @@
       back.addEventListener('click', close);
       head.appendChild(back);
       head.appendChild(el('h2', 'dh-jobs__title', 'JOBS'));
+      /* the shop's only way in: the board is the one route that exists, so it
+         gets one button rather than a second entry point somewhere else */
+      const shop = el('button', 'dh-jobs__shop', 'SHOP');
+      shop.type = 'button';
+      shop.addEventListener('click', () => {
+        if (window.DesertGarage && window.DesertGarage.open) {
+          close();
+          window.DesertGarage.open('shop');
+        }
+      });
+      head.appendChild(shop);
       root.appendChild(head);
       const body = el('div', 'dh-jobs__body');
       listEl = el('div', 'dh-jobs__list');
