@@ -49,10 +49,10 @@
 
   /* factory colour is the cab's own 0x225565, measured off the live build */
   const PAINTS = [
-    { id: 'factory', label: 'FACTORY', hex: 0x225565 },
-    { id: 'red', label: 'RED', hex: 0xa8281f },
-    { id: 'ochre', label: 'OCHRE', hex: 0xd09b2c },
-    { id: 'green', label: 'GREEN', hex: 0x2f5d46 }
+    { id: 'factory', label: 'Factory blue', short: 'FACTORY', hex: 0x225565 },
+    { id: 'red', label: 'Red', short: 'RED', hex: 0xa8281f },
+    { id: 'ochre', label: 'Ochre', short: 'OCHRE', hex: 0xd09b2c },
+    { id: 'green', label: 'Green', short: 'GREEN', hex: 0x2f5d46 }
   ];
   const PAINT_MATERIAL = 'Body_Atlas';
   const TRUCK_MATCH = /Scania_R440objcleanermergergles|Sketchfab_model/;
@@ -136,6 +136,9 @@
       b.dataset.paint = p.id;
       b.title = p.label;
       b.setAttribute('aria-label', p.label + ' paint');
+      /* the swatch says its own name: the first one IS the factory colour and
+         nothing on the screen said so */
+      b.innerHTML = '<i>' + p.short + '</i>';
       /* the swatch colour is data, not a style attribute: it is set as a
          custom property so no colour literal lands in a style="" */
       b.style.setProperty('--sw', '#' + p.hex.toString(16).padStart(6, '0'));
@@ -144,8 +147,8 @@
     q('#dhShopBadge').textContent = engineDef(state.engine).badge;
     const ed = engineDef(state.engine), pd = paintDef(state.paint);
     q('#dhShopSpec').innerHTML =
-      '<div class="dh-shop__srow"><span>ENGINE</span><b>' + ed.sub + '</b></div>' +
-      '<div class="dh-shop__srow"><span>POWER</span><b>' + ed.label + ' hp</b></div>' +
+      '<div class="dh-shop__taking">TAKING</div>' +
+      '<div class="dh-shop__srow"><span>ENGINE</span><b>' + ed.label + ' hp ' + ed.sub + '</b></div>' +
       '<div class="dh-shop__srow"><span>PAINT</span><b>' + pd.label + '</b></div>';
   }
 
@@ -297,7 +300,7 @@
     /* framed so the whole cab and the trailer's shoulder sit inside the canvas
        with margin: the earlier pass used d = span*2.1 and cropped the cab off
        the left edge and the wheels off the bottom */
-    const d = span * 2.7;
+    const d = span * 2.29;
     /* from the cab's far side: the near side has a world prop (a grey gantry
        slab) that clipped the left edge of every earlier frame */
     v.camera.position.set(aim.x - d * 0.84, aim.y + span * 0.30, aim.z + d * 0.94);
@@ -311,20 +314,31 @@
        translation of camera and target moves the image by exactly the shift,
        so one pass lands it on centre and it stays there as the rig changes. */
     v.camera.updateMatrixWorld();
-    let ndcLo = 2, ndcHi = -2;
+    let ndcL = 2, ndcR = -2, ndcB = 2, ndcT = -2;
     const p3 = new T.Vector3();
     for (let i = 0; i < 8; i++) {
       p3.set(i & 1 ? v.box.max.x : v.box.min.x, i & 2 ? v.box.max.y : v.box.min.y, i & 4 ? v.box.max.z : v.box.min.z).project(v.camera);
-      if (p3.x < ndcLo) ndcLo = p3.x;
-      if (p3.x > ndcHi) ndcHi = p3.x;
+      if (p3.x < ndcL) ndcL = p3.x;
+      if (p3.x > ndcR) ndcR = p3.x;
+      if (p3.y < ndcB) ndcB = p3.y;
+      if (p3.y > ndcT) ndcT = p3.y;
     }
-    const off = (ndcLo + ndcHi) / 2;
-    if (Math.abs(off) > 0.002) {
+    const offX = (ndcL + ndcR) / 2;
+    const offY = (ndcB + ndcT) / 2;
+    if (Math.abs(offX) > 0.002 || Math.abs(offY) > 0.002) {
       const right = new T.Vector3().setFromMatrixColumn(v.camera.matrixWorld, 0);
-      const halfW = d * Math.tan((v.camera.fov * Math.PI) / 360) * v.camera.aspect;
-      const shift = off * halfW;
-      v.camera.position.addScaledVector(right, shift);
-      v.camera.lookAt(aim.x + right.x * shift, lookY + right.y * shift, aim.z + right.z * shift);
+      const up = new T.Vector3().setFromMatrixColumn(v.camera.matrixWorld, 1);
+      const halfH = d * Math.tan((v.camera.fov * Math.PI) / 360);
+      const sx = offX * halfH * v.camera.aspect;
+      /* the box's bottom edge hangs below the tyre contact - it is an
+         axis-aligned box around rotated wheel geometry - so the aim is lifted
+         by a twentieth of the rig's height to give the silhouette itself even
+         margins above and below */
+      const sy = offY * halfH + span * 0.05;
+      v.camera.position.addScaledVector(right, sx).addScaledVector(up, sy);
+      v.camera.lookAt(aim.x + right.x * sx + up.x * sy,
+                      lookY + right.y * sx + up.y * sy,
+                      aim.z + right.z * sx + up.z * sy);
     }
 
     /* the shop's own key light: the world's sun leaves the cab in shadow at

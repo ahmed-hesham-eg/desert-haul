@@ -49,7 +49,16 @@ body.dh-garage-open #ctl { opacity: 0 !important; pointer-events: none !importan
   cursor: pointer;
   clip-path: polygon(0 0, 100% 0, 92% 100%, 0 100%);
 }
-.dh-tab--exit { left: 0; background: linear-gradient(180deg, #5cf09a, #29b866); }
+/* the way out is not an action: an amber outline on the dark panel, rounded
+   like every other card on the screen, and quiet against Take it */
+.dh-tab--exit {
+  left: 0;
+  clip-path: none;
+  border-radius: 4px;
+  background: rgba(0,0,0,.34);
+  color: #ffd79a;
+  border: 1px solid rgba(255,199,120,.55);
+}
 .dh-tab--back { left: 0; background: linear-gradient(180deg, #f0425a, #c81232); color: #fff; }
 .dh-tab:active { filter: brightness(1.15); }
 .dh-tab svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 2.6;
@@ -309,7 +318,7 @@ body.dh-garage-open #ctl { opacity: 0 !important; pointer-events: none !importan
 .dh-shop__view canvas { display: block; width: 100%; height: 100%; }
 .dh-shop__panel {
   position: absolute; right: 0; top: 0; bottom: 0; width: calc(42% + 14px); z-index: 2;
-  padding: clamp(10px, 2.6vh, 18px) clamp(12px, 2.6vh, 20px) clamp(10px, 2.2vh, 16px)
+  padding: clamp(10px, 2.6vh, 18px) clamp(12px, 2.6vh, 20px) clamp(6px, 1.4vh, 10px)
            clamp(20px, 3.4vh, 28px);
   display: flex; flex-direction: column; gap: clamp(8px, 1.8vh, 14px);
   /* the HUD's own palette: charcoal over navy, amber for the live choice */
@@ -352,14 +361,32 @@ body.dh-garage-open #ctl { opacity: 0 !important; pointer-events: none !importan
 .dh-shop__engine:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .dh-shop__paints { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .dh-shop__paint {
-  position: relative; height: clamp(28px, 6.4vh, 40px); cursor: pointer;
+  position: relative; height: clamp(34px, 8vh, 48px); cursor: pointer;
+  display: flex; align-items: flex-end; justify-content: center;
   background: var(--sw, #225565);
   border: 1px solid rgba(255,255,255,.28); border-radius: 4px;
   box-shadow: inset 0 -8px 14px rgba(0,0,0,.35);
 }
+/* each swatch says its own name, over a scrim so it reads on the ochre too */
+.dh-shop__paint i {
+  font-style: normal; font-size: clamp(7px, 1.5vh, 9px); font-weight: 700;
+  letter-spacing: .10em; color: #fff; line-height: 1;
+  padding: 3px 0 4px; width: 100%; text-align: center;
+  background: linear-gradient(180deg, rgba(0,0,0,0), rgba(0,0,0,.55));
+  border-radius: 0 0 3px 3px;
+}
 .dh-shop__paint.on { border-color: #fff; box-shadow: inset 0 -8px 14px rgba(0,0,0,.35), 0 0 0 2px #fff; }
 .dh-shop__paint:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.dh-shop__spec { flex: 0 0 auto; display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.dh-shop__spec {
+  flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; margin-top: 6px;
+  /* the block takes the panel's slack so the button does not sit under a band
+     of empty panel: the confirmation fills the space above the action */
+  justify-content: space-evenly;
+}
+.dh-shop__taking {
+  font-size: clamp(9px, 1.9vh, 12px); font-weight: 700; letter-spacing: .16em;
+  color: #ffd79a; padding-bottom: 2px;
+}
 .dh-shop__srow {
   display: flex; align-items: baseline; justify-content: space-between;
   padding: clamp(7px, 1.9vh, 12px) 0; border-top: 1px solid rgba(255,255,255,.10);
