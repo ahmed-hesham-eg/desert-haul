@@ -1384,6 +1384,9 @@ export class Truck {
           cvTex.generateMipmaps = false;
           cvTex.minFilter = THREE.LinearFilter;
           cvTex.magFilter = THREE.LinearFilter;
+          // MIRROR: the quad is seen from its back face, so the canvas read backwards on screen ('A2'
+          // as a reversed glyph). Flipping u once puts the text and the route the right way round.
+          cvTex.wrapS = THREE.RepeatWrapping; cvTex.repeat.x = -1;
           add(new THREE.PlaneGeometry(0.36 * W, 0.47 * H), new THREE.MeshBasicMaterial({ map: cvTex, side: THREE.DoubleSide }), 0.18, 0.565, PROUD.E1, 'E1');
           tags.push('E1');
 
@@ -1393,14 +1396,20 @@ export class Truck {
           tags.push('E2');
 
           // E3 round vent: 0.56-0.68 x, 0.13-0.36 y - a bright ring with a dark throat.
-          add(new THREE.TorusGeometry(0.024, 0.0030, 10, 28), mStd(0x8e9499, 0x24282c, 0.48), 0.62, 0.245, PROUD.E3 + 0.0085, 'E3');
+          // A VENT IS A DARK OPENING WITH A METAL EDGE, not a white hoop. The ring sits with the dash
+          // and only a 0.9 mm rim on it is allowed to catch light.
+          add(new THREE.TorusGeometry(0.024, 0.0030, 10, 28), mStd(0x4b5055, 0x1a1d20, 0.62), 0.62, 0.245, PROUD.E3 + 0.0085, 'E3');
+          add(new THREE.TorusGeometry(0.0268, 0.0009, 8, 28), mStd(0xc2c8cc, 0x24282c, 0.42), 0.62, 0.245, PROUD.E3 + 0.0090, 'E3');
           add(new THREE.CircleGeometry(0.021, 24), mStd(0x0a0b0c, 0x000000, 0.95), 0.62, 0.245, PROUD.E3 + 0.0025, 'E3');
           tags.push('E3');
 
           // E4 louvre: 0.61-0.78 x, 0.35-0.44 y - four slats.
           for (let i = 0; i < 4; i++) {
-            add(new THREE.BoxGeometry(0.17 * W, 0.0030, 0.008), mStd(0x7d8287, 0x1e2226, 0.55), 0.695, 0.395 + (i - 1.5) * 0.0075, PROUD.E4 + 0.005, 'E4');
+            // DARK BLADES: the slats sat at 0x7d8287 and read as four white slivers. Only the edge that
+            // catches the light is bright, so the blades go dark and one strip rides the top blade.
+            add(new THREE.BoxGeometry(0.17 * W, 0.0030, 0.008), mStd(0x33383c, 0x141618, 0.70), 0.695, 0.395 + (i - 1.5) * 0.0075, PROUD.E4 + 0.005, 'E4');
           }
+          add(new THREE.BoxGeometry(0.17 * W, 0.0010, 0.0085), mStd(0xbfc5c9, 0x1e2226, 0.45), 0.695, 0.416, PROUD.E4 + 0.006, 'E4');
           tags.push('E4');
 
           // E5 switch bank: 0.68-0.96 x, 0.51-0.93 y - eight dark discs with bright rings.
@@ -1419,8 +1428,14 @@ export class Truck {
           // E6 diagonal seam: 0.67-0.81 x, 0.00-0.80 y - a bright parting line, 12 degrees off vertical.
           // HIS SEAM IS A 5.4 x 12.1 cm BAND, not a hairline: 1.2 mm was a fifth of a pixel at
           // 1598x719 and scored 1% visibility. 54 mm x 121 mm.
-          const seam = add(new THREE.BoxGeometry(0.054, 0.121, 0.0016), mStd(0x9aa0a6, 0x2e3236, 0.5), 0.74, 0.40, PROUD.E6 + 0.008, 'E6');
+          // DARK TRIM, ONE BRIGHT EDGE. At 0x9aa0a6 the 54 mm band reached 225 luma - brighter than the
+          // instrument face's 195 markings - and read as a lit card standing on the dash. The band now
+          // sits with the dash (0x3a3d40) and the highlight is a 4.5 mm strip on its left side only
+          // (2 px at the measured 2.26 mm/px), offset along the band's own rotated axis.
+          const seam = add(new THREE.BoxGeometry(0.054, 0.121, 0.0016), mStd(0x3a3d40, 0x101214, 0.78), 0.74, 0.40, PROUD.E6 + 0.008, 'E6');
           seam.rotation.z = -0.21;
+          const seamEdge = add(new THREE.BoxGeometry(0.0045, 0.121, 0.0018), mStd(0xb4babf, 0x1e2226, 0.45), 0.6841, 0.428, PROUD.E6 + 0.009, 'E6');
+          seamEdge.rotation.z = -0.21;
           tags.push('E6');
 
           // THE 6.000 m IS SUBTRACTED HERE, AFTER THE ELEMENTS EXIST. The conversion was written
