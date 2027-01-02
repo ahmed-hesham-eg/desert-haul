@@ -560,10 +560,16 @@ export function gaugeFaceTexture() {
     // and an inner shadow just inside the lip. Flat black is what made the ticks look pasted on.
     {
       const face = c.createRadialGradient(cx, cy - R * 0.30, R * 0.06, cx, cy, R * 1.02);
-      face.addColorStop(0.00, '#141a21');
-      face.addColorStop(0.45, '#0a0d12');
-      face.addColorStop(0.85, '#06080b');
-      face.addColorStop(1.00, '#030405');
+      // THE FACE SITS ABOVE THE PANEL, NOT UNDER IT. Measured on the served build: the dial faces
+      // read 19.7 and 25.0 luma against a dash panel at 21.9, so they were 3 to 8 points DARKER
+      // than the fascia they are set into and the only thing separating a dial from the dash was
+      // its tick ring - bright rings on black rather than instruments in a surface. The face
+      // gradient is lifted to land around 45 and the markings are drawn separately, so they do
+      // not move. The panel is untouched: it was settled and it is not the problem here.
+      face.addColorStop(0.00, '#3d4753');
+      face.addColorStop(0.45, '#293039');
+      face.addColorStop(0.85, '#191e24');
+      face.addColorStop(1.00, '#111519');
       c.beginPath(); c.arc(cx, cy, R * 0.978, 0, Math.PI * 2); c.fillStyle = face; c.fill();
       const seat = c.createRadialGradient(cx, cy, R * 0.74, cx, cy, R * 0.978);
       seat.addColorStop(0.00, 'rgba(0,0,0,0)');
